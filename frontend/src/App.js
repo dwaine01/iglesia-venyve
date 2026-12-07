@@ -122,6 +122,7 @@ const BoardMeetingDetailPage = lazyPage(() => import('./pages/board/BoardMeeting
 const BoardMinutesPage = lazyPage(() => import('./pages/board/BoardMinutesPage'));
 const MiPerfilPage = lazyPage(() => import('./pages/MiPerfilPage'));
 const MiInicioPage = lazyPage(() => import('./pages/MiInicioPage'));
+const ManualCapPage = lazyPage(() => import('./pages/ManualCapPage'));
 const FollowupHealthPage = lazyPage(() => import('./pages/FollowupHealthPage'));
 const MiGrupoFrontalPage = lazyPage(() => import('./pages/MiGrupoFrontalPage'));
 const GrupoFrontalPage = lazyPage(() => import('./pages/GrupoFrontalPage'));
@@ -402,6 +403,7 @@ function App() {
             <Route path="mis-estadisticas/manual" element={<EstadisticasPage />} />
             <Route path="presentacion" element={<CapabilityRoute allowed={canViewPresentationManual}><PresentacionHomePage /></CapabilityRoute>} />
             <Route path="mi-inicio" element={<MiInicioPage />} />
+            <Route path="manual-cap" element={<ManualCapPage />} />
             <Route path="seguimiento-visitas" element={<FollowupHealthPage />} />
             <Route path="mi-perfil" element={<MiPerfilPage />} />
             <Route path="mi-grupo-frontal/:groupId" element={<MiGrupoFrontalPage />} />

@@ -509,6 +509,8 @@ from front_group_home import router as front_group_home_router, ensure_front_gro
 app.include_router(front_group_home_router)
 from front_group_health import router as front_group_health_router
 app.include_router(front_group_health_router)
+from manual_cap_module import router as manual_cap_router
+app.include_router(manual_cap_router)
 from front_group_reports import router as front_group_reports_router, ensure_front_group_report_indexes
 app.include_router(front_group_reports_router)
 from supervision_analytics import router as supervision_analytics_router, ensure_supervision_indexes

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
 import {
-  Bell, Check, ChevronDown, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, Phone, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
+  Bell, BookMarked, Check, ChevronDown, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, Phone, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -297,6 +297,7 @@ export default function MiInicioPage() {
 
           <MyFrontGroupsCard />
 
+          <Link to="/manual-cap" className="flex min-h-14 items-center gap-3 rounded-2xl border border-[#E8E5DE] bg-white px-4 text-base font-semibold text-[#101D36] shadow-sm" data-testid="home-manual-cap"><BookMarked className="h-6 w-6 text-[#9A7A2F]" /><span>Manual CAP<span className="block text-sm font-normal text-slate-600">Consulta cualquier tema: célula, grupo frontal, consolidación…</span></span></Link>
           {data.is_mentor && <Link to="/mi-trabajo" className="flex min-h-14 items-center gap-3 rounded-2xl border border-[#E8E5DE] bg-white px-4 text-base font-semibold text-[#101D36] shadow-sm" data-testid="home-my-work"><Footprints className="h-6 w-6 text-[#9A7A2F]" />Mi trabajo de invasiones y consolidación</Link>}
           {nothingToDo && !data.groups.length && <p className="rounded-xl bg-white p-4 text-[15px] text-slate-600 shadow-sm">Cuando un líder te agregue a su grupo frontal o te asigne una visita, aparecerá aquí.</p>}
         </>}
