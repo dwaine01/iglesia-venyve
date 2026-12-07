@@ -204,8 +204,14 @@ async def summary_label(form: dict, answers: dict) -> str:
 
 
 # ------------------------------------------------------------------ permisos por envío
+async def in_front_group(user: dict) -> bool:
+    """Integrantes de un grupo frontal: tienen la lista completa de formularios en su portal."""
+    person_id = user.get("person_id")
+    return bool(person_id and await db.front_group_assignments.find_one({"person_id": person_id, "active": True}, {"_id": 1}))
+
+
 async def can_start(user: dict, code: str) -> bool:
-    if is_manager(user):
+    if is_manager(user) or await in_front_group(user):
         return True
     return bool(await db.cap_form_requests.find_one({"form_code": code, "assignee_user_id": user["user_id"], "status": {"$ne": "cancelled"}}, {"_id": 1}))
 
@@ -281,7 +287,7 @@ async def audit(action: str, user: dict, detail: dict) -> None:
 @router.get("/catalog", response_model=dict)
 async def catalog(current_user: dict = Depends(get_current_user)):
     meta = notebook_meta()
-    allowed = set(FORM_CODES) if is_manager(current_user) else set(await db.cap_form_requests.distinct("form_code", {"assignee_user_id": current_user["user_id"], "status": {"$ne": "cancelled"}}))
+    allowed = set(FORM_CODES) if is_manager(current_user) or await in_front_group(current_user) else set(await db.cap_form_requests.distinct("form_code", {"assignee_user_id": current_user["user_id"], "status": {"$ne": "cancelled"}}))
     return {
         "forms": [{**form, **meta.get(form["code"], {}), "can_start": form["code"] in allowed} for form in FORMS],
         "matrix": C001_MATRIX, "is_manager": is_manager(current_user),
@@ -335,7 +341,7 @@ async def option_accounts(q: str = Query("", max_length=80), current_user: dict 
 @router.get("/options/persons", response_model=dict)
 async def option_persons(q: str = Query(..., min_length=2, max_length=80), current_user: dict = Depends(get_current_user)):
     """Buscar en Persona 360 por nombre o apellido (solo nombre y número; nada sensible)."""
-    if not is_manager(current_user) and not await db.cap_form_requests.find_one({"assignee_user_id": current_user["user_id"], "status": {"$ne": "cancelled"}}, {"_id": 1}):
+    if not is_manager(current_user) and not await in_front_group(current_user) and not await db.cap_form_requests.find_one({"assignee_user_id": current_user["user_id"], "status": {"$ne": "cancelled"}}, {"_id": 1}):
         raise HTTPException(status_code=403, detail="Sin formularios asignados")
     words = [re.escape(word) for word in q.strip().split()[:3]]
     query = {"$and": [{"$or": [{"nombre": {"$regex": word, "$options": "i"}}, {"apellido": {"$regex": word, "$options": "i"}}]} for word in words]}
@@ -409,7 +415,8 @@ async def mine(current_user: dict = Depends(get_current_user)):
     today = date.today().isoformat()
     return {
         "requests": [{**r, "form_title": FORMS_BY_CODE.get(r["form_code"], {}).get("title"), "overdue": bool(r.get("due_date") and r["due_date"] < today),
-                      "created_at": iso(r.get("created_at"))} for r in requests],
+                      "created_at": iso(r.get("created_at")), "last_report": {**r["last_report"], "at": iso(r["last_report"].get("at"))} if r.get("last_report") else None,
+                      "reports": [{**x, "at": iso(x.get("at"))} for x in r.get("reports", [])]} for r in requests],
         "submissions": [submission_view(d, include_answers=False) for d in docs],
         "is_manager": is_manager(current_user),
     }
@@ -590,6 +597,7 @@ async def list_requests(status: Optional[str] = None, current_user: dict = Depen
     docs = await db.cap_form_requests.find(query, {"_id": 0, "prefill": 0}).sort("created_at", -1).to_list(500)
     today = date.today().isoformat()
     return {"items": [{**d, "form_title": FORMS_BY_CODE.get(d["form_code"], {}).get("title"), "created_at": iso(d.get("created_at")), "submitted_at": iso(d.get("submitted_at")),
+                       "last_report": {**d["last_report"], "at": iso(d["last_report"].get("at"))} if d.get("last_report") else None, "reports": [{**r, "at": iso(r.get("at"))} for r in d.get("reports", [])],
                        "overdue": d["status"] == "pending" and bool(d.get("due_date") and d["due_date"] < today)} for d in docs]}
 
 

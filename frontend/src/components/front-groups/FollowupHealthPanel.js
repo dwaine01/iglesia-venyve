@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 
 import { useAuth } from '../../context/AuthContext';
 import { apiErrorMessage } from '../../lib/apiErrors';
+import { ReportLine } from './ReportBox';
 
 /* Semáforo del seguimiento a las visitas: salud global, tendencia por semana, grupos
  * (el más débil primero), mentores y cada visita con su motivo. Los colores de estado
@@ -202,6 +203,7 @@ export function FollowupHealthPanel({ groupId: initialGroupId = null, compact = 
                   <StatusLabel status={visit.color} />
                 </div>
                 <p className="mt-1 text-sm text-slate-700">{visit.reason}{visit.steps_done.length ? ` · ${visit.steps_done.length} de 4 pasos` : ''}</p>
+                {visit.last_report && <div className="mt-1"><ReportLine report={visit.last_report} prefix="Su mentor reportó: " /></div>}
               </li>
             ))}
           </ul>

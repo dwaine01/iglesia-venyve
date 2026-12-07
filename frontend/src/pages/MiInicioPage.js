@@ -13,6 +13,7 @@ import { enablePush, pushSupported } from '../lib/pushNotifications';
 import { MyFrontGroupsCard } from '../components/front-groups/MyFrontGroupsCard';
 import { VisitDutyPanel } from '../components/front-groups/VisitDutyPanel';
 import { FollowupHealthPanel } from '../components/front-groups/FollowupHealthPanel';
+import { ReportBox, ReportLine } from '../components/front-groups/ReportBox';
 
 /* «Mi inicio»: la pantalla del celular para cada integrante de un Grupo Frontal.
  * Arriba lo que hay que hacer (visitas asignadas con su recuadro de seguimiento),
@@ -173,6 +174,7 @@ function VisitCard({ item: initial, onChanged }) {
             {item.steps.map((step) => <StepButton key={step.key} step={step} busy={busyStep === step.key} onToggle={() => toggle(step)} />)}
           </div>
           <CallToday item={item} onSaved={onChanged} />
+          <ReportBox kind="visit" itemId={item.registration_id} current={item.last_report} title="¿Algo que reportar de esta visita? (lo hice, no pude, justificado)" onSaved={(report) => setItem((value) => ({ ...value, last_report: report }))} />
           {item.stage?.stage_key && <p className="text-sm text-slate-600">En Consolidación: <b>{item.stage.stage_label}</b></p>}
           <Link to="/visitantes?tab=seguimiento" className="inline-flex min-h-11 items-center text-[15px] font-semibold text-[#0879BE] underline">Ver todas sus respuestas y su historial</Link>
         </div>
@@ -201,6 +203,35 @@ function SendNote({ groupId, onSent }) {
         {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}Enviar al grupo
       </button>
     </div>
+  );
+}
+
+function WorkCard({ item: initial }) {
+  const [item, setItem] = useState(initial);
+  useEffect(() => setItem(initial), [initial]);
+  const due = item.due_at ? new Date(item.due_at) : null;
+  const overdue = due && due < new Date();
+  return (
+    <Card className={item.priority === 'urgent' || overdue ? 'border-rose-300' : ''} testId={`home-work-${item.assignment_id}`}>
+      <p className="text-xs font-semibold uppercase tracking-wide text-[#9A7A2F]">{item.for_group ? `Tarea para todo tu grupo${item.group_name ? ` · ${item.group_name}` : ''}` : 'Tarea para ti'}</p>
+      <p className="mt-0.5 text-lg font-bold text-[#101D36]">{item.title}</p>
+      {item.description && <p className="mt-1 whitespace-pre-line text-[15px] text-slate-700">{item.description}</p>}
+      <p className="mt-1 text-sm text-slate-600">Prioridad {item.priority_label}{due ? ` · ${overdue ? 'venció' : 'para'} el ${due.toLocaleDateString('es', { day: 'numeric', month: 'short' })}` : ''}</p>
+      <div className="mt-3"><ReportBox kind="work" itemId={item.assignment_id} current={item.my_report} onSaved={(report) => setItem((value) => ({ ...value, my_report: report }))} /></div>
+    </Card>
+  );
+}
+
+function TeamNews({ items }) {
+  if (!items?.length) return null;
+  return (
+    <Card testId="home-team-news">
+      <h2 className="text-lg font-semibold text-[#101D36]">Novedades de tu gente</h2>
+      <p className="text-sm text-slate-600">Lo que reportaron en sus tareas y visitas: lo hice, no lo hice o justificado.</p>
+      <ul className="mt-2 space-y-2">
+        {items.map((news, index) => <li key={index} className="rounded-xl bg-[#F8F6F0] p-3"><p className="text-sm font-semibold text-[#101D36]">{news.about}</p><ReportLine report={news} /></li>)}
+      </ul>
+    </Card>
   );
 }
 
@@ -271,6 +302,8 @@ export default function MiInicioPage() {
         <PushCard />
 
         {data && <>
+          {data.work?.length > 0 && <div className="space-y-3" data-testid="home-work"><h2 className="text-lg font-semibold text-[#101D36]">Tus tareas</h2>{data.work.map((item) => <WorkCard key={item.assignment_id} item={item} />)}</div>}
+          {!data.pending_forms && data.can_fill_forms && <Link to="/formularios?tab=mios" className="flex min-h-14 items-center gap-3 rounded-2xl border border-[#E8E5DE] bg-white px-4 text-base font-semibold text-[#101D36] shadow-sm" data-testid="home-forms"><ClipboardList className="h-6 w-6 text-[#9A7A2F]" /><span>Formularios CAP<span className="block text-sm font-normal text-slate-600">Llena aquí el formulario que te toque y envíalo a la coordinación.</span></span></Link>}
           {data.pending_forms > 0 && <Link to="/formularios" className="flex min-h-16 items-center gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 text-left shadow-sm" data-testid="home-pending-forms"><ClipboardList className="h-7 w-7 shrink-0 text-amber-800" /><span><b className="block text-[17px] text-[#101D36]">Tienes {data.pending_forms} {data.pending_forms === 1 ? 'formulario' : 'formularios'} por llenar</b><span className="text-sm text-amber-900">Te los pidió la coordinación general. Tócalo para llenarlos.</span></span></Link>}
           {data.visits.length > 0 && <div className="space-y-3" data-testid="home-visits">
             <h2 className="text-lg font-semibold text-[#101D36]">Te asignaron</h2>
@@ -291,6 +324,7 @@ export default function MiInicioPage() {
           </Card>}
 
           {data.led_groups.map((group) => <LedGroupCard key={group.front_group_id} group={group} onChanged={load} />)}
+          <TeamNews items={data.team_reports} />
 
           {data.duty?.configured && data.duty.group && !data.led_groups.some((group) => group.on_duty) && (
             <p className="rounded-xl bg-white px-4 py-3 text-sm text-slate-600 shadow-sm" data-testid="home-duty">Esta semana está de turno el grupo de <b>{data.duty.group.leader_name || data.duty.group.name}</b>.</p>

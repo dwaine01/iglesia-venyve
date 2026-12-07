@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { useAuth } from '../../context/AuthContext';
 import { apiErrorMessage } from '../../lib/apiErrors';
+import { ReportLine } from './ReportBox';
 
 const fmtServiceDate = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' }) : '');
 const fmtWeek = (iso) => (iso ? new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'long' }) : '');
@@ -154,6 +155,7 @@ export function VisitDutyPanel({ groupId }) {
                 <StageChip stage={item.stage} />
               </div>
               <p className="mt-1 flex items-center gap-1 text-xs text-slate-600"><UserCheck className="h-3.5 w-3.5" />{item.assigned_name ? `A cargo de ${item.assigned_name} · ${item.followup_label}` : 'Sin repartir'}</p>
+              {item.last_report && <div className="mt-1"><ReportLine report={item.last_report} /></div>}
               {!item.stage.delivered && <AssignSelect item={item} onAssigned={replace} />}
             </li>
           ))}

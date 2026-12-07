@@ -145,7 +145,9 @@ async def followup_health(group_id: Optional[str] = None, days: int = Query(60, 
             "service_date": (doc.get("service") or {}).get("date"), "service_label": (doc.get("service") or {}).get("label"),
             "mentor_person_id": (doc.get("followup") or {}).get("assigned_person_id"), "color": color, "reason": reason,
             "contacted": was_contacted(doc), "delivered": stage["delivered"], "stage_label": stage.get("stage_label"),
-            "last_contact_at": iso(last), "steps_done": sorted(key for key, value in ((doc["front_duty"].get("steps") or {}).items()) if (value or {}).get("done")),
+            "last_contact_at": iso(last),
+            "last_report": {"outcome": (doc["front_duty"].get("last_report") or {}).get("outcome"), "note": (doc["front_duty"].get("last_report") or {}).get("note"),
+                            "by_name": (doc["front_duty"].get("last_report") or {}).get("by_name")} if doc["front_duty"].get("last_report") else None, "steps_done": sorted(key for key, value in ((doc["front_duty"].get("steps") or {}).items()) if (value or {}).get("done")),
         })
 
     totals = empty_counts()

@@ -59,6 +59,7 @@ async def visit_card(doc: dict, current_user: dict, names: dict) -> dict:
     item["stage"] = stage
     attempts = item.get("attempts") or []
     item["last_attempt"] = attempts[-1] if attempts else None
+    item["last_report"] = report_view((doc.get("front_duty") or {}).get("last_report"))
     return item
 
 
@@ -115,6 +116,8 @@ async def home(current_user: dict = Depends(get_current_user)):
                   "created_at": iso(item.get("created_at"))} for item in raw]
 
     pending_forms = await db.cap_form_requests.count_documents({"assignee_user_id": current_user["user_id"], "status": "pending"})
+    work = await my_work(person_id, [g["front_group_id"] for g in groups if g.get("status") == "active"])
+    team_reports = await team_news([g["front_group_id"] for g in led])
     visits = await my_visits(current_user)
     badge = await db.mentor_badges.find_one({"person_id": person_id, "active": True}, {"_id": 1}) if person_id else None
     return {
@@ -127,6 +130,9 @@ async def home(current_user: dict = Depends(get_current_user)):
         "notes": notes,
         "is_mentor": bool(badge),
         "pending_forms": pending_forms,
+        "work": work,
+        "team_reports": team_reports,
+        "can_fill_forms": bool(groups),
     }
 
 
@@ -188,6 +194,115 @@ async def send_note(group_id: str, payload: NoteInput, current_user: dict = Depe
     except Exception:  # noqa: BLE001 — el mensaje ya quedó guardado en «Mi inicio»
         logger.exception("No se pudo avisar el mensaje %s", note_id)
     return {"note_id": note_id, "recipients": len(recipients), "notified_accounts": sent}
+
+
+# ------------------------------------------------------------------ «¿Lo hiciste?»: reporte de cumplimiento con nota
+OUTCOMES = {"done": "Lo hice", "not_done": "No lo hice", "excused": "Justificado"}
+PRIORITY = {"low": "Baja", "normal": "Normal", "high": "Alta", "urgent": "Urgente"}
+
+
+def report_view(item: Optional[dict]) -> Optional[dict]:
+    if not item:
+        return None
+    return {**item, "at": iso(item.get("at")), "label": OUTCOMES.get(item.get("outcome"), item.get("outcome"))}
+
+
+async def my_work(person_id: Optional[str], group_ids: list[str]) -> list[dict]:
+    """Trabajos activos asignados a mí o a mi grupo (sin persona), del más urgente al menos."""
+    if not person_id:
+        return []
+    query = {"active": True, "$or": [{"assigned_person_id": person_id}, {"assigned_group_id": {"$in": group_ids}, "assigned_person_id": None}]}
+    items = await db.front_group_work_assignments.find(query, {"_id": 0}).sort([("due_at", 1), ("created_at", -1)]).to_list(50)
+    groups = {g["front_group_id"]: g.get("name") async for g in db.front_groups.find({"front_group_id": {"$in": list({i["assigned_group_id"] for i in items})}}, {"_id": 0, "front_group_id": 1, "name": 1})}
+    result = []
+    for item in items:
+        mine = [r for r in item.get("reports", []) if r.get("by_person_id") == person_id]
+        result.append({"assignment_id": item["assignment_id"], "title": item.get("title"), "description": item.get("description"), "priority": item.get("priority"),
+                       "priority_label": PRIORITY.get(item.get("priority"), item.get("priority")), "due_at": iso(item.get("due_at")),
+                       "for_group": not item.get("assigned_person_id"), "group_name": groups.get(item["assigned_group_id"]),
+                       "my_report": report_view(mine[-1] if mine else None), "reports_count": len(item.get("reports", []))})
+    return result
+
+
+async def team_news(group_ids: list[str]) -> list[dict]:
+    """Para el líder: lo que reportó su gente (hice / no hice / justificado) en trabajos y visitas."""
+    if not group_ids:
+        return []
+    news = []
+    async for item in db.front_group_work_assignments.find({"assigned_group_id": {"$in": group_ids}, "reports.0": {"$exists": True}}, {"_id": 0, "title": 1, "reports": {"$slice": -5}}).sort("updated_at", -1).limit(20):
+        news += [{**report_view(r), "about": item.get("title"), "kind": "work"} for r in item.get("reports", [])]
+    async for item in db.visitor_registrations.find({"front_duty.group_id": {"$in": group_ids}, "front_duty.reports.0": {"$exists": True}}, {"_id": 0, "first_name": 1, "last_name": 1, "front_duty.reports": 1}).limit(30):
+        name = f"Visita: {item.get('first_name', '')} {item.get('last_name', '')}".strip()
+        news += [{**report_view(r), "about": name, "kind": "visit"} for r in (item.get("front_duty") or {}).get("reports", [])[-3:]]
+    news.sort(key=lambda r: r.get("at") or "", reverse=True)
+    return news[:15]
+
+
+class ReportInput(BaseModel):
+    kind: Literal["work", "visit", "form_request"]
+    item_id: str = Field(min_length=1, max_length=80)
+    outcome: Literal["done", "not_done", "excused"]
+    note: Optional[str] = Field(default=None, max_length=1500)
+
+
+@router.post("/report", response_model=dict)
+async def report(payload: ReportInput, current_user: dict = Depends(get_current_user)):
+    """«¿Lo hiciste?»: la persona dice si hizo, no hizo o tiene justificación, con una nota.
+    Queda en el historial del trabajo (no se borra) y le avisa a quien lo pidió o lidera."""
+    from portal_notifications import notify_persons
+    person_id = current_user.get("person_id")
+    note = (payload.note or "").strip() or None
+    if payload.outcome in ("not_done", "excused") and not note:
+        raise HTTPException(status_code=422, detail="Escribe el motivo en la nota")
+    now = now_utc()
+    entry = {"outcome": payload.outcome, "note": note, "by_person_id": person_id, "by_user_id": current_user["user_id"], "by_name": current_user.get("nombre"), "at": now}
+    who = current_user.get("nombre") or "Alguien"
+    told, title = [], ""
+    if payload.kind == "work":
+        item = await db.front_group_work_assignments.find_one({"assignment_id": payload.item_id, "active": True}, {"_id": 0})
+        if not item:
+            raise HTTPException(status_code=404, detail="Trabajo no encontrado")
+        member = await db.front_group_assignments.find_one({"front_group_id": item["assigned_group_id"], "person_id": person_id, "active": True}, {"_id": 1}) if person_id else None
+        allowed = item.get("assigned_person_id") == person_id or (not item.get("assigned_person_id") and member) or await scope_allows(item["assigned_group_id"], current_user)
+        if not allowed:
+            raise HTTPException(status_code=403, detail="Este trabajo no está asignado a ti")
+        update = {"$push": {"reports": entry}, "$set": {"last_report": entry, "updated_at": now}}
+        if payload.outcome == "done" and item.get("assigned_person_id") == person_id:
+            update["$set"].update({"status": "completed", "active": False, "completed_at": now, "status_note": note})
+        await db.front_group_work_assignments.update_one({"assignment_id": payload.item_id}, update)
+        group = await db.front_groups.find_one({"front_group_id": item["assigned_group_id"]}, {"_id": 0, "primary_leader_person_id": 1, "co_leader_person_id": 1})
+        told = [(group or {}).get("primary_leader_person_id"), (group or {}).get("co_leader_person_id")]
+        title = item.get("title") or "Trabajo"
+    elif payload.kind == "visit":
+        doc = await db.visitor_registrations.find_one({"registration_id": payload.item_id}, {"_id": 0})
+        if not doc:
+            raise HTTPException(status_code=404, detail="Visita no encontrada")
+        if not await can_work_visit(doc, current_user):
+            raise HTTPException(status_code=403, detail="Esta visita no está a tu cargo")
+        await db.visitor_registrations.update_one({"registration_id": payload.item_id}, {"$push": {"front_duty.reports": entry}, "$set": {"front_duty.last_report": entry}})
+        group = await db.front_groups.find_one({"front_group_id": (doc.get("front_duty") or {}).get("group_id")}, {"_id": 0, "primary_leader_person_id": 1, "co_leader_person_id": 1})
+        told = [(group or {}).get("primary_leader_person_id"), (group or {}).get("co_leader_person_id")]
+        title = f"Visita de {doc.get('first_name', '')} {doc.get('last_name', '')}".strip()
+    else:
+        request = await db.cap_form_requests.find_one({"request_id": payload.item_id, "assignee_user_id": current_user["user_id"]}, {"_id": 0})
+        if not request:
+            raise HTTPException(status_code=404, detail="Pedido no encontrado")
+        await db.cap_form_requests.update_one({"request_id": payload.item_id}, {"$push": {"reports": entry}, "$set": {"last_report": entry}})
+        from cap_forms import manager_person_ids
+        told = await manager_person_ids()
+        title = f"Formulario {request['form_code']}"
+    told = [item for item in told if item and item != person_id]
+    if told and payload.outcome != "done":
+        try:
+            await notify_persons(told, "work_report", f"{who}: {OUTCOMES[payload.outcome].lower()} · {title}", note or "", link="/mi-inicio", ref={"kind": payload.kind, "id": payload.item_id})
+        except Exception:  # noqa: BLE001 — el reporte ya quedó guardado
+            logger.exception("No se pudo avisar el reporte de %s", payload.item_id)
+    return {"ok": True, "report": report_view(entry)}
+
+
+async def scope_allows(group_id: str, current_user: dict) -> bool:
+    allowed = await scope_group_ids(current_user)
+    return allowed is None or group_id in allowed
 
 
 async def ensure_front_group_home_indexes() -> None:

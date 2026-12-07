@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
 import { loadCatalog } from './FormularioPage';
+import { ReportBox, ReportLine } from '../components/front-groups/ReportBox';
 
 /* Formularios CAP: «Mis formularios» para todos (lo que me pidieron, lo que envié) y, para la
  * coordinación general y la pastora, «Recibidos», «Pedir» y «Pedidos». */
@@ -57,6 +58,7 @@ function Mine({ catalog }) {
               <p className="mt-1 text-[17px] font-bold text-[#101D36]">{request.form_title}</p>
               {request.note && <p className="text-[15px] text-slate-700">«{request.note}»</p>}
               <p className="text-xs text-slate-500">Lo pidió {request.requested_by_name}</p>
+              <div className="mt-3"><ReportBox kind="form_request" itemId={request.request_id} current={request.last_report} title="¿No lo puedes llenar a tiempo? Avísale a la coordinación" /></div>
               <button type="button" onClick={() => start(request.form_code, request.request_id)} disabled={Boolean(starting)} className="mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#101D36] text-[15px] font-semibold text-white" data-testid={`cap-request-fill-${request.request_id}`}>
                 {starting === request.request_id ? <Loader2 className="h-5 w-5 animate-spin" /> : <FilePlus2 className="h-5 w-5" />}{request.submission_id ? 'Seguir llenando' : 'Llenar ahora'}
               </button>
@@ -190,6 +192,7 @@ function Requests() {
             <div className="flex flex-wrap items-center gap-2"><Code code={item.form_code} /><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${style}`}>{label}</span>{item.overdue && <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700"><TriangleAlert className="h-3.5 w-3.5" />Vencido</span>}</div>
             <p className="mt-1 text-[16px] font-semibold text-[#101D36]">{item.assignee_name}</p>
             <p className="text-sm text-slate-600">{item.form_title}{item.due_date ? ` · antes del ${fmtDay(item.due_date)}` : ''}</p>
+            {item.last_report && <div className="mt-1"><ReportLine report={item.last_report} /></div>}
             <div className="mt-2 flex flex-wrap gap-2">
               {item.submission_id && item.status === 'submitted' && <Link to={`/formularios/ver/${item.submission_id}`} className="inline-flex min-h-10 items-center rounded-full bg-[#101D36] px-4 text-sm font-semibold text-white">Ver lo enviado</Link>}
               {item.status === 'pending' && <button type="button" onClick={() => cancel(item.request_id)} className="min-h-10 rounded-full border border-[#D9D4C7] px-4 text-sm font-semibold text-slate-700">Cancelar pedido</button>}

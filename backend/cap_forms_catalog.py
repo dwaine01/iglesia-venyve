@@ -247,6 +247,10 @@ FORMS = [
     ]},
 ]
 
+# Nota final en todos los formularios: algo más que la persona quiera decir (excusas, aclaraciones).
+for _form in FORMS:
+    _form["fields"].append(F("nota", "textarea", "Nota (opcional): algo más que quieras decir, aclarar o justificar"))
+
 FORMS_BY_CODE = {form["code"]: form for form in FORMS}
 FORM_CODES = [form["code"] for form in FORMS]
 

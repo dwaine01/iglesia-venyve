@@ -194,6 +194,7 @@ async def visit_item(doc: dict, names: dict, groups: dict) -> dict:
         "followup_status": status, "followup_label": FOLLOWUP_LABELS.get(status, status),
         "stage": await stage_with_steps(doc),
         "steps_done": sorted(key for key, value in (duty.get("steps") or {}).items() if (value or {}).get("done")),
+        "last_report": {**duty["last_report"], "at": iso(duty["last_report"].get("at"))} if duty.get("last_report") else None,
     }
 
 
