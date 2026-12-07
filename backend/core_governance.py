@@ -127,7 +127,9 @@ class AccessUpdate(BaseModel):
     rol: Optional[Literal["pastor", "lider", "persona"]] = None
     access_level: Optional[Literal["pastor", "coordinador_general", "director", "secretario", "tesorero", "equipo", "lider", "persona"]] = None
     is_active: bool
-    capabilities: Optional[list[str]] = Field(default=None, max_length=100)
+    # El catálogo ya pasa de 100 capacidades (113 hoy): un tope de 100 rechazaba guardar a la
+    # coordinación general cuando se le sumaban permisos (p. ej. Visitantes).
+    capabilities: Optional[list[str]] = Field(default=None, max_length=400)
     privilege_groups: Optional[list[Literal["membership", "board", "finance", "care"]]] = None
 
 
@@ -140,7 +142,7 @@ class UserAccessCreate(BaseModel):
     organization_scope: Optional[dict] = None
     privilege_groups: list[Literal["membership", "board", "finance", "care"]] = []
     mentor_access: bool = False
-    capabilities: Optional[list[str]] = Field(default=None, max_length=150)
+    capabilities: Optional[list[str]] = Field(default=None, max_length=400)
 
 
 def resolve_temp_password(explicit: Optional[str]) -> tuple[str, bool]:

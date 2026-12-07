@@ -23,6 +23,7 @@ import { BRAND } from '../config/brand';
 import { LeaderDeleteDialog } from '../components/LeaderDeleteDialog';
 import { isPastoralAuthority } from '../lib/accessControl';
 import { PresentReportLauncher } from '../components/invasions/PresentReportLauncher';
+import { FollowupHealthPanel } from '../components/front-groups/FollowupHealthPanel';
 
 // Trabajo real del líder (misma fuente que «Supervisar Mi Trabajo»).
 const WORK_TONE = { worked_today: 'bg-emerald-100 text-emerald-900 border-emerald-200', has_pending: 'bg-amber-100 text-amber-900 border-amber-200', no_activity_today: 'bg-slate-100 text-slate-700 border-slate-200' };
@@ -205,6 +206,12 @@ export default function DashboardGeneralPage() {
 
         {/* Reporte de la última invasión → Modo Presentar (sin pegar enlaces). */}
         <PresentReportLauncher />
+
+        {/* Semáforo del seguimiento a las visitas (grupos frontales): global y el grupo más débil primero. */}
+        <section className="rounded-2xl border border-[#E8E5DE] bg-white/80 p-4 sm:p-5" data-testid="dashboard-followup-health">
+          <h2 className="mb-3 text-lg font-bold text-[#14213D]" style={{ fontFamily: 'Spectral, serif' }}>Seguimiento de visitas</h2>
+          <FollowupHealthPanel compact />
+        </section>
 
         {/* Botón: Presentación Sistema Celular */}
         <motion.div

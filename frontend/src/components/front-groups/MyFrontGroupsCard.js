@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Link } from 'react-router-dom';
-import { Crown, Network, Sparkles, TriangleAlert } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Crown, Loader2, Network, Sparkles, TriangleAlert } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { useAuth } from '../../context/AuthContext';
+import { apiErrorMessage } from '../../lib/apiErrors';
 import { translateTechnicalText } from '../../lib/displayLabels';
 
 const ROLE_LABELS = { leader: 'líder', co_leader: 'colíder' };
@@ -11,10 +13,24 @@ const ROLE_LABELS = { leader: 'líder', co_leader: 'colíder' };
 // ETAPA 5C: a qué Grupo(s) Frontal(es) pertenece la persona — SOLO nombre,
 // líder y colíder (el backend nunca entrega a los demás integrantes). Si la
 // pastora la autorizó a formar su grupo, ofrece "Crear mi grupo frontal".
+// Todo integrante que aún no lidera un grupo ve «Ahora crea tu grupo».
 export function MyFrontGroupsCard() {
   const { API, getAuthHeaders, user } = useAuth();
+  const navigate = useNavigate();
   const [groups, setGroups] = useState(null);
   const [error, setError] = useState('');
+  const [starting, setStarting] = useState(null);
+
+  const startOwn = async (parentId) => {
+    setStarting(parentId);
+    try {
+      const response = await axios.post(`${API}/api/front-groups/${parentId}/start-my-group`, {}, getAuthHeaders());
+      navigate(`/mi-grupo-frontal/${response.data.front_group_id}`);
+    } catch (requestError) {
+      toast.error(apiErrorMessage(requestError, 'No se pudo abrir tu grupo'));
+      setStarting(null);
+    }
+  };
 
   useEffect(() => {
     if (!user?.person_id) return;
@@ -50,6 +66,12 @@ export function MyFrontGroupsCard() {
                     <div><dt className="inline font-medium">Líder: </dt><dd className="inline">{group.leader_name || 'Por definir'}</dd></div>
                     <div><dt className="inline font-medium">Colíder: </dt><dd className="inline">{group.co_leader_name || 'Por definir'}</dd></div>
                   </dl>
+                  {group.can_start_own && <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3" data-testid={`crear-tu-grupo-${group.front_group_id}`}>
+                    <p className="text-xs text-amber-900">Perteneces al grupo frontal {group.pastoral_main ? 'de la pastora' : `de ${group.leader_name || 'tu líder'}`}. <b>Ahora crea tu grupo.</b></p>
+                    <button type="button" onClick={() => startOwn(group.front_group_id)} disabled={Boolean(starting)} className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-md bg-amber-700 px-3 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-60" data-testid={`crear-tu-grupo-boton-${group.front_group_id}`}>
+                      {starting === group.front_group_id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}Crear mi grupo frontal
+                    </button>
+                  </div>}
                   {group.can_manage && <div className="mt-3 grid grid-cols-2 gap-2">
                     <Link to={`/mi-grupo-frontal/${group.front_group_id}`} className="inline-flex min-h-10 items-center justify-center rounded-md border border-[#D9CFB4] bg-white px-2 text-sm font-semibold text-[#7A5F22] hover:bg-[#FBF6EA]" data-testid={`administrar-grupo-${group.front_group_id}`}>Administrar</Link>
                     <Link to={`/grupo-frontal?grupo=${group.front_group_id}&tab=ramas`} className="inline-flex min-h-10 items-center justify-center rounded-md bg-[#101D36] px-2 text-sm font-semibold text-white" data-testid={`explorar-rama-${group.front_group_id}`}>Mis ramas</Link>

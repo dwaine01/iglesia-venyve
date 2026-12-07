@@ -41,6 +41,8 @@ async def my_front_groups(person_id: str) -> list[dict]:
     (pertenecer no da acceso a los demás integrantes). Si es líder designado
     de un grupo aún sin conformar, lo marca para 'Crear mi grupo frontal'."""
     memberships = await db.front_group_assignments.find({"person_id": person_id, "active": True}, {"_id": 0, "front_group_id": 1, "role": 1}).to_list(50)
+    # «Ahora crea tu grupo»: todo integrante que todavía no lidera un grupo propio puede abrirlo.
+    leads_own_group = bool(await db.front_groups.find_one({"primary_leader_person_id": person_id, "status": {"$ne": "archived"}}, {"_id": 1}))
     groups = []
     seen: set[str] = set()
     # Líder/colíder primero: si la persona tiene varios roles en un grupo, gana el de liderazgo.
@@ -67,6 +69,7 @@ async def my_front_groups(person_id: str) -> list[dict]:
             "co_leader_name": await _name((co_leader or {}).get("person_id")),
             "can_create": pending and my_role == "leader",
             "can_manage": not pending and my_role in {"leader", "co_leader"},
+            "can_start_own": group.get("status") == "active" and my_role == "member" and not leads_own_group,
         })
         if my_role in {"leader", "co_leader"}:
             # Privilegio de líder: quién lo asignó y de qué grupo proviene (estructura por niveles).

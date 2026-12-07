@@ -1,0 +1,165 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import axios from 'axios';
+import { CalendarCheck, Loader2, PartyPopper, UserCheck } from 'lucide-react';
+import { toast } from 'sonner';
+
+import { useAuth } from '../../context/AuthContext';
+import { apiErrorMessage } from '../../lib/apiErrors';
+
+const fmtServiceDate = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' }) : '');
+const fmtWeek = (iso) => (iso ? new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'long' }) : '');
+const ROLE_LABELS = { leader: 'líder', co_leader: 'colíder' };
+// Integrantes por grupo: una sola consulta aunque haya muchas visitas del mismo grupo.
+const memberCache = new Map();
+const loadMembers = (API, headers, groupId) => {
+  if (!memberCache.has(groupId)) {
+    memberCache.set(groupId, axios.get(`${API}/api/front-group-duty/groups/${groupId}/members`, headers).then((response) => response.data.items || []).catch(() => { memberCache.delete(groupId); return []; }));
+  }
+  return memberCache.get(groupId);
+};
+
+function AssignSelect({ item, onAssigned }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [members, setMembers] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const groupId = item.duty_group?.front_group_id;
+
+  useEffect(() => {
+    if (!groupId) return;
+    let alive = true;
+    loadMembers(API, getAuthHeaders(), groupId).then((items) => { if (alive) setMembers(items); });
+    return () => { alive = false; };
+  }, [API, getAuthHeaders, groupId]);
+
+  const assign = async (personId) => {
+    setSaving(true);
+    try {
+      const response = await axios.post(`${API}/api/front-group-duty/registrations/${item.registration_id}/assign`, { person_id: personId || null }, getAuthHeaders());
+      toast.success(personId ? `Visita entregada a ${response.data.assigned_name || 'la persona'}` : 'La visita quedó sin repartir');
+      onAssigned(response.data);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'No se pudo repartir la visita'));
+    } finally { setSaving(false); }
+  };
+
+  if (!members) return <Loader2 className="h-4 w-4 animate-spin text-slate-400" />;
+  return (
+    <label className="mt-2 block">
+      <span className="sr-only">Repartir a</span>
+      <select value={item.assigned_person_id || ''} disabled={saving} onChange={(event) => assign(event.target.value)}
+        className="h-11 w-full rounded-lg border border-[#D9D4C7] bg-white px-3 text-[15px]" data-testid={`duty-assign-${item.registration_id}`}>
+        <option value="">{item.assigned_person_id ? 'Quitar asignación' : 'Repartir a un integrante…'}</option>
+        {members.map((member) => (
+          <option key={member.person_id} value={member.person_id} disabled={!member.has_account}>
+            {member.name}{ROLE_LABELS[member.role] ? ` (${ROLE_LABELS[member.role]})` : ''}{member.is_mentor ? ' · mentor' : ''}{member.has_account ? '' : ' · sin cuenta'}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const capitalize = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+// Las visitas por servicio: «Domingo 6 de diciembre · 5 personas · 2 sin repartir».
+export const byService = (items) => {
+  const days = new Map();
+  items.forEach((item) => {
+    const key = `${item.service?.date || 'sin-fecha'}-${item.service?.kind || 'otro'}`;
+    if (!days.has(key)) {
+      const label = item.service?.date ? capitalize(fmtServiceDate(item.service.date)) : 'Sin fecha';
+      days.set(key, { key, date: item.service?.date || '', title: item.service?.label ? `${label} · ${item.service.label}` : label, items: [], unassigned: 0 });
+    }
+    const day = days.get(key);
+    day.items.push(item);
+    if (!item.assigned_person_id) day.unassigned += 1;
+  });
+  return [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
+};
+
+function StageChip({ stage }) {
+  if (stage.delivered) return <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800"><PartyPopper className="h-3 w-3" />Entregada en la Fiesta</span>;
+  if (stage.at_welcome_party) return <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900"><PartyPopper className="h-3 w-3" />Lista para la Fiesta de Bienvenida</span>;
+  return <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{stage.stage_label}</span>;
+}
+
+// Visitas de la semana a cargo del Grupo Frontal de turno: el líder las reparte
+// a sus integrantes y las acompaña hasta la Fiesta de Bienvenida.
+export function VisitDutyPanel({ groupId }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [current, setCurrent] = useState(null);
+  const [inbox, setInbox] = useState(null);
+  const [allMine, setAllMine] = useState(false);
+  const [showDelivered, setShowDelivered] = useState(false);
+  const [hidden, setHidden] = useState(false);
+
+  const load = useCallback(async () => {
+    memberCache.clear();
+    const params = new URLSearchParams();
+    if (groupId && !allMine) params.set('group_id', groupId);
+    if (showDelivered) params.set('include_delivered', 'true');
+    try {
+      const [currentResponse, inboxResponse] = await Promise.all([
+        axios.get(`${API}/api/front-group-duty/current`, getAuthHeaders()),
+        axios.get(`${API}/api/front-group-duty/inbox?${params.toString()}`, getAuthHeaders()),
+      ]);
+      setCurrent(currentResponse.data); setInbox(inboxResponse.data); setHidden(false);
+    } catch (error) {
+      if (error?.response?.status === 403) { setHidden(true); return; }
+      toast.error(apiErrorMessage(error, 'No se pudieron cargar las visitas de turno'));
+    }
+  }, [API, getAuthHeaders, groupId, allMine, showDelivered]);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (hidden) return null;
+  if (!current || !inbox) return <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-[#9A7A2F]" /></div>;
+  const onDutyHere = current.configured && current.group?.front_group_id === groupId;
+  if (!inbox.items.length && !onDutyHere && !inbox.can_see_all && !showDelivered) return null;
+
+  const replace = (updated) => setInbox((value) => ({ ...value, items: value.items.map((item) => (item.registration_id === updated.registration_id ? updated : item)) }));
+
+  return (
+    <section className="space-y-3 rounded-xl border border-[#E8E5DE] bg-white p-4 shadow-sm" data-testid="visit-duty-panel">
+      <div>
+        <h2 className="flex items-center gap-2 font-['Spectral'] text-lg font-semibold text-[#101D36]"><CalendarCheck className="h-4 w-4 text-[#9A7A2F]" />Visitas de turno</h2>
+        {current.configured ? (
+          <p className={`mt-1 rounded-md px-3 py-2 text-sm ${onDutyHere ? 'bg-amber-50 text-amber-900' : 'bg-[#FBFAF7] text-slate-600'}`} data-testid="visit-duty-current">
+            {onDutyHere ? <b>¡Esta semana le toca a este grupo!</b> : <>Esta semana está de turno: <b>{current.group?.name}</b>{current.group?.leader_name ? ` (líder: ${current.group.leader_name})` : ''}.</>}
+            {' '}Semana del {fmtWeek(current.week_start)}.
+          </p>
+        ) : <p className="mt-1 text-sm text-slate-500">La rotación semanal todavía no está configurada (Consolidación → Configurar rotación).</p>}
+      </div>
+
+      <div className="flex flex-wrap gap-2 text-xs">
+        {groupId && <button type="button" onClick={() => setAllMine((value) => !value)} className="min-h-9 rounded-full border border-[#D9D4C7] px-3 font-semibold text-slate-700" data-testid="visit-duty-scope">{allMine ? 'Ver solo este grupo' : (inbox.can_see_all ? 'Ver todos los grupos' : 'Ver también mis ramas')}</button>}
+        <button type="button" onClick={() => setShowDelivered((value) => !value)} className="min-h-9 rounded-full border border-[#D9D4C7] px-3 font-semibold text-slate-700" data-testid="visit-duty-delivered">{showDelivered ? 'Ocultar las ya entregadas' : 'Ver también las entregadas'}</button>
+      </div>
+
+      {inbox.totals && inbox.items.length > 0 && <p className="text-sm text-slate-600"><b>{inbox.totals.total}</b> visitas · <b>{inbox.totals.unassigned}</b> sin repartir · <b>{inbox.totals.at_welcome_party}</b> listas para la Fiesta</p>}
+
+      {inbox.items.length ? byService(inbox.items).map((day) => (
+        <div key={day.key} className="space-y-2" data-testid={`visit-duty-day-${day.key}`}>
+          <h3 className="rounded-md bg-[#101D36] px-3 py-2 text-sm font-semibold text-white">
+            {day.title} · {day.items.length} {day.items.length === 1 ? 'persona' : 'personas'}{day.unassigned ? ` · ${day.unassigned} sin repartir` : ''}
+          </h3>
+        <ul className="space-y-2">
+          {day.items.map((item) => (
+            <li key={item.registration_id} className={`rounded-lg border p-3 ${item.assigned_person_id ? 'border-[#EEECE6]' : 'border-amber-300 bg-amber-50/40'}`} data-testid={`visit-duty-item-${item.registration_id}`}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-semibold text-[#101D36]">{item.name}</p>
+                  <p className="text-xs text-slate-500">{item.visitor_number}</p>
+                  {(allMine || !groupId) && item.duty_group && <p className="text-xs text-[#7A5F22]">Grupo: {item.duty_group.name}</p>}
+                </div>
+                <StageChip stage={item.stage} />
+              </div>
+              <p className="mt-1 flex items-center gap-1 text-xs text-slate-600"><UserCheck className="h-3.5 w-3.5" />{item.assigned_name ? `A cargo de ${item.assigned_name} · ${item.followup_label}` : 'Sin repartir'}</p>
+              {!item.stage.delivered && <AssignSelect item={item} onAssigned={replace} />}
+            </li>
+          ))}
+        </ul>
+        </div>
+      )) : <p className="text-sm text-slate-500">No hay visitas pendientes a cargo de {allMine || !groupId ? 'tus grupos' : 'este grupo'}.</p>}
+    </section>
+  );
+}

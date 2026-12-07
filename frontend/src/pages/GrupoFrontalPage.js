@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { BarChart3, ChevronDown, ChevronRight, GitBranch, Loader2, Network, Pencil, Settings2, Sparkles, TriangleAlert, Users } from 'lucide-react';
+import { BarChart3, ChevronDown, Gauge, ChevronRight, GitBranch, Loader2, Network, Pencil, Settings2, Sparkles, TriangleAlert, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
@@ -12,6 +12,8 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { GroupActivityPanel } from '../components/front-groups/GroupActivityPanel';
 import { GroupStatsPanel } from '../components/front-groups/GroupStatsPanel';
+import { VisitDutyPanel } from '../components/front-groups/VisitDutyPanel';
+import { FollowupHealthPanel } from '../components/front-groups/FollowupHealthPanel';
 import { FrontGroupDetailPanel } from '../components/front-groups/FrontGroupDetailPanel';
 import { FrontGroupDialog } from '../components/front-groups/FrontGroupDialog';
 import { GroupRosterEditor, rosterToEntries } from '../components/front-groups/GroupRosterEditor';
@@ -149,8 +151,8 @@ function AdminGroup({ group, onChanged }) {
   useEffect(() => { axios.get(`${API}/api/front-groups`, getAuthHeaders()).then((response) => setAllGroups(response.data.items || [])).catch(() => setAllGroups([])); }, [API, getAuthHeaders]);
   const canManage = detail?.permissions?.manage === true || isPastoralAuthority(user);
   const pastoralMain = group.pastoral_main && isPastoralAuthority(user);
-  const saveRoster = async (entries) => {
-    try { await axios.put(`${API}/api/front-groups/${group.front_group_id}/roster`, { entries }, getAuthHeaders()); setEditing(false); toast.success('Lista guardada'); await load(); onChanged(); } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar la lista')); }
+  const saveRoster = async (entries, targetSize) => {
+    try { await axios.put(`${API}/api/front-groups/${group.front_group_id}/roster`, { entries, target_size: targetSize || null }, getAuthHeaders()); setEditing(false); toast.success('Lista guardada'); await load(); onChanged(); } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar la lista')); }
   };
   const savePastoral = async (coLeaderId) => {
     try { await axios.put(`${API}/api/pastoral-front-group`, { name: name.trim(), co_leader_person_id: coLeaderId || group.co_leader?.person_id || null }, getAuthHeaders()); setChangingCoLeader(false); toast.success('Grupo guardado'); onChanged(); } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar')); }
@@ -173,7 +175,7 @@ function AdminGroup({ group, onChanged }) {
       <div className="space-y-3 rounded-xl border border-[#E8E5DE] bg-white p-4">
         <h3 className="text-base font-semibold text-[#101D36]">Equipos de servicio, líderes e integrantes</h3>
         {editing
-          ? <GroupRosterEditor groupId={group.front_group_id} initialEntries={rosterToEntries(roster)} excludedIds={[group.leader?.person_id, group.co_leader?.person_id].filter(Boolean)} onSave={saveRoster} onCancel={() => setEditing(false)} />
+          ? <GroupRosterEditor groupId={group.front_group_id} initialEntries={rosterToEntries(roster)} initialTargetSize={roster.target_size} excludedIds={[group.leader?.person_id, group.co_leader?.person_id].filter(Boolean)} onSave={saveRoster} onCancel={() => setEditing(false)} />
           : <>
             {canManage && <button type="button" onClick={() => setEditing(true)} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#101D36] text-[15px] font-semibold text-white" data-testid="group-admin-edit-list"><Pencil className="h-4 w-4" />Agregar personas o crear equipos</button>}
             <GroupRosterView groupId={group.front_group_id} roster={roster} canManage={canManage} onChanged={async () => { await load(); onChanged(); }} title="Equipos registrados y líderes" />
@@ -198,6 +200,7 @@ export default function GrupoFrontalPage() {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [moreStats, setMoreStats] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
   const groupId = params.get('grupo') || start?.groups?.[0]?.front_group_id || null;
   const setParam = (changes) => { const next = new URLSearchParams(params); Object.entries(changes).forEach(([key, value]) => { if (value) next.set(key, value); else next.delete(key); }); setParams(next); };
   const openGroup = (id) => setParam({ grupo: id, tab: 'mi-grupo' });
@@ -258,10 +261,15 @@ export default function GrupoFrontalPage() {
             {TABS.map(([key, label, Icon]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setParam({ tab: key === 'mi-grupo' ? null : key })} className={`inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg px-1 text-[15px] font-semibold ${tab === key ? 'bg-white text-[#101D36] shadow' : 'text-slate-600'}`} data-testid={`grupo-frontal-tab-${key}`}><Icon className="h-4 w-4 shrink-0 max-[439px]:hidden" />{label}</button>)}
           </div>
           {tab === 'mi-grupo' && <>
+            <VisitDutyPanel key={`duty-${groupId}-${reloadKey}`} groupId={groupId} />
             <GroupActivityPanel key={`panel-${groupId}-${reloadKey}`} groupId={groupId} onOpenGroup={openGroup} />
             <section className="rounded-xl border border-[#E8E5DE] bg-white shadow-sm">
               <button type="button" onClick={() => setMoreStats((value) => !value)} aria-expanded={moreStats} className="flex min-h-12 w-full items-center justify-between gap-2 px-4 text-[15px] font-semibold text-[#101D36]"><span className="flex items-center gap-2"><BarChart3 className="h-4 w-4 text-[#9A7A2F]" />Más estadísticas de toda la rama</span><ChevronDown className={`h-4 w-4 transition ${moreStats ? 'rotate-180' : ''}`} /></button>
               {moreStats && <div className="border-t border-[#E8E5DE] p-3"><GroupStatsPanel key={groupId} groupId={groupId} onOpenGroup={openGroup} /></div>}
+            </section>
+            <section className="rounded-xl border border-[#E8E5DE] bg-white shadow-sm">
+              <button type="button" onClick={() => setHealthOpen((value) => !value)} aria-expanded={healthOpen} className="flex min-h-12 w-full items-center justify-between gap-2 px-4 text-[15px] font-semibold text-[#101D36]" data-testid="grupo-frontal-health-toggle"><span className="flex items-center gap-2"><Gauge className="h-4 w-4 text-[#9A7A2F]" />Semáforo del seguimiento a las visitas</span><ChevronDown className={`h-4 w-4 transition ${healthOpen ? 'rotate-180' : ''}`} /></button>
+              {healthOpen && <div className="border-t border-[#E8E5DE] p-3"><FollowupHealthPanel key={groupId} groupId={groupId} /></div>}
             </section>
           </>}
           {tab === 'ramas' && <BranchTree groupId={groupId} onOpenGroup={openGroup} reloadKey={reloadKey} />}

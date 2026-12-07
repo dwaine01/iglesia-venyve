@@ -503,6 +503,12 @@ from front_group_work import router as front_group_work_router, ensure_front_gro
 app.include_router(front_group_work_router)
 from front_group_routing import router as front_group_routing_router, ensure_front_group_routing_indexes
 app.include_router(front_group_routing_router)
+from front_group_visitor_duty import router as front_group_duty_router, ensure_front_group_duty_indexes
+app.include_router(front_group_duty_router)
+from front_group_home import router as front_group_home_router, ensure_front_group_home_indexes
+app.include_router(front_group_home_router)
+from front_group_health import router as front_group_health_router
+app.include_router(front_group_health_router)
 from front_group_reports import router as front_group_reports_router, ensure_front_group_report_indexes
 app.include_router(front_group_reports_router)
 from supervision_analytics import router as supervision_analytics_router, ensure_supervision_indexes
@@ -823,6 +829,8 @@ async def startup():
     await access_invitations_ensure()
     await ensure_front_group_work_indexes()
     await ensure_front_group_routing_indexes()
+    await ensure_front_group_duty_indexes()
+    await ensure_front_group_home_indexes()
     await ensure_front_group_report_indexes()
     await ensure_supervision_indexes()
     await consolidation_v2_ensure_indexes()

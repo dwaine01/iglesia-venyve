@@ -10,7 +10,8 @@ import {
   FlaskConical, GitMerge, LayoutDashboard, BookOpen, Map, Calendar, Users, BarChart3, LogOut, Menu, ChevronRight,
   Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
   Activity, Award, BookHeart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
-  PanelLeftClose, PanelLeftOpen, ShieldCheck, Droplets, Baby, Bus, Footprints, ClipboardCheck, Trash2, DatabaseBackup, UserCircle, UserPlus
+  PanelLeftClose, PanelLeftOpen, ShieldCheck, Droplets, Baby, Bus, Footprints, ClipboardCheck, Trash2, DatabaseBackup, UserCircle, UserPlus,
+  Home as HomeIcon, Gauge,
 } from 'lucide-react';
 
 import { LOGO_IGLESIA } from '../data/presentationData';
@@ -37,7 +38,8 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
   const rol = user?.rol;
   // MT3: supervisar «Mi Trabajo» por mentor (coordinador general, pastoral, encargados de Consolidación).
   const supervision = isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign')
-    ? [{ to: '/mi-trabajo/supervision', icon: ClipboardCheck, label: 'Supervisar Mi Trabajo', testId: 'nav-my-work-supervision' }] : [];
+    ? [{ to: '/seguimiento-visitas', icon: Gauge, label: 'Seguimiento de visitas (semáforo)', testId: 'nav-followup-health' },
+      { to: '/mi-trabajo/supervision', icon: ClipboardCheck, label: 'Supervisar Mi Trabajo', testId: 'nav-my-work-supervision' }] : [];
   // Registro de visitantes (tabletas de bienvenida): pastoral o con alguna capacidad visitors.*.
   const visitors = isPastoralAuthority(user) || ['visitors.devices.manage', 'visitors.read', 'visitors.followup.manage', 'visitors.welcome.operate', 'visitors.texts.manage'].some((item) => hasCapability(user, item))
     ? [{ to: '/visitantes', icon: UserPlus, label: 'Registro de visitantes', testId: 'nav-visitors' }]
@@ -45,6 +47,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
   // Invasiones › Reporte para la pastora (Modo Presentar sin pegar enlaces).
   const presentReport = { to: '/invasiones/reporte-pastora', icon: Presentation, label: 'Invasiones · Reporte para la pastora', testId: 'nav-present-report' };
   const BASE_PORTAL_ITEMS = [
+    { to: '/mi-inicio', icon: HomeIcon, label: 'Mi inicio', testId: 'nav-mi-inicio' },
     { to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', testId: 'nav-mi-perfil' },
     { to: '/mis-estadisticas', icon: BarChart3, label: 'Mis estadísticas', testId: 'nav-mis-estadisticas' },
   ];
@@ -120,7 +123,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     }
     if (isActiveMentor) {
       personaItems.push({ to: '/procesos/consolidacion/mi-panel', icon: ClipboardCheck, label: 'Mi Panel de Mentor', testId: 'nav-mentor-panel' });
-      personaItems.unshift({ to: '/mi-trabajo', icon: ClipboardCheck, label: 'Mi Trabajo', testId: 'nav-my-work' });
+      personaItems.splice(1, 0, { to: '/mi-trabajo', icon: ClipboardCheck, label: 'Mi Trabajo', testId: 'nav-my-work' });
     }
     if (canViewFrontGroups(user)) {
       personaItems.push({ to: '/grupo-frontal', icon: Network, label: 'Grupo Frontal', testId: 'nav-front-group' });
@@ -234,6 +237,8 @@ const breadcrumbMap = {
   '/': 'Panel principal',
   '/dashboard': 'Panel principal',
   '/dashboard-general': 'Panel General',
+  '/mi-inicio': 'Mi inicio',
+  '/seguimiento-visitas': 'Seguimiento de visitas',
   '/mi-perfil': 'Mi perfil',
   '/mi-trabajo': 'Mi Trabajo',
   '/mi-trabajo/supervision': 'Supervisar Mi Trabajo',

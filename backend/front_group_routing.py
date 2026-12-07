@@ -26,7 +26,10 @@ def now_utc() -> datetime:
 
 class RotationPolicyInput(BaseModel):
     root_group_id: str
-    ordered_group_ids: list[str] = Field(min_length=1, max_length=500)
+    # «Todos los grupos del árbol»: el orden se arma solo (el grupo raíz y luego cada
+    # grupo en el orden en que se creó) y los grupos nuevos entran solos a la rotación.
+    include_all_groups: bool = False
+    ordered_group_ids: list[str] = Field(default_factory=list, max_length=500)
     timezone_name: str = Field(default="America/Santo_Domingo", min_length=3, max_length=100)
     week_start_day: int = Field(default=6, ge=0, le=6)
     active: bool = True
@@ -74,33 +77,70 @@ def week_bounds(policy: dict, moment: datetime | None = None) -> tuple[datetime,
     return local_start.astimezone(timezone.utc), local_end.astimezone(timezone.utc), start_date.isoformat()
 
 
+async def whole_tree_order(root_group_id: str) -> list[str]:
+    """Todos los grupos activos del árbol: primero la raíz y luego en el orden en que se crearon,
+    para que un grupo nuevo quede al final de la fila y no mueva el turno de los demás."""
+    groups = await db.front_groups.find({
+        "$or": [{"front_group_id": root_group_id}, {"ancestor_group_ids": root_group_id}],
+        "status": "active", "routing_enabled": {"$ne": False},
+    }, {"_id": 0, "front_group_id": 1, "created_at": 1}).to_list(10000)
+    groups.sort(key=lambda item: (item["front_group_id"] != root_group_id, item.get("created_at") or datetime.min.replace(tzinfo=timezone.utc), item["front_group_id"]))
+    return [item["front_group_id"] for item in groups]
+
+
+def next_in_line(ordered: list[str], previous_group_id: str | None, previous_snapshot: list[str] | None) -> str:
+    """El turno pasa al grupo que sigue al de la semana anterior. Si ese grupo ya no está
+    (archivado o pausado), sigue el próximo de la fila anterior que todavía participe."""
+    if not previous_group_id:
+        return ordered[0]
+    if previous_group_id in ordered:
+        return ordered[(ordered.index(previous_group_id) + 1) % len(ordered)]
+    snapshot = previous_snapshot or []
+    if previous_group_id in snapshot:
+        start = snapshot.index(previous_group_id)
+        for offset in range(1, len(snapshot) + 1):
+            candidate = snapshot[(start + offset) % len(snapshot)]
+            if candidate in ordered:
+                return candidate
+    return ordered[0]
+
+
 async def materialize_current_week(policy: dict) -> dict:
     start, end, week_key = week_bounds(policy)
     existing = await db.front_group_rotation_weeks.find_one({"policy_id": policy["policy_id"], "week_key": week_key}, {"_id": 0})
     if existing:
         return existing
-    eligible = await db.front_groups.find({
-        "front_group_id": {"$in": policy["ordered_group_ids"]},
-        "status": "active", "routing_enabled": {"$ne": False},
-    }, {"_id": 0, "front_group_id": 1}).to_list(1000)
-    eligible_ids = {item["front_group_id"] for item in eligible}
-    ordered = [item for item in policy["ordered_group_ids"] if item in eligible_ids]
-    if not ordered:
-        raise HTTPException(status_code=409, detail="La rotación no tiene Grupos activos elegibles")
-    anchor = policy.get("anchor_week_start") or start
-    if isinstance(anchor, str):
-        anchor = datetime.fromisoformat(anchor.replace("Z", "+00:00"))
-    if anchor.tzinfo is None:
-        anchor = anchor.replace(tzinfo=timezone.utc)
-    elapsed_weeks = max(0, int((start - anchor).total_seconds() // (7 * 86400)))
-    selected_group_id = ordered[elapsed_weeks % len(ordered)]
+    if policy.get("include_all_groups"):
+        ordered = await whole_tree_order(policy["root_group_id"])
+        if not ordered:
+            raise HTTPException(status_code=409, detail="La rotación no tiene Grupos activos elegibles")
+        previous = await db.front_group_rotation_weeks.find_one({"policy_id": policy["policy_id"], "week_start": {"$lt": start}}, {"_id": 0}, sort=[("week_start", -1)])
+        selected_group_id = next_in_line(ordered, (previous or {}).get("selected_group_id"), (previous or {}).get("eligible_group_ids_snapshot"))
+        algorithm = "whole_tree_next_v1"
+    else:
+        eligible = await db.front_groups.find({
+            "front_group_id": {"$in": policy["ordered_group_ids"]},
+            "status": "active", "routing_enabled": {"$ne": False},
+        }, {"_id": 0, "front_group_id": 1}).to_list(1000)
+        eligible_ids = {item["front_group_id"] for item in eligible}
+        ordered = [item for item in policy["ordered_group_ids"] if item in eligible_ids]
+        if not ordered:
+            raise HTTPException(status_code=409, detail="La rotación no tiene Grupos activos elegibles")
+        anchor = policy.get("anchor_week_start") or start
+        if isinstance(anchor, str):
+            anchor = datetime.fromisoformat(anchor.replace("Z", "+00:00"))
+        if anchor.tzinfo is None:
+            anchor = anchor.replace(tzinfo=timezone.utc)
+        elapsed_weeks = max(0, int((start - anchor).total_seconds() // (7 * 86400)))
+        selected_group_id = ordered[elapsed_weeks % len(ordered)]
+        algorithm = "round_robin_v1"
     rotation_week_id = str(uuid4()); now = now_utc()
     document = {
         "_id": rotation_week_id, "rotation_week_id": rotation_week_id,
         "policy_id": policy["policy_id"], "root_group_id": policy["root_group_id"],
         "week_key": week_key, "week_start": start, "week_end": end,
         "selected_group_id": selected_group_id, "eligible_group_ids_snapshot": ordered,
-        "algorithm": "round_robin_v1", "status": "active", "created_at": now,
+        "algorithm": algorithm, "status": "active", "created_at": now,
     }
     try:
         await db.front_group_rotation_weeks.insert_one(document)
@@ -167,6 +207,10 @@ async def routing_overview(policy_id: Optional[str] = None, current_user: dict =
 @router.put("/policies/{policy_id}", response_model=dict)
 async def save_policy(policy_id: str, payload: RotationPolicyInput, current_user: dict = Depends(require_rotation_manager)):
     root = await load_group(db, payload.root_group_id)
+    if payload.include_all_groups:
+        payload.ordered_group_ids = []  # el orden se arma solo cada semana
+    elif not payload.ordered_group_ids:
+        raise HTTPException(status_code=422, detail="Seleccione al menos un Grupo para la rotación")
     allowed_ids = set(await descendant_group_ids(db, root["front_group_id"]))
     if not set(payload.ordered_group_ids).issubset(allowed_ids):
         raise HTTPException(status_code=409, detail="Todos los Grupos de rotación deben pertenecer al árbol seleccionado")

@@ -708,6 +708,7 @@ async def save_draft(payload: RegistrationInput, device: dict = Depends(kiosk_de
         await db.visitor_registrations.insert_one(doc)
     except DuplicateKeyError:
         return {"ok": True}  # doble toque: ya existe
+    await stamp_front_duty(doc["registration_id"])
     await apply_progress(doc, payload, device)
     await audit("registration_draft", f"device:{device['device_id']}", {"registration_id": doc["registration_id"], "visitor_number": doc["visitor_number"]})
     return {"ok": True}
@@ -739,6 +740,7 @@ async def complete_draft(draft: dict, payload: "RegistrationInput", device: dict
     doc = await db.visitor_registrations.find_one({"registration_id": draft["registration_id"]}, {"_id": 0})
     await save_restricted(doc, payload, now)
     await alert_urgent(db, doc)
+    await stamp_front_duty(doc["registration_id"], announce=True)
     await audit("registration_completed", f"device:{device['device_id']}", {"registration_id": doc["registration_id"], "visitor_number": doc["visitor_number"], "match_status": doc["match_status"]})
     return kiosk_reply(doc, False, texts)
 
@@ -801,6 +803,15 @@ async def registration_fields(payload: "RegistrationInput", device: dict, servic
     return fields
 
 
+async def stamp_front_duty(registration_id: str, announce: bool = False) -> None:
+    """La visita queda a cargo del Grupo Frontal de turno de esta semana; al quedar completa se avisa
+    a su líder (nunca hace fallar el registro)."""
+    from front_group_visitor_duty import announce_visit, stamp_registration
+    await stamp_registration(registration_id)
+    if announce:
+        await announce_visit(registration_id)
+
+
 async def insert_registration(payload: "RegistrationInput", device: dict, service: dict, phone_norm: Optional[str], name_key: str, texts: dict) -> dict:
     fields = await registration_fields(payload, device, service, phone_norm, name_key)
     now = now_utc()
@@ -816,6 +827,7 @@ async def insert_registration(payload: "RegistrationInput", device: dict, servic
         raise
     await save_restricted(doc, payload, now)
     await alert_urgent(db, doc)
+    await stamp_front_duty(registration_id, announce=True)
     await audit("registration_created", f"device:{device['device_id']}", {"registration_id": registration_id, "visitor_number": doc["visitor_number"], "match_status": doc["match_status"]})
     return kiosk_reply(doc, False, texts)
 

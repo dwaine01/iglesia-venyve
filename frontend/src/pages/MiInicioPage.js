@@ -1,0 +1,306 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import axios from 'axios';
+import { Link } from 'react-router-dom';
+import {
+  Bell, Check, ChevronDown, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, Phone, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
+} from 'lucide-react';
+import { toast } from 'sonner';
+
+import { useAuth } from '../context/AuthContext';
+import { apiErrorMessage } from '../lib/apiErrors';
+import { canPromptInstall, isInstalled, isIOS, onInstallAvailability, promptInstall } from '../lib/installPrompt';
+import { enablePush, pushSupported } from '../lib/pushNotifications';
+import { MyFrontGroupsCard } from '../components/front-groups/MyFrontGroupsCard';
+import { VisitDutyPanel } from '../components/front-groups/VisitDutyPanel';
+import { FollowupHealthPanel } from '../components/front-groups/FollowupHealthPanel';
+
+/* «Mi inicio»: la pantalla del celular para cada integrante de un Grupo Frontal.
+ * Arriba lo que hay que hacer (visitas asignadas con su recuadro de seguimiento),
+ * luego los mensajes del líder, el grupo que lidera (repartir visitas, mandar
+ * mensaje) y los grupos a los que pertenece. Todo con botones grandes. */
+
+const Card = ({ children, className = '', testId }) => <section className={`rounded-2xl border border-[#E8E5DE] bg-white p-4 shadow-sm ${className}`} data-testid={testId}>{children}</section>;
+const fmtWhen = (iso) => (iso ? new Date(iso).toLocaleString('es', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
+const fmtDay = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' }) : '');
+const digits = (value) => (value || '').replace(/\D/g, '');
+const whatsappNumber = (value) => { const raw = digits(value); return raw.length === 10 ? `1${raw}` : raw; };
+const fmtPhone = (value) => { const raw = digits(value); return raw.length === 10 ? `${raw.slice(0, 3)}-${raw.slice(3, 6)}-${raw.slice(6)}` : value; };
+const newKey = () => `home-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+const DISMISS_KEY = 'vv-install-dismissed';
+
+// ------------------------------------------------------------------ instalar y avisos
+function InstallCard() {
+  const [available, setAvailable] = useState(canPromptInstall());
+  const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem(DISMISS_KEY) === '1'; } catch { return false; } });
+  useEffect(() => onInstallAvailability(setAvailable), []);
+  if (isInstalled() || dismissed) return null;
+  const close = () => { setDismissed(true); try { localStorage.setItem(DISMISS_KEY, '1'); } catch { /* sin almacenamiento */ } };
+  const install = async () => { if (await promptInstall()) toast.success('¡Listo! Ya tienes Ven y Ve en tu pantalla de inicio'); };
+  return (
+    <Card className="border-[#D9CFB4] bg-[#FBF6EA]" testId="home-install">
+      <div className="flex items-start gap-3">
+        <Smartphone className="mt-0.5 h-6 w-6 shrink-0 text-[#9A7A2F]" />
+        <div className="min-w-0 flex-1">
+          <p className="text-base font-semibold text-[#101D36]">Pon Ven y Ve en tu pantalla de inicio</p>
+          {available ? (
+            <button type="button" onClick={install} className="mt-2 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-[#101D36] text-base font-semibold text-white" data-testid="home-install-button">Agregar a mi pantalla de inicio</button>
+          ) : isIOS() ? (
+            <p className="mt-1 text-[15px] text-slate-700">En Safari toca <Share className="inline h-4 w-4" /> <b>Compartir</b> y luego <b>«Agregar a inicio»</b>. Así entras con un toque, como una app.</p>
+          ) : (
+            <p className="mt-1 text-[15px] text-slate-700">En Chrome toca el menú <b>⋮</b> y luego <b>«Agregar a la pantalla principal»</b> o <b>«Instalar app»</b>.</p>
+          )}
+        </div>
+        <button type="button" onClick={close} className="-mr-1 -mt-1 h-10 w-10 shrink-0 rounded-full text-slate-500" aria-label="Ocultar"><X className="mx-auto h-5 w-5" /></button>
+      </div>
+    </Card>
+  );
+}
+
+function PushCard() {
+  const { API, getAuthHeaders } = useAuth();
+  const [config, setConfig] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [granted, setGranted] = useState(() => typeof Notification !== 'undefined' && Notification.permission === 'granted');
+  useEffect(() => {
+    if (!pushSupported()) return;
+    axios.get(`${API}/api/notifications/push/config`, getAuthHeaders()).then((response) => setConfig(response.data)).catch(() => setConfig(null));
+  }, [API, getAuthHeaders]);
+  if (!config?.enabled || granted) return null;
+  const enable = async () => {
+    setBusy(true);
+    try {
+      await enablePush(config.public_key, (subscription) => axios.post(`${API}/api/notifications/push/subscribe`, subscription, getAuthHeaders()));
+      setGranted(true); toast.success('Te avisaremos en este celular');
+    } catch (error) { toast.error(error?.message || 'No se pudieron activar los avisos'); } finally { setBusy(false); }
+  };
+  return (
+    <button type="button" onClick={enable} disabled={busy} className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-[#E8E5DE] bg-white px-4 text-left shadow-sm" data-testid="home-push">
+      {busy ? <Loader2 className="h-6 w-6 animate-spin text-[#9A7A2F]" /> : <Bell className="h-6 w-6 text-[#9A7A2F]" />}
+      <span><b className="block text-base text-[#101D36]">Activar avisos en este celular</b><span className="text-sm text-slate-600">Para saber al momento cuando te asignen una visita o tu líder te escriba.</span></span>
+    </button>
+  );
+}
+
+// ------------------------------------------------------------------ visita asignada
+function StepButton({ step, busy, onToggle }) {
+  return (
+    <button type="button" onClick={onToggle} disabled={busy} aria-pressed={step.done}
+      className={`flex min-h-14 w-full items-center gap-3 rounded-xl border-2 px-3 text-left text-[15px] font-semibold transition ${step.done ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-[#D9D4C7] bg-white text-[#101D36]'}`}
+      data-testid={`home-step-${step.key}`}>
+      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${step.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#C9C2B0]'}`}>{step.done && <Check className="h-4 w-4" />}</span>
+      <span className="min-w-0">{step.label}{step.done && step.done_at && <span className="block text-xs font-normal text-emerald-800">{fmtWhen(step.done_at)}</span>}</span>
+    </button>
+  );
+}
+
+function CallToday({ item, onSaved }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState('');
+  const save = async (outcome) => {
+    setBusy(outcome);
+    try {
+      await axios.post(`${API}/api/visitors/registrations/${item.registration_id}/attempts`, { kind: 'call', outcome, note: note.trim() || null, complete: false, idempotency_key: newKey() }, getAuthHeaders());
+      if (outcome === 'reached' && !item.steps.find((step) => step.key === 'called')?.done) {
+        await axios.post(`${API}/api/front-group-home/visits/${item.registration_id}/steps/called`, { done: true }, getAuthHeaders());
+      }
+      setNote(''); toast.success(outcome === 'reached' ? 'Llamada guardada' : 'Guardado: no contestó');
+      await onSaved();
+    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar la llamada')); } finally { setBusy(''); }
+  };
+  return (
+    <div className="space-y-2 rounded-xl bg-[#F8F6F0] p-3" data-testid="home-call-today">
+      <p className="text-[15px] font-semibold text-[#101D36]">¿Lo llamaste hoy?</p>
+      <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} maxLength={1000} placeholder="Nota (opcional): qué te dijo, cuándo volver a llamar…"
+        className="w-full rounded-lg border border-[#D9D4C7] bg-white p-3 text-base" data-testid="home-call-note" />
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={() => save('reached')} disabled={Boolean(busy)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-700 text-[15px] font-semibold text-white disabled:opacity-60" data-testid="home-call-reached">
+          {busy === 'reached' ? <Loader2 className="h-5 w-5 animate-spin" /> : <PhoneCall className="h-5 w-5" />}Contestó
+        </button>
+        <button type="button" onClick={() => save('no_answer')} disabled={Boolean(busy)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-[#D9D4C7] bg-white text-[15px] font-semibold text-slate-800 disabled:opacity-60" data-testid="home-call-no-answer">
+          {busy === 'no_answer' ? <Loader2 className="h-5 w-5 animate-spin" /> : <PhoneMissed className="h-5 w-5" />}No contestó
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function VisitCard({ item: initial, onChanged }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [item, setItem] = useState(initial);
+  const [busyStep, setBusyStep] = useState('');
+  const [open, setOpen] = useState(!initial.steps.some((step) => step.done));
+  useEffect(() => setItem(initial), [initial]);
+  const done = item.steps.filter((step) => step.done).length;
+  const urgent = (item.tasks || []).some((task) => task.urgent && !task.done);
+
+  const toggle = async (step) => {
+    setBusyStep(step.key);
+    try {
+      const response = await axios.post(`${API}/api/front-group-home/visits/${item.registration_id}/steps/${step.key}`, { done: !step.done }, getAuthHeaders());
+      setItem(response.data);
+      if (step.key === 'welcome_party' && !step.done) { toast.success(`¡Gloria a Dios! ${item.preferred_name || item.name} fue entregado en la Fiesta de Bienvenida`); await onChanged(); }
+    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar')); } finally { setBusyStep(''); }
+  };
+
+  return (
+    <Card className={urgent ? 'border-rose-300' : ''} testId={`home-visit-${item.registration_id}`}>
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="w-full text-left">
+        <p className="text-xs font-semibold uppercase tracking-wide text-[#9A7A2F]">Te asignaron darle seguimiento a</p>
+        <div className="mt-0.5 flex items-start justify-between gap-2">
+          <p className="text-xl font-bold text-[#101D36]">{item.name}</p>
+          <ChevronDown className={`mt-1 h-5 w-5 shrink-0 text-slate-400 transition ${open ? 'rotate-180' : ''}`} />
+        </div>
+        <p className="text-sm text-slate-600">{item.service?.label}{item.service?.date ? ` · ${fmtDay(item.service.date)}` : ''}{item.language === 'en' ? ' · Contactar en inglés' : ''}</p>
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#EEECE6]" aria-hidden="true"><div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${(done / item.steps.length) * 100}%` }} /></div>
+        <p className="mt-1 text-xs text-slate-600">{done} de {item.steps.length} pasos{item.last_attempt ? ` · Último contacto: ${fmtWhen(item.last_attempt.at)} (${item.last_attempt.outcome_label || ''})` : ' · Aún no hay llamadas'}</p>
+        {urgent && <p className="mt-1 text-[15px] font-bold text-rose-700">Llamar hoy</p>}
+      </button>
+
+      {open && (
+        <div className="mt-3 space-y-3">
+          {item.phone ? (
+            <div className="grid grid-cols-2 gap-2">
+              <a href={`tel:${digits(item.phone)}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#101D36] text-[15px] font-semibold text-white" data-testid="home-visit-call"><Phone className="h-5 w-5" />Llamar</a>
+              <a href={`https://wa.me/${whatsappNumber(item.phone)}`} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-emerald-600 bg-white text-[15px] font-semibold text-emerald-800" data-testid="home-visit-whatsapp"><MessageCircle className="h-5 w-5" />WhatsApp</a>
+              <p className="col-span-2 text-center text-sm text-slate-600">{fmtPhone(item.phone)}</p>
+            </div>
+          ) : <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No dejó teléfono. Pídele a tu líder más datos.</p>}
+          {item.requests?.length > 0 && <p className="text-sm text-slate-700"><b>Pidió:</b> {item.requests.join(', ')}</p>}
+
+          <div className="space-y-2" data-testid="home-visit-steps">
+            <p className="text-[15px] font-semibold text-[#101D36]">Su seguimiento</p>
+            {item.steps.map((step) => <StepButton key={step.key} step={step} busy={busyStep === step.key} onToggle={() => toggle(step)} />)}
+          </div>
+          <CallToday item={item} onSaved={onChanged} />
+          {item.stage?.stage_key && <p className="text-sm text-slate-600">En Consolidación: <b>{item.stage.stage_label}</b></p>}
+          <Link to="/visitantes?tab=seguimiento" className="inline-flex min-h-11 items-center text-[15px] font-semibold text-[#0879BE] underline">Ver todas sus respuestas y su historial</Link>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ líder
+function SendNote({ groupId, onSent }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const response = await axios.post(`${API}/api/front-group-home/groups/${groupId}/notes`, { message: message.trim() }, getAuthHeaders());
+      toast.success(`Mensaje enviado a ${response.data.recipients} ${response.data.recipients === 1 ? 'persona' : 'personas'}`);
+      setMessage(''); onSent?.();
+    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo enviar el mensaje')); } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-2" data-testid={`home-note-${groupId}`}>
+      <textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={3} maxLength={1000} placeholder="Escribe un mensaje para todo tu grupo…" className="w-full rounded-lg border border-[#D9D4C7] bg-white p-3 text-base" />
+      <button type="button" onClick={send} disabled={busy || message.trim().length < 2} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#101D36] text-[15px] font-semibold text-white disabled:opacity-50" data-testid={`home-note-send-${groupId}`}>
+        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}Enviar al grupo
+      </button>
+    </div>
+  );
+}
+
+function LedGroupCard({ group, onChanged }) {
+  const [panel, setPanel] = useState(group.on_duty && group.unassigned_visits > 0 ? 'visits' : '');
+  const toggle = (name) => setPanel((value) => (value === name ? '' : name));
+  const slots = group.target_size ? `${group.member_count} de ${group.target_size} casillas` : `${group.member_count} ${group.member_count === 1 ? 'integrante' : 'integrantes'}`;
+  return (
+    <Card testId={`home-led-${group.front_group_id}`}>
+      <p className="text-xs font-semibold uppercase tracking-wide text-[#9A7A2F]">{group.my_role === 'leader' ? 'Eres líder de' : 'Eres colíder de'}</p>
+      <p className="text-xl font-bold text-[#101D36]">{group.name || 'Mi grupo frontal'}</p>
+      <p className="text-sm text-slate-600">{slots} · Colíder: {group.co_leader_name || 'por definir'}</p>
+      {group.on_duty && <p className="mt-2 rounded-lg bg-amber-100 px-3 py-2 text-[15px] font-semibold text-amber-900" data-testid="home-on-duty">¡Esta semana le toca a tu grupo!{group.unassigned_visits ? ` Tienes ${group.unassigned_visits} ${group.unassigned_visits === 1 ? 'visita' : 'visitas'} por repartir.` : ''}</p>}
+      {!group.on_duty && group.unassigned_visits > 0 && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[15px] text-amber-900">{group.unassigned_visits} {group.unassigned_visits === 1 ? 'visita' : 'visitas'} de tu grupo sin repartir.</p>}
+      <div className="mt-3 grid grid-cols-1 gap-2">
+        <button type="button" onClick={() => toggle('visits')} aria-expanded={panel === 'visits'} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold ${panel === 'visits' ? 'bg-[#101D36] text-white' : 'border-2 border-[#101D36] text-[#101D36]'}`} data-testid={`home-led-visits-${group.front_group_id}`}><Users className="h-5 w-5" />Repartir visitas a mis mentores</button>
+        <button type="button" onClick={() => toggle('note')} aria-expanded={panel === 'note'} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold ${panel === 'note' ? 'bg-[#101D36] text-white' : 'border-2 border-[#D9CFB4] text-[#7A5F22]'}`} data-testid={`home-led-note-${group.front_group_id}`}><MessageCircle className="h-5 w-5" />Mandar mensaje al grupo</button>
+        <button type="button" onClick={() => toggle('health')} aria-expanded={panel === 'health'} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold ${panel === 'health' ? 'bg-[#101D36] text-white' : 'border-2 border-[#D9CFB4] text-[#7A5F22]'}`} data-testid={`home-led-health-${group.front_group_id}`}><Gauge className="h-5 w-5" />¿Cómo va el seguimiento de mis mentores?</button>
+        <Link to={`/mi-grupo-frontal/${group.front_group_id}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-[#D9CFB4] text-[15px] font-semibold text-[#7A5F22]" data-testid={`home-led-manage-${group.front_group_id}`}><Network className="h-5 w-5" />Mi grupo: integrantes y casillas</Link>
+      </div>
+      {panel === 'visits' && <div className="mt-3"><VisitDutyPanel groupId={group.front_group_id} /></div>}
+      {panel === 'health' && <div className="mt-3"><FollowupHealthPanel groupId={group.front_group_id} /></div>}
+      {panel === 'note' && <div className="mt-3"><SendNote groupId={group.front_group_id} onSent={() => { setPanel(''); onChanged(); }} /></div>}
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ página
+export default function MiInicioPage() {
+  const { API, getAuthHeaders, user } = useAuth();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const first = useRef(true);
+
+  const load = useCallback(async () => {
+    try {
+      const response = await axios.get(`${API}/api/front-group-home`, getAuthHeaders());
+      setData(response.data); setError('');
+    } catch (requestError) {
+      if (first.current) setError(apiErrorMessage(requestError, 'No se pudo cargar tu inicio'));
+    } finally { first.current = false; }
+  }, [API, getAuthHeaders]);
+
+  useEffect(() => { load(); }, [load]);
+  // Al volver a la app (desde una llamada o WhatsApp) se actualiza sola.
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [load]);
+
+  const firstName = (data?.name || user?.nombre || '').split(' ')[0];
+  const nothingToDo = data && !data.visits.length && !data.led_groups.length && !data.notes.length;
+
+  return (
+    <div className="min-h-screen bg-[#F8F6F0] pb-16" data-testid="mi-inicio-page">
+      <header className="bg-[#101D36] px-4 pb-6 pt-5 text-white">
+        <div className="mx-auto max-w-xl">
+          <p className="text-sm text-[#D4B871]">Casa de Oración Ven y Ve</p>
+          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold" data-testid="mi-inicio-saludo">Hola{firstName ? `, ${firstName}` : ''}</h1>
+          {data && <p className="mt-1 text-[15px] text-white/80">{data.visits.length ? `Tienes ${data.visits.length} ${data.visits.length === 1 ? 'persona' : 'personas'} a tu cargo.` : 'No tienes visitas pendientes.'}</p>}
+        </div>
+      </header>
+      <main className="mx-auto max-w-xl space-y-4 px-4 py-4">
+        {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
+        {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
+        <InstallCard />
+        <PushCard />
+
+        {data && <>
+          {data.visits.length > 0 && <div className="space-y-3" data-testid="home-visits">
+            <h2 className="text-lg font-semibold text-[#101D36]">Te asignaron</h2>
+            {data.visits.map((item) => <VisitCard key={item.registration_id} item={item} onChanged={load} />)}
+          </div>}
+          {data.delivered_count > 0 && <p className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-[15px] text-emerald-900"><PartyPopper className="h-5 w-5" />Ya entregaste {data.delivered_count} {data.delivered_count === 1 ? 'persona' : 'personas'} en la Fiesta de Bienvenida.</p>}
+
+          {data.notes.length > 0 && <Card testId="home-notes">
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-[#101D36]"><MessageCircle className="h-5 w-5 text-[#9A7A2F]" />Mensajes de tu líder</h2>
+            <ul className="mt-2 space-y-2">
+              {data.notes.map((note) => (
+                <li key={note.note_id} className="rounded-xl bg-[#F8F6F0] p-3">
+                  <p className="whitespace-pre-line text-[15px] text-slate-800">{note.message}</p>
+                  <p className="mt-1 text-xs text-slate-500">{note.author_name}{note.group_name ? ` · ${note.group_name}` : ''} · {fmtWhen(note.created_at)}</p>
+                </li>
+              ))}
+            </ul>
+          </Card>}
+
+          {data.led_groups.map((group) => <LedGroupCard key={group.front_group_id} group={group} onChanged={load} />)}
+
+          {data.duty?.configured && data.duty.group && !data.led_groups.some((group) => group.on_duty) && (
+            <p className="rounded-xl bg-white px-4 py-3 text-sm text-slate-600 shadow-sm" data-testid="home-duty">Esta semana está de turno el grupo de <b>{data.duty.group.leader_name || data.duty.group.name}</b>.</p>
+          )}
+
+          <MyFrontGroupsCard />
+
+          {data.is_mentor && <Link to="/mi-trabajo" className="flex min-h-14 items-center gap-3 rounded-2xl border border-[#E8E5DE] bg-white px-4 text-base font-semibold text-[#101D36] shadow-sm" data-testid="home-my-work"><Footprints className="h-6 w-6 text-[#9A7A2F]" />Mi trabajo de invasiones y consolidación</Link>}
+          {nothingToDo && !data.groups.length && <p className="rounded-xl bg-white p-4 text-[15px] text-slate-600 shadow-sm">Cuando un líder te agregue a su grupo frontal o te asigne una visita, aparecerá aquí.</p>}
+        </>}
+      </main>
+    </div>
+  );
+}

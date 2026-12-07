@@ -12,6 +12,7 @@ import { ConfidentialityPolicyPanel } from '../components/core/ConfidentialityPo
 import { ConsolidationLeadsPanel } from '../components/core/ConsolidationLeadsPanel';
 import { EnrollmentCleanupPanel } from '../components/core/EnrollmentCleanupPanel';
 import { translateTechnicalText } from '../lib/displayLabels';
+import { apiErrorMessage } from '../lib/apiErrors';
 import { isPastoralAuthority } from '../lib/accessControl';
 
 export default function CoreGovernancePage() {
@@ -41,7 +42,7 @@ export default function CoreGovernancePage() {
         setIntegrity(integrityResponse.data || null);
       }
     } catch (requestError) {
-      setError(translateTechnicalText(requestError?.response?.data?.detail || 'No se pudo cargar la gestión de accesos.'));
+      setError(translateTechnicalText(apiErrorMessage(requestError, 'No se pudo cargar la gestión de accesos.')));
     } finally {
       setLoading(false);
     }
@@ -56,7 +57,7 @@ export default function CoreGovernancePage() {
       toast.success(`Núcleo consolidado: ${response.data.users_linked + response.data.legacy_people_linked} enlaces actualizados`);
       await load();
     } catch (requestError) {
-      toast.error(requestError?.response?.data?.detail || 'No se pudo ejecutar la migración.');
+      toast.error(apiErrorMessage(requestError, 'No se pudo ejecutar la migración.'));
     } finally { setRunning(false); }
   };
 
@@ -67,7 +68,7 @@ export default function CoreGovernancePage() {
       toast.success('Acceso actualizado y sesiones anteriores revocadas');
       await load();
     } catch (requestError) {
-      toast.error(requestError?.response?.data?.detail || 'No se pudo actualizar el acceso.');
+      toast.error(translateTechnicalText(apiErrorMessage(requestError, 'No se pudo actualizar el acceso.')));
     } finally { setSaving(null); }
   };
 
@@ -78,7 +79,7 @@ export default function CoreGovernancePage() {
       await load();
       return true;
     } catch (requestError) {
-      toast.error(translateTechnicalText(requestError?.response?.data?.detail || 'No se pudo crear el acceso.'));
+      toast.error(translateTechnicalText(apiErrorMessage(requestError, 'No se pudo crear el acceso.')));
       return false;
     }
   };

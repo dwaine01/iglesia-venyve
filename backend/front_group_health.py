@@ -1,0 +1,183 @@
+"""Semáforo del seguimiento a las visitas, de arriba hacia abajo.
+
+Cada visita a cargo de un Grupo Frontal recibe un color según cuánto hace que alguien
+la atendió (llamadas registradas y pasos marcados en «Mi inicio»):
+
+- VERDE: entregada en la Fiesta de Bienvenida, seguimiento completado o contactada en
+  los últimos 7 días.
+- AMARILLO: sin contacto hace 8–14 días; asignada hace 3 días o menos y aún sin llamar;
+  o sin repartir hace 2 días o menos.
+- ROJO: sin contacto hace más de 14 días; asignada hace más de 3 días y nadie la ha
+  llamado; o sin repartir hace más de 2 días.
+
+Con eso se suman: el total, el % en verde (salud), el % contactado y el % entregado en la
+Fiesta, por grupo, por mentor y por semana (tendencia), para ver dónde está el
+estancamiento.
+
+Quién ve qué: la pastora/pastor, el coordinador general, los encargados de
+Consolidación y quien administra el seguimiento de visitantes ven toda la iglesia y
+pueden entrar a cualquier grupo; un líder o colíder ve su grupo y las ramas que salen de él.
+La lista de visitas muestra solo nombre, mentor, color y motivo (nunca teléfonos ni
+respuestas del formulario)."""
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from access_control import CONSOLIDATION_ASSIGN, has_capability
+from front_group_tree import descendant_group_ids
+from front_group_visitor_duty import HIDDEN_STATUSES, as_utc, group_card, is_global, iso, names_by_person, scope_group_ids, stage_with_steps
+from server import db, get_current_user
+
+router = APIRouter(prefix="/api/front-group-health", tags=["front-group-health"])
+
+GREEN_DAYS, YELLOW_DAYS, FIRST_CALL_DAYS, UNASSIGNED_DAYS = 7, 14, 3, 2
+COLORS = ("green", "yellow", "red")
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def to_dt(value) -> Optional[datetime]:
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return as_utc(value) if isinstance(value, datetime) else None
+
+
+def plural_days(days: int) -> str:
+    return "hoy" if days <= 0 else ("hace 1 día" if days == 1 else f"hace {days} días")
+
+
+def last_contact(doc: dict) -> Optional[datetime]:
+    moments = [to_dt(item.get("at")) for item in (doc.get("followup") or {}).get("results") or []]
+    moments += [to_dt((value or {}).get("at")) for value in ((doc.get("front_duty") or {}).get("steps") or {}).values() if (value or {}).get("done")]
+    moments = [item for item in moments if item]
+    return max(moments) if moments else None
+
+
+def was_contacted(doc: dict) -> bool:
+    reached = any(item.get("outcome") in ("reached", "visit_done", "wants_more") for item in (doc.get("followup") or {}).get("results") or [])
+    called = (((doc.get("front_duty") or {}).get("steps") or {}).get("called") or {}).get("done")
+    return bool(reached or called)
+
+
+def classify(doc: dict, delivered: bool, now: datetime) -> tuple[str, str]:
+    followup = doc.get("followup") or {}
+    if delivered:
+        return "green", "Entregado en la Fiesta de Bienvenida"
+    if followup.get("status") == "done":
+        return "green", "Seguimiento completado"
+    created = to_dt(doc.get("created_at")) or now
+    if not followup.get("assigned_person_id"):
+        days = (now - created).days
+        return ("yellow" if days <= UNASSIGNED_DAYS else "red"), f"Sin repartir a un mentor ({plural_days(days)})"
+    last = last_contact(doc)
+    if not last:
+        days = (now - (to_dt(followup.get("assigned_at")) or created)).days
+        if days <= FIRST_CALL_DAYS:
+            return "yellow", f"Asignado {plural_days(days)}, todavía sin llamar"
+        return "red", f"Asignado {plural_days(days)} y nadie lo ha llamado"
+    days = (now - last).days
+    if days <= GREEN_DAYS:
+        return "green", f"Contactado {plural_days(days)}"
+    return ("yellow" if days <= YELLOW_DAYS else "red"), f"Sin contacto {plural_days(days)}"
+
+
+def empty_counts() -> dict:
+    return {"total": 0, "green": 0, "yellow": 0, "red": 0, "contacted": 0, "delivered": 0, "unassigned": 0}
+
+
+def add(counts: dict, row: dict) -> None:
+    counts["total"] += 1
+    counts[row["color"]] += 1
+    counts["contacted"] += int(row["contacted"])
+    counts["delivered"] += int(row["delivered"])
+    counts["unassigned"] += int(not row["mentor_person_id"])
+
+
+def finish(counts: dict) -> dict:
+    total = counts["total"]
+    pct = (lambda value: round(100 * value / total) if total else 0)
+    health = pct(counts["green"])
+    return {**counts, "health_pct": health, "contacted_pct": pct(counts["contacted"]), "delivered_pct": pct(counts["delivered"]),
+            "green_pct": health, "yellow_pct": pct(counts["yellow"]), "red_pct": pct(counts["red"]),
+            "verdict": None if not total else ("green" if health >= 70 else "yellow" if health >= 50 else "red")}
+
+
+def health_viewer(current_user: dict) -> bool:
+    return is_global(current_user) or has_capability(current_user, CONSOLIDATION_ASSIGN)
+
+
+@router.get("", response_model=dict)
+async def followup_health(group_id: Optional[str] = None, days: int = Query(60, ge=7, le=365), current_user: dict = Depends(get_current_user)):
+    whole_church = health_viewer(current_user)
+    allowed = None if whole_church else await scope_group_ids(current_user)
+    if allowed is not None and not allowed:
+        raise HTTPException(status_code=403, detail="El semáforo lo ven la pastora, la coordinación, Consolidación y los líderes de grupo frontal")
+    scope: Optional[set[str]] = allowed
+    if group_id:
+        if allowed is not None and group_id not in allowed:
+            raise HTTPException(status_code=403, detail="Ese grupo no está en tu rama")
+        scope = set(await descendant_group_ids(db, group_id))
+
+    now = now_utc()
+    query: dict = {"front_duty.group_id": {"$exists": True}, "status": {"$nin": HIDDEN_STATUSES}, "test_data": {"$ne": True},
+                   "followup.status": {"$ne": "not_requested"}, "created_at": {"$gte": now - timedelta(days=days)}}
+    if scope is not None:
+        query["front_duty.group_id"] = {"$in": sorted(scope)}
+    docs = await db.visitor_registrations.find(query, {"_id": 0, "registration_id": 1, "first_name": 1, "last_name": 1, "created_at": 1, "service": 1,
+                                                       "person_id": 1, "front_duty": 1, "followup.status": 1, "followup.assigned_person_id": 1,
+                                                       "followup.assigned_at": 1, "followup.results": 1, "followup.enrollment_id": 1}).sort("created_at", -1).to_list(3000)
+
+    rows = []
+    for doc in docs:
+        stage = await stage_with_steps(doc)
+        color, reason = classify(doc, stage["delivered"], now)
+        last = last_contact(doc)
+        rows.append({
+            "registration_id": doc["registration_id"], "name": f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip(),
+            "group_id": doc["front_duty"]["group_id"], "week_key": doc["front_duty"].get("week_key"),
+            "service_date": (doc.get("service") or {}).get("date"), "service_label": (doc.get("service") or {}).get("label"),
+            "mentor_person_id": (doc.get("followup") or {}).get("assigned_person_id"), "color": color, "reason": reason,
+            "contacted": was_contacted(doc), "delivered": stage["delivered"], "stage_label": stage.get("stage_label"),
+            "last_contact_at": iso(last), "steps_done": sorted(key for key, value in ((doc["front_duty"].get("steps") or {}).items()) if (value or {}).get("done")),
+        })
+
+    totals = empty_counts()
+    by_group: dict[str, dict] = defaultdict(empty_counts)
+    by_mentor: dict[tuple, dict] = defaultdict(empty_counts)
+    by_week: dict[str, dict] = defaultdict(empty_counts)
+    for row in rows:
+        add(totals, row)
+        add(by_group[row["group_id"]], row)
+        if row["mentor_person_id"]:
+            add(by_mentor[(row["mentor_person_id"], row["group_id"])], row)
+        if row["week_key"]:
+            add(by_week[row["week_key"]], row)
+
+    group_ids = set(by_group) | ({group_id} if group_id else set())
+    cards = {gid: await group_card(gid) for gid in group_ids}
+    names = await names_by_person({row["mentor_person_id"] for row in rows})
+    for row in rows:
+        row["mentor_name"] = names.get(row["mentor_person_id"])
+        row["group_name"] = (cards.get(row["group_id"]) or {}).get("name")
+
+    worst_first = (lambda item: (item["health_pct"], -item["red"], -item["total"]))
+    groups = sorted([{**finish(counts), "front_group_id": gid, "name": (cards.get(gid) or {}).get("name") or "Grupo Frontal",
+                      "leader_name": (cards.get(gid) or {}).get("leader_name"), "pastoral_main": (cards.get(gid) or {}).get("pastoral_main", False)}
+                     for gid, counts in by_group.items()], key=worst_first)
+    mentors = sorted([{**finish(counts), "person_id": pid, "name": names.get(pid) or "Persona", "group_name": (cards.get(gid) or {}).get("name")}
+                      for (pid, gid), counts in by_mentor.items()], key=worst_first)
+    trend = [{**finish(by_week[key]), "week_key": key} for key in sorted(by_week)[-8:]]
+    color_order = {"red": 0, "yellow": 1, "green": 2}
+    rows.sort(key=lambda row: (color_order[row["color"]], row["service_date"] or ""))
+    return {
+        "days": days, "rules": {"green_days": GREEN_DAYS, "yellow_days": YELLOW_DAYS, "first_call_days": FIRST_CALL_DAYS, "unassigned_days": UNASSIGNED_DAYS},
+        "scope": {"whole_church": whole_church and not group_id, "group": cards.get(group_id) if group_id else None},
+        "totals": finish(totals), "groups": groups, "mentors": mentors, "trend": trend, "visits": rows[:400],
+    }

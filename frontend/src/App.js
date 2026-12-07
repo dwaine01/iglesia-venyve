@@ -121,6 +121,8 @@ const BoardMeetingsPage = lazyPage(() => import('./pages/board/BoardMeetingsPage
 const BoardMeetingDetailPage = lazyPage(() => import('./pages/board/BoardMeetingDetailPage'));
 const BoardMinutesPage = lazyPage(() => import('./pages/board/BoardMinutesPage'));
 const MiPerfilPage = lazyPage(() => import('./pages/MiPerfilPage'));
+const MiInicioPage = lazyPage(() => import('./pages/MiInicioPage'));
+const FollowupHealthPage = lazyPage(() => import('./pages/FollowupHealthPage'));
 const MiGrupoFrontalPage = lazyPage(() => import('./pages/MiGrupoFrontalPage'));
 const GrupoFrontalPage = lazyPage(() => import('./pages/GrupoFrontalPage'));
 const MisEstadisticasPage = lazyPage(() => import('./pages/MisEstadisticasPage'));
@@ -223,8 +225,10 @@ function RoleDashboard() {
   if (isPastoralAuthority(user)) return <Navigate to="/dashboard-general" />;
   // MT2: el mentor activo entra a «Mi Trabajo»; coordinadores generales siguen en su panel.
   if (mentor.loading) return <PageSkeleton />;
-  if (mentor.isActiveMentor && !isGeneralCoordinator(user)) return <Navigate to="/mi-trabajo" replace />;
-  if (!canViewProcesses(user)) return <Navigate to="/mi-perfil" replace />;
+  // «Mi inicio»: al abrir la app desde la pantalla de inicio del celular, cada integrante ve su grupo,
+  // sus visitas asignadas y lo que le toca hacer (el mentor tiene ahí el acceso a «Mi Trabajo»).
+  if (mentor.isActiveMentor && !isGeneralCoordinator(user)) return <Navigate to="/mi-inicio" replace />;
+  if (!canViewProcesses(user)) return <Navigate to="/mi-inicio" replace />;
   if (user?.rol === 'persona') return <Navigate to="/procesos/dashboard" />;
   return <ProcessesDashboardPage />;
 }
@@ -397,6 +401,8 @@ function App() {
             <Route path="visitantes" element={<VisitorsAdminPage />} />
             <Route path="mis-estadisticas/manual" element={<EstadisticasPage />} />
             <Route path="presentacion" element={<CapabilityRoute allowed={canViewPresentationManual}><PresentacionHomePage /></CapabilityRoute>} />
+            <Route path="mi-inicio" element={<MiInicioPage />} />
+            <Route path="seguimiento-visitas" element={<FollowupHealthPage />} />
             <Route path="mi-perfil" element={<MiPerfilPage />} />
             <Route path="mi-grupo-frontal/:groupId" element={<MiGrupoFrontalPage />} />
             <Route path="grupo-frontal" element={<GrupoFrontalPage />} />

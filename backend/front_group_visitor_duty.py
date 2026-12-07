@@ -1,0 +1,309 @@
+"""Grupo Frontal de turno para las visitas de la semana.
+
+Cada semana la rotación (`front_group_routing`) escoge un Grupo Frontal. Toda visita
+que se registra esa semana (domingo, miércoles o cualquier servicio) queda a cargo de
+ese grupo en `front_duty`, un campo propio del registro que el formulario de la
+tableta nunca toca. El líder (o colíder) del grupo de turno ve sus visitas y reparte
+cada una a un integrante de su grupo; ese integrante la ve en «Seguimiento de
+visitantes» como cualquier seguimiento asignado. El grupo la acompaña hasta
+entregarla en la Fiesta de Bienvenida (etapa `welcome_party` de Consolidación).
+
+Permisos: la pastora/pastor, el coordinador general y quien administra el
+seguimiento ven todo; un líder o colíder ve las visitas de su grupo y de los grupos
+que salen de él. Solo se asigna a integrantes de ese mismo grupo con cuenta activa.
+No se muestra a nadie una visita marcada de prueba, descartada o que no pidió
+seguimiento."""
+import logging
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from access_control import VISITORS_FOLLOWUP_MANAGE, has_capability, is_general_coordinator, is_global_pastoral_authority
+from front_group_tree import co_led_subtree_group_ids, led_subtree_group_ids, load_group
+from server import db, get_current_user
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/front-group-duty", tags=["front-group-duty"])
+
+STAGES = ["visitor_followup", "prayer", "invasion", "mcd", "npt", "welcome_party", "lbs_1", "lbs_2", "lbs_3", "retreat", "graduation", "discipleship_handoff"]
+STAGE_LABELS = {"visitor_followup": "Nuevo y seguimiento", "prayer": "Oración", "invasion": "Invasión", "mcd": "MCD", "npt": "Nací Para Triunfar",
+                "welcome_party": "Fiesta de Bienvenida", "lbs_1": "LBS 1", "lbs_2": "LBS 2", "lbs_3": "LBS 3", "retreat": "Retiro",
+                "graduation": "Graduación", "discipleship_handoff": "Educación / Discipulado"}
+WELCOME_INDEX = STAGES.index("welcome_party")
+FOLLOWUP_LABELS = {"pending": "Sin repartir", "assigned": "Asignada", "in_progress": "En contacto", "done": "Seguimiento completado"}
+HIDDEN_STATUSES = ["discarded", "merged"]
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def as_utc(value):
+    if isinstance(value, datetime) and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def iso(value) -> Optional[str]:
+    value = as_utc(value)
+    return value.isoformat() if isinstance(value, datetime) else value
+
+
+# ------------------------------------------------------------------ asignar el grupo de turno
+async def current_week() -> Optional[dict]:
+    from front_group_routing import current_rotation
+    rotation = await current_rotation()
+    return rotation["week"] if rotation else None
+
+
+def duty_from_week(week: dict, how: str) -> dict:
+    return {"group_id": week["selected_group_id"], "week_key": week["week_key"], "rotation_week_id": week["rotation_week_id"],
+            "stamped_at": now_utc(), "how": how}
+
+
+async def stamp_registration(registration_id: str) -> None:
+    """Al registrarse una visita, queda a cargo del grupo de turno. Nunca hace fallar el registro
+    de la tableta: si no hay rotación configurada (o algo falla) la visita queda sin grupo y el
+    equipo de seguimiento la reparte como siempre."""
+    try:
+        week = await current_week()
+        if not week:
+            return
+        await db.visitor_registrations.update_one(
+            {"registration_id": registration_id, "front_duty": {"$exists": False}},
+            {"$set": {"front_duty": duty_from_week(week, "registered")}},
+        )
+    except Exception:  # noqa: BLE001 — el registro del visitante es lo primero
+        logger.exception("No se pudo asignar el grupo de turno a la visita %s", registration_id)
+
+
+async def announce_visit(registration_id: str) -> None:
+    """Visita registrada completa: avisa al líder y colíder del grupo de turno (una sola vez)."""
+    try:
+        doc = await db.visitor_registrations.find_one({"registration_id": registration_id}, {"_id": 0, "front_duty": 1, "followup.status": 1, "test_data": 1, "first_name": 1, "last_name": 1, "service": 1})
+        duty = (doc or {}).get("front_duty") or {}
+        if not duty.get("group_id") or duty.get("announced_at") or doc.get("test_data") or (doc.get("followup") or {}).get("status") == "not_requested":
+            return
+        group = await db.front_groups.find_one({"front_group_id": duty["group_id"]}, {"_id": 0, "primary_leader_person_id": 1, "co_leader_person_id": 1})
+        leaders = [item for item in [(group or {}).get("primary_leader_person_id"), (group or {}).get("co_leader_person_id")] if item]
+        await db.visitor_registrations.update_one({"registration_id": registration_id}, {"$set": {"front_duty.announced_at": now_utc()}})
+        if leaders:
+            from portal_notifications import notify_persons
+            service = (doc.get("service") or {}).get("label") or "el servicio"
+            await notify_persons(leaders, "front_duty_new_visit", "Llegó una visita para tu grupo",
+                                 f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip() + f" ({service}). Entra a repartirla a un mentor de tu grupo.",
+                                 link="/mi-inicio", ref={"registration_id": registration_id})
+    except Exception:  # noqa: BLE001 — avisar nunca hace fallar el registro
+        logger.exception("No se pudo avisar la visita %s al grupo de turno", registration_id)
+
+
+async def backfill_current_week() -> None:
+    """Visitas de esta semana que entraron sin grupo (registro manual o antes de configurar la
+    rotación): pasan al grupo de turno de esta misma semana."""
+    week = await current_week()
+    if not week:
+        return
+    start, end = as_utc(week["week_start"]), as_utc(week["week_end"])
+    if isinstance(start, str):
+        start = datetime.fromisoformat(start.replace("Z", "+00:00"))
+    if isinstance(end, str):
+        end = datetime.fromisoformat(end.replace("Z", "+00:00"))
+    await db.visitor_registrations.update_many(
+        {"front_duty": {"$exists": False}, "created_at": {"$gte": start, "$lt": end}, "test_data": {"$ne": True}},
+        {"$set": {"front_duty": duty_from_week(week, "backfill")}},
+    )
+
+
+# ------------------------------------------------------------------ alcance
+def is_global(current_user: dict) -> bool:
+    return is_global_pastoral_authority(current_user) or is_general_coordinator(current_user) or has_capability(current_user, VISITORS_FOLLOWUP_MANAGE)
+
+
+async def scope_group_ids(current_user: dict) -> Optional[set[str]]:
+    """None = todo. Conjunto = grupos (y ramas) que la persona lidera o colidera."""
+    if is_global(current_user):
+        return None
+    led = await led_subtree_group_ids(db, current_user) or set()
+    co_led = await co_led_subtree_group_ids(db, current_user) or set()
+    return set(led) | set(co_led)
+
+
+async def assert_in_scope(group_id: str, current_user: dict) -> None:
+    allowed = await scope_group_ids(current_user)
+    if allowed is not None and group_id not in allowed:
+        raise HTTPException(status_code=403, detail="Solo el líder o colíder del grupo de turno (o la pastora) reparte estas visitas")
+
+
+# ------------------------------------------------------------------ vistas
+async def names_by_person(person_ids) -> dict:
+    from front_groups import person_names
+    return await person_names({item for item in person_ids if item})
+
+
+async def group_card(group_id: str) -> Optional[dict]:
+    group = await db.front_groups.find_one({"front_group_id": group_id}, {"_id": 0, "front_group_id": 1, "name": 1, "primary_leader_person_id": 1, "co_leader_person_id": 1, "pastoral_main": 1})
+    if not group:
+        return None
+    names = await names_by_person([group.get("primary_leader_person_id"), group.get("co_leader_person_id")])
+    leader = names.get(group.get("primary_leader_person_id"))
+    return {"front_group_id": group_id, "name": group.get("name") or (f"Equipo de {leader}" if leader else "Grupo Frontal"),
+            "leader_name": leader, "co_leader_name": names.get(group.get("co_leader_person_id")), "pastoral_main": bool(group.get("pastoral_main"))}
+
+
+async def consolidation_stage(doc: dict) -> dict:
+    """Dónde va la visita en Consolidación y si ya se entregó en la Fiesta de Bienvenida."""
+    enrollment = None
+    enrollment_id = (doc.get("followup") or {}).get("enrollment_id")
+    if enrollment_id:
+        enrollment = await db.process_enrollments.find_one({"enrollment_id": enrollment_id}, {"_id": 0, "enrollment_id": 1, "status": 1, "current_stage_key": 1})
+    if not enrollment and doc.get("person_id"):
+        enrollment = await db.process_enrollments.find_one({"process_key": "consolidation", "person_id": doc["person_id"], "status": {"$in": ["planned", "active", "paused", "completed"]}},
+                                                           {"_id": 0, "enrollment_id": 1, "status": 1, "current_stage_key": 1}, sort=[("created_at", -1)])
+    if not enrollment:
+        return {"stage_key": None, "stage_label": "Aún no pasa a Consolidación", "at_welcome_party": False, "delivered": False}
+    stage = enrollment.get("current_stage_key")
+    index = STAGES.index(stage) if stage in STAGES else -1
+    delivered = enrollment.get("status") == "completed" or index > WELCOME_INDEX
+    if stage == "welcome_party" and not delivered:
+        progress = await db.process_stage_progress.find_one({"enrollment_id": enrollment["enrollment_id"], "stage_key": "welcome_party"}, {"_id": 0, "status": 1})
+        delivered = (progress or {}).get("status") in {"completed", "skipped"}
+    return {"stage_key": stage, "stage_label": STAGE_LABELS.get(stage, "Consolidación"), "at_welcome_party": stage == "welcome_party" and not delivered, "delivered": delivered,
+            "enrollment_id": enrollment["enrollment_id"]}
+
+
+def visible_query(group_ids: Optional[set[str]]) -> dict:
+    query: dict = {"front_duty.group_id": {"$exists": True}, "status": {"$nin": HIDDEN_STATUSES}, "test_data": {"$ne": True},
+                   "followup.status": {"$ne": "not_requested"}}
+    if group_ids is not None:
+        query["front_duty.group_id"] = {"$in": sorted(group_ids)}
+    return query
+
+
+async def visit_item(doc: dict, names: dict, groups: dict) -> dict:
+    followup = doc.get("followup") or {}
+    status = followup.get("status", "pending")
+    duty = doc.get("front_duty") or {}
+    return {
+        "registration_id": doc["registration_id"], "visitor_number": doc.get("visitor_number"),
+        "name": f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip(),
+        "service": doc.get("service"), "created_at": iso(doc.get("created_at")),
+        "duty_group": groups.get(duty.get("group_id")), "duty_week_key": duty.get("week_key"),
+        "assigned_person_id": followup.get("assigned_person_id"), "assigned_name": names.get(followup.get("assigned_person_id")),
+        "followup_status": status, "followup_label": FOLLOWUP_LABELS.get(status, status),
+        "stage": await stage_with_steps(doc),
+        "steps_done": sorted(key for key, value in (duty.get("steps") or {}).items() if (value or {}).get("done")),
+    }
+
+
+async def stage_with_steps(doc: dict) -> dict:
+    """Etapa de Consolidación; si el mentor ya marcó «Lo llevé a la Fiesta de Bienvenida», cuenta como entregada."""
+    stage = await consolidation_stage(doc)
+    if (((doc.get("front_duty") or {}).get("steps") or {}).get("welcome_party") or {}).get("done"):
+        stage = {**stage, "delivered": True, "at_welcome_party": False}
+    return stage
+
+
+# ------------------------------------------------------------------ rutas
+@router.get("/current", response_model=dict)
+async def duty_current(current_user: dict = Depends(get_current_user)):
+    """Qué grupo está de turno esta semana (para mostrarlo a líderes y a la pastora)."""
+    week = await current_week()
+    if not week:
+        return {"configured": False}
+    allowed = await scope_group_ids(current_user)
+    group_id = week["selected_group_id"]
+    return {"configured": True, "week_key": week["week_key"], "week_start": iso(week["week_start"]), "week_end": iso(week["week_end"]),
+            "group": await group_card(group_id), "mine": allowed is not None and group_id in allowed}
+
+
+@router.get("/inbox", response_model=dict)
+async def duty_inbox(group_id: Optional[str] = None, include_delivered: bool = False, current_user: dict = Depends(get_current_user)):
+    """Visitas a cargo de los grupos de turno que la persona lidera (o todas para la pastora)."""
+    allowed = await scope_group_ids(current_user)
+    if allowed is not None and not allowed:
+        return {"items": [], "groups": [], "can_see_all": False}
+    await backfill_current_week()
+    scope = allowed
+    if group_id:
+        await assert_in_scope(group_id, current_user)
+        scope = {group_id}
+    docs = await db.visitor_registrations.find(visible_query(scope), {"_id": 0}).sort("created_at", -1).to_list(300)
+    group_ids = {(doc.get("front_duty") or {}).get("group_id") for doc in docs}
+    groups = {gid: await group_card(gid) for gid in group_ids if gid}
+    names = await names_by_person((doc.get("followup") or {}).get("assigned_person_id") for doc in docs)
+    items = [await visit_item(doc, names, groups) for doc in docs]
+    if not include_delivered:
+        items = [item for item in items if not item["stage"]["delivered"]]
+    totals = {"total": len(items), "unassigned": sum(1 for item in items if not item["assigned_person_id"]),
+              "at_welcome_party": sum(1 for item in items if item["stage"]["at_welcome_party"])}
+    return {"items": items, "totals": totals, "groups": sorted([item for item in groups.values() if item], key=lambda item: item["name"]),
+            "can_see_all": allowed is None}
+
+
+@router.get("/groups/{group_id}/members", response_model=dict)
+async def duty_members(group_id: str, current_user: dict = Depends(get_current_user)):
+    """Integrantes del grupo (con cuenta activa) a quienes el líder puede entregar una visita."""
+    await assert_in_scope(group_id, current_user)
+    await load_group(db, group_id)
+    assignments = await db.front_group_assignments.find({"front_group_id": group_id, "active": True}, {"_id": 0, "person_id": 1, "role": 1}).to_list(500)
+    roles: dict[str, str] = {}
+    for item in assignments:
+        if item["person_id"] not in roles or item.get("role") in ("leader", "co_leader"):
+            roles[item["person_id"]] = item.get("role")
+    with_account = set(await db.users.distinct("person_id", {"person_id": {"$in": list(roles)}, "is_active": {"$ne": False}}))
+    mentors = set(await db.mentor_badges.distinct("person_id", {"person_id": {"$in": list(roles)}, "active": True}))
+    names = await names_by_person(roles)
+    order = {"leader": 0, "co_leader": 1}
+    items = [{"person_id": pid, "name": names.get(pid) or "Persona", "role": role, "has_account": pid in with_account, "is_mentor": pid in mentors} for pid, role in roles.items()]
+    items.sort(key=lambda item: (order.get(item["role"], 2), item["name"].lower()))
+    return {"items": items}
+
+
+class DutyAssign(BaseModel):
+    person_id: Optional[str] = Field(default=None, max_length=80)
+
+
+@router.post("/registrations/{registration_id}/assign", response_model=dict)
+async def duty_assign(registration_id: str, payload: DutyAssign, current_user: dict = Depends(get_current_user)):
+    """El líder del grupo de turno entrega la visita a un integrante de su grupo (o la deja sin repartir)."""
+    from visitor_registry import audit
+    doc = await db.visitor_registrations.find_one({"registration_id": registration_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Visita no encontrada")
+    group_id = (doc.get("front_duty") or {}).get("group_id")
+    if not group_id:
+        raise HTTPException(status_code=409, detail="Esta visita no está a cargo de ningún grupo de turno")
+    await assert_in_scope(group_id, current_user)
+    if payload.person_id:
+        if not await db.front_group_assignments.find_one({"front_group_id": group_id, "person_id": payload.person_id, "active": True}, {"_id": 1}):
+            raise HTTPException(status_code=422, detail="Solo se reparte a integrantes del grupo de turno")
+        if not await db.users.find_one({"person_id": payload.person_id, "is_active": {"$ne": False}}, {"_id": 1}):
+            raise HTTPException(status_code=422, detail="Esa persona necesita una cuenta activa en la plataforma para ver la visita")
+    status = (doc.get("followup") or {}).get("status", "pending")
+    if status in ("pending", "assigned") or not payload.person_id:
+        status = "assigned" if payload.person_id else "pending"
+    now = now_utc()
+    await db.visitor_registrations.update_one({"registration_id": registration_id}, {"$set": {
+        "followup.assigned_person_id": payload.person_id, "followup.status": status, "followup.assigned_at": now, "followup.assigned_by": current_user["user_id"],
+        "front_duty.assigned_by_user_id": current_user["user_id"], "front_duty.assigned_at": now,
+    }})
+    await audit("front_duty_assigned", current_user["user_id"], {"registration_id": registration_id, "front_group_id": group_id, "person_id": payload.person_id})
+    previous = (doc.get("followup") or {}).get("assigned_person_id")
+    if payload.person_id and payload.person_id != previous:
+        try:
+            from portal_notifications import notify_persons
+            visitor = f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip() or "una visita"
+            await notify_persons([payload.person_id], "front_duty_visit_assigned", "Te asignaron una visita",
+                                 f"Dale seguimiento a {visitor}. Entra a «Mi inicio» para llamarle y llenar su seguimiento.",
+                                 link="/mi-inicio", ref={"registration_id": registration_id})
+        except Exception:  # noqa: BLE001
+            logger.exception("No se pudo avisar la asignación de %s", registration_id)
+    doc = await db.visitor_registrations.find_one({"registration_id": registration_id}, {"_id": 0})
+    names = await names_by_person([payload.person_id])
+    return await visit_item(doc, names, {group_id: await group_card(group_id)})
+
+
+async def ensure_front_group_duty_indexes() -> None:
+    await db.visitor_registrations.create_index([("front_duty.group_id", 1), ("created_at", -1)])

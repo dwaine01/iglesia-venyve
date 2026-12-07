@@ -93,10 +93,15 @@ class DesignationCreate(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=600)
 
 
+# Casillas del grupo: cada líder decide cuántas personas tendrá su grupo (8, 10, 12…).
+TARGET_SIZE_MIN, TARGET_SIZE_MAX = 2, 50
+
+
 class ConformGroup(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=160)
     co_leader_person_id: Optional[str] = None
     member_person_ids: list[str] = Field(default_factory=list, max_length=200)
+    target_size: Optional[int] = Field(default=None, ge=TARGET_SIZE_MIN, le=TARGET_SIZE_MAX)
 
 
 class CoLeaderAssignment(BaseModel):
@@ -454,6 +459,15 @@ async def replace_co_leader(group_id: str, person_id: str, reason: str, current_
     await db.front_groups.update_one({"front_group_id": group_id}, {"$set": {"co_leader_person_id": person_id, "updated_at": now, "updated_by_user_id": current_user["user_id"]}})
     await ensure_front_group_capability(person_id)
     await audit(group_id, current_user, "co_leader_assigned", {"assignment_id": assignment_id, "person_id": person_id, "reason": reason})
+    try:
+        from portal_notifications import notify_persons
+        group = await db.front_groups.find_one({"front_group_id": group_id}, {"_id": 0, "name": 1, "primary_leader_person_id": 1})
+        leader = await person_name((group or {}).get("primary_leader_person_id"))
+        await notify_persons([person_id], "front_group_co_leader", "Ahora eres colíder de un grupo frontal",
+                             f"{leader or 'El líder'} te escogió como colíder de «{(group or {}).get('name') or 'su grupo'}». Entra a «Mi inicio».",
+                             link="/mi-inicio", ref={"front_group_id": group_id})
+    except Exception:  # noqa: BLE001
+        pass
     return assignment
 
 
@@ -519,6 +533,13 @@ class RosterEntry(BaseModel):
 
 class RosterSave(BaseModel):
     entries: list[RosterEntry] = Field(default_factory=list, max_length=300)
+    # Cantidad de casillas elegida por el líder; si viene, se guarda en el grupo.
+    target_size: Optional[int] = Field(default=None, ge=TARGET_SIZE_MIN, le=TARGET_SIZE_MAX)
+
+
+def assert_fits(target_size: Optional[int], people: int) -> None:
+    if target_size and people > target_size:
+        raise HTTPException(status_code=422, detail=f"El grupo tiene {target_size} casillas y la lista trae {people} personas. Aumente las casillas o quite personas.")
 
 
 class LeaderPrivilege(BaseModel):
@@ -599,7 +620,7 @@ async def roster_view(group: dict) -> dict:
         if entry["type"] == "pair" and len(entry["people"]) < 2: entry["type"] = "individual"
     pairs = sum(1 for entry in entries if entry["type"] == "pair")
     return {
-        "front_group_id": group_id, "entries": entries,
+        "front_group_id": group_id, "entries": entries, "target_size": group.get("target_size"),
         "totals": {"people": len(assignments), "pairs": pairs, "individuals": len(entries) - pairs},
     }
 
@@ -618,6 +639,23 @@ async def save_roster(group_id: str, payload: RosterSave, current_user: dict = D
     return await apply_roster(group, payload, current_user)
 
 
+async def welcome_new_members(group: dict, person_ids: list[str]) -> None:
+    """A quien se agrega a la lista le llega «Ahora perteneces al grupo frontal de …» (en
+    «Mi inicio» siempre; en el celular si activó los avisos)."""
+    if not person_ids:
+        return
+    try:
+        from portal_notifications import notify_persons
+        leader = await person_name(group.get("primary_leader_person_id"))
+        owner = "de la pastora" if group.get("pastoral_main") else (f"de {leader}" if leader else "")
+        title = f"Ahora perteneces al grupo frontal {owner}".strip()
+        message = f"Te agregaron a «{group.get('name') or 'Grupo Frontal'}». Entra a «Mi inicio» para ver tu grupo y crear el tuyo."
+        await notify_persons(person_ids, "front_group_member_added", title, message, link="/mi-inicio", ref={"front_group_id": group["front_group_id"]})
+    except Exception:  # noqa: BLE001 — avisar nunca impide guardar la lista
+        import logging
+        logging.getLogger(__name__).exception("No se pudo avisar a los nuevos integrantes de %s", group.get("front_group_id"))
+
+
 async def apply_roster(group: dict, payload: RosterSave, current_user: dict) -> dict:
     group_id = group["front_group_id"]
     leadership = {item for item in [group.get("primary_leader_person_id"), group.get("co_leader_person_id")] if item}
@@ -632,12 +670,18 @@ async def apply_roster(group: dict, payload: RosterSave, current_user: dict) -> 
                 raise HTTPException(status_code=422, detail="El líder y el colíder del grupo no se agregan como integrantes")
             await load_person(person_id)
             desired[person_id] = tuple(sorted(entry.person_ids)) if len(entry.person_ids) == 2 else None
+    target_size = payload.target_size or group.get("target_size")
+    assert_fits(target_size, len(desired))
     now = now_utc()
+    if payload.target_size and payload.target_size != group.get("target_size"):
+        await db.front_groups.update_one({"front_group_id": group_id}, {"$set": {"target_size": payload.target_size, "updated_at": now, "updated_by_user_id": current_user["user_id"]}})
+        group = {**group, "target_size": payload.target_size}
     current = await db.front_group_assignments.find({"front_group_id": group_id, "role": "member", "active": True}, {"_id": 0}).to_list(2000)
     current_by_person = {item["person_id"]: item for item in current}
     for item in current:
         if item["person_id"] not in desired:
             await db.front_group_assignments.update_one({"assignment_id": item["assignment_id"]}, {"$set": {"active": False, "ended_at": now, "ended_by_user_id": current_user["user_id"], "end_reason": "Retirado de la lista del grupo"}})
+    added_people: list[str] = []
     pair_ids: dict[tuple, str] = {}
     for members in {value for value in desired.values() if value}:
         existing = [current_by_person.get(person_id, {}).get("pair_id") for person_id in members]
@@ -653,6 +697,8 @@ async def apply_roster(group: dict, payload: RosterSave, current_user: dict) -> 
         assignment_id = str(uuid4())
         await db.front_group_assignments.insert_one({"_id": assignment_id, "assignment_id": assignment_id, "front_group_id": group_id, "person_id": person_id, "role": "member", "pair_id": pair_id, "roster_order": order, "active": True, "started_at": now, "ended_at": None, "notes": "Agregado a la lista del grupo", "assigned_by_user_id": current_user["user_id"], "created_at": now})
         added += 1
+        added_people.append(person_id)
+    await welcome_new_members(group, added_people)
     await audit(group_id, current_user, "roster_saved", {"people": len(desired), "pairs": len(pair_ids), "added": added, "removed": len([item for item in current if item["person_id"] not in desired])})
     return await roster_view(group)
 
@@ -675,6 +721,27 @@ async def grant_leader_privilege(group_id: str, payload: LeaderPrivilege, curren
     ), current_user)
 
 
+@router.post("/{parent_id}/start-my-group", response_model=dict, status_code=201)
+async def start_my_group(parent_id: str, current_user: dict = Depends(get_current_user)):
+    """«Ahora crea tu grupo»: CUALQUIER integrante de un Grupo Frontal ya conformado
+    abre su propio grupo dependiente (queda como líder; status=pending_formation)
+    y después lo nombra, elige colíder, casillas e integrantes en «Crear mi grupo
+    frontal». No hace falta que la pastora o su líder lo autoricen antes.
+    Pulsar dos veces es seguro: devuelve el grupo que ya abrió."""
+    person_id = current_user.get("person_id")
+    if not person_id:
+        raise HTTPException(status_code=403, detail="Esta cuenta no está vinculada a un Perfil 360")
+    parent = await load_group(db, parent_id)
+    if parent.get("status") != "active":
+        raise HTTPException(status_code=409, detail="El grupo de origen todavía no está conformado")
+    if not await db.front_group_assignments.find_one({"front_group_id": parent_id, "person_id": person_id, "role": "member", "active": True}, {"_id": 1}):
+        raise HTTPException(status_code=403, detail="Solo los integrantes de este grupo pueden crear su grupo desde aquí")
+    own = await db.front_groups.find_one({"primary_leader_person_id": person_id, "status": {"$ne": "archived"}}, {"_id": 0})
+    if own:
+        return await group_summary(own, current_user)
+    return await designate(parent_id, DesignationCreate(leader_person_id=person_id, reason="Creó su grupo frontal desde su portal"), current_user)
+
+
 @router.put("/{group_id}/conform", response_model=dict)
 async def conform_group(group_id: str, payload: ConformGroup, current_user: dict = Depends(get_current_user)):
     """A4: el líder DESIGNADO abre 'Conformar mi grupo frontal'. Reutiliza el
@@ -694,13 +761,16 @@ async def conform_group(group_id: str, payload: ConformGroup, current_user: dict
         await load_person(payload.co_leader_person_id)
     for person_id in payload.member_person_ids:
         await load_person(person_id)
+    assert_fits(payload.target_size, len(set(payload.member_person_ids) - {leader_person_id, payload.co_leader_person_id}))
     now = now_utc()
     update = {"status": "active", "updated_at": now, "updated_by_user_id": current_user["user_id"]}
     if payload.name: update["name"] = payload.name
+    if payload.target_size: update["target_size"] = payload.target_size
     await db.front_groups.update_one({"front_group_id": group_id}, {"$set": update})
     if payload.co_leader_person_id and payload.co_leader_person_id != group.get("co_leader_person_id"):
         await replace_co_leader(group_id, payload.co_leader_person_id, "Elegido al conformar el grupo", current_user, now)
     added = 0
+    added_people: list[str] = []
     for person_id in payload.member_person_ids:
         if person_id in {leader_person_id, payload.co_leader_person_id}:
             continue
@@ -708,6 +778,8 @@ async def conform_group(group_id: str, payload: ConformGroup, current_user: dict
             assignment_id = str(uuid4())
             await db.front_group_assignments.insert_one({"_id": assignment_id, "assignment_id": assignment_id, "front_group_id": group_id, "person_id": person_id, "role": "member", "active": True, "started_at": now, "ended_at": None, "notes": "Agregado al conformar el grupo", "assigned_by_user_id": current_user["user_id"], "created_at": now})
             added += 1
+            added_people.append(person_id)
+    await welcome_new_members({**group, **update}, added_people)
     await audit(group_id, current_user, "group_conformed", {"name": payload.name, "members_added": added})
     return await group_summary(await load_group(db, group_id), current_user)
 

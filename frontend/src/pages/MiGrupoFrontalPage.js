@@ -12,6 +12,7 @@ import { PersonQuickPicker } from '../components/front-groups/PersonQuickPicker'
 import { GroupRosterEditor, rosterToEntries } from '../components/front-groups/GroupRosterEditor';
 import { GroupRosterView } from '../components/front-groups/GroupRosterView';
 import { GroupActivityPanel } from '../components/front-groups/GroupActivityPanel';
+import { VisitDutyPanel } from '../components/front-groups/VisitDutyPanel';
 import { InvasionHub } from '../components/invasions/InvasionHub';
 
 const fullName = (person) => person?.name || [person?.nombre, person?.apellido].filter(Boolean).join(' ') || 'Persona';
@@ -31,10 +32,11 @@ function CreateMyGroup({ detail, onDone }) {
   const [name, setName] = useState('');
   const [coLeader, setCoLeader] = useState(detail.co_leader_person_id ? { person_id: detail.co_leader_person_id, name: detail.co_leader_name } : null);
 
-  const save = async (entries) => {
+  const save = async (entries, targetSize) => {
+    if (!targetSize) { toast.error('Escoge cuántas personas tendrá tu grupo'); return; }
     try {
-      await axios.put(`${API}/api/front-groups/${detail.front_group_id}/conform`, { name: name.trim() || null, co_leader_person_id: coLeader?.person_id || null }, getAuthHeaders());
-      await axios.put(`${API}/api/front-groups/${detail.front_group_id}/roster`, { entries }, getAuthHeaders());
+      await axios.put(`${API}/api/front-groups/${detail.front_group_id}/conform`, { name: name.trim() || null, co_leader_person_id: coLeader?.person_id || null, target_size: targetSize }, getAuthHeaders());
+      await axios.put(`${API}/api/front-groups/${detail.front_group_id}/roster`, { entries, target_size: targetSize }, getAuthHeaders());
       toast.success('¡Tu grupo frontal quedó creado!');
       await onDone();
     } catch (error) {
@@ -53,7 +55,7 @@ function CreateMyGroup({ detail, onDone }) {
         <h3 className="font-semibold text-[#101D36]">Tu colíder</h3>
         <CoLeaderPicker groupId={detail.front_group_id} value={coLeader} onChange={setCoLeader} />
       </Card>
-      <GroupRosterEditor groupId={detail.front_group_id} excludedIds={[detail.primary_leader_person_id, coLeader?.person_id].filter(Boolean)} onSave={save} saveLabel="Confirmar y crear mi grupo" />
+      <GroupRosterEditor groupId={detail.front_group_id} initialTargetSize={detail.target_size} excludedIds={[detail.primary_leader_person_id, coLeader?.person_id].filter(Boolean)} onSave={save} saveLabel="Confirmar y crear mi grupo" />
     </div>
   );
 }
@@ -74,9 +76,9 @@ function ManageMyGroup({ detail, onChanged }) {
   }, [API, getAuthHeaders, detail.front_group_id]);
   useEffect(() => { loadRoster().catch((error) => toast.error(apiErrorMessage(error, 'No se pudo cargar la lista'))); }, [loadRoster]);
 
-  const saveRoster = async (entries) => {
+  const saveRoster = async (entries, targetSize) => {
     try {
-      const response = await axios.put(`${API}/api/front-groups/${detail.front_group_id}/roster`, { entries }, getAuthHeaders());
+      const response = await axios.put(`${API}/api/front-groups/${detail.front_group_id}/roster`, { entries, target_size: targetSize || null }, getAuthHeaders());
       setRoster(response.data); setEditing(false); setPanelKey((value) => value + 1); toast.success('Lista guardada');
     } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar la lista')); }
   };
@@ -97,6 +99,7 @@ function ManageMyGroup({ detail, onChanged }) {
           <div><dt className="inline font-medium">Colíder: </dt><dd className="inline" data-testid="mi-grupo-colider-actual">{detail.co_leader_name || 'Por definir'}</dd></div>
         </dl>
       </Card>
+      <VisitDutyPanel groupId={detail.front_group_id} />
       <InvasionHub showAction />
       <GroupActivityPanel key={panelKey} groupId={detail.front_group_id} onOpenGroup={(id) => navigate(`/grupo-frontal?grupo=${id}`)} />
       <Link to={`/grupo-frontal?grupo=${detail.front_group_id}&tab=ramas`} className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-[#101D36] text-sm font-semibold text-white" data-testid="mi-grupo-explorar-rama">Ver mis ramas hacia abajo</Link>
@@ -108,7 +111,7 @@ function ManageMyGroup({ detail, onChanged }) {
           : <button type="button" onClick={() => setChangingCoLeader(true)} className="mt-2 min-h-10 text-sm font-semibold text-[#7A5F22] underline" data-testid="mi-grupo-cambiar-colider">{detail.co_leader_name ? 'Cambiar colíder' : 'Elegir colíder'}</button>)}
           {!roster && <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-[#9A7A2F]" /></div>}
           {roster && (editing
-            ? <GroupRosterEditor groupId={detail.front_group_id} initialEntries={rosterToEntries(roster)} excludedIds={[detail.primary_leader_person_id, detail.co_leader_person_id].filter(Boolean)} onSave={saveRoster} onCancel={() => setEditing(false)} />
+            ? <GroupRosterEditor groupId={detail.front_group_id} initialEntries={rosterToEntries(roster)} initialTargetSize={roster.target_size} excludedIds={[detail.primary_leader_person_id, detail.co_leader_person_id].filter(Boolean)} onSave={saveRoster} onCancel={() => setEditing(false)} />
             : <>
               {canManage && <button type="button" onClick={() => setEditing(true)} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-[#D9CFB4] bg-white text-sm font-semibold text-[#7A5F22]" data-testid="mi-grupo-editar-lista"><Pencil className="h-4 w-4" />Editar lista (personas y equipos)</button>}
               <GroupRosterView groupId={detail.front_group_id} roster={roster} canManage={canManage} onChanged={async () => { await loadRoster(); setPanelKey((value) => value + 1); }} title="Equipos registrados y líderes" />

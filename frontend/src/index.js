@@ -5,9 +5,16 @@ import ReactDOM from "react-dom/client";
 import "@/index.css";
 import App from "@/App";
 import { installViewportVars } from "@/lib/visualViewport";
+import { captureInstallPrompt } from "@/lib/installPrompt";
+import { installSafeToast } from "@/lib/safeToast";
+import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 
 // Teclado del celular: diálogos y hojas se ajustan al área visible real.
 installViewportVars();
+// «Instalar en la pantalla de inicio» (Mi inicio): guardar el aviso de Android desde el arranque.
+captureInstallPrompt();
+// Un error del servidor en forma de lista ya no puede dejar la app en blanco al mostrarse en un aviso.
+installSafeToast();
 
 const isResizeObserverNotice = (message) => typeof message === 'string' && message.includes('ResizeObserver loop');
 
@@ -38,6 +45,8 @@ delete document.documentElement.dataset.displayScale;
 const root = ReactDOM.createRoot(document.getElementById("root"));
 root.render(
   <React.StrictMode>
-    <App />
+    <AppErrorBoundary>
+      <App />
+    </AppErrorBoundary>
   </React.StrictMode>,
 );
