@@ -116,6 +116,14 @@ async def home(current_user: dict = Depends(get_current_user)):
                   "created_at": iso(item.get("created_at"))} for item in raw]
 
     pending_forms = await db.cap_form_requests.count_documents({"assignee_user_id": current_user["user_id"], "status": "pending"})
+    due_reports = {"pending": 0, "overdue": 0}
+    try:
+        from cap_forms_schedule import my_obligations
+        for item in (await my_obligations(current_user))["items"]:
+            if item["status"] in due_reports:
+                due_reports[item["status"]] += 1
+    except Exception:  # noqa: BLE001 — el calendario no debe tumbar el inicio
+        logger.exception("No se pudo calcular el calendario de entregas")
     work = await my_work(person_id, [g["front_group_id"] for g in groups if g.get("status") == "active"])
     team_reports = await team_news([g["front_group_id"] for g in led])
     visits = await my_visits(current_user)
@@ -130,6 +138,7 @@ async def home(current_user: dict = Depends(get_current_user)):
         "notes": notes,
         "is_mentor": bool(badge),
         "pending_forms": pending_forms,
+        "due_reports": due_reports,
         "work": work,
         "team_reports": team_reports,
         "can_fill_forms": bool(groups),
@@ -239,8 +248,8 @@ async def team_news(group_ids: list[str]) -> list[dict]:
 
 
 class ReportInput(BaseModel):
-    kind: Literal["work", "visit", "form_request"]
-    item_id: str = Field(min_length=1, max_length=80)
+    kind: Literal["work", "visit", "form_request", "obligation"]
+    item_id: str = Field(min_length=1, max_length=160)
     outcome: Literal["done", "not_done", "excused"]
     note: Optional[str] = Field(default=None, max_length=1500)
 
@@ -283,6 +292,11 @@ async def report(payload: ReportInput, current_user: dict = Depends(get_current_
         group = await db.front_groups.find_one({"front_group_id": (doc.get("front_duty") or {}).get("group_id")}, {"_id": 0, "primary_leader_person_id": 1, "co_leader_person_id": 1})
         told = [(group or {}).get("primary_leader_person_id"), (group or {}).get("co_leader_person_id")]
         title = f"Visita de {doc.get('first_name', '')} {doc.get('last_name', '')}".strip()
+    elif payload.kind == "obligation":
+        from cap_forms import manager_person_ids
+        from cap_forms_schedule import record_excuse
+        title = await record_excuse(payload.item_id, entry, current_user)
+        told = await manager_person_ids()
     else:
         request = await db.cap_form_requests.find_one({"request_id": payload.item_id, "assignee_user_id": current_user["user_id"]}, {"_id": 0})
         if not request:

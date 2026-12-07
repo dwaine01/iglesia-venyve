@@ -14,6 +14,7 @@ import { MyFrontGroupsCard } from '../components/front-groups/MyFrontGroupsCard'
 import { VisitDutyPanel } from '../components/front-groups/VisitDutyPanel';
 import { FollowupHealthPanel } from '../components/front-groups/FollowupHealthPanel';
 import { ReportBox, ReportLine } from '../components/front-groups/ReportBox';
+import { CompliancePanel } from '../components/cap-forms/CompliancePanel';
 
 /* «Mi inicio»: la pantalla del celular para cada integrante de un Grupo Frontal.
  * Arriba lo que hay que hacer (visitas asignadas con su recuadro de seguimiento),
@@ -249,10 +250,12 @@ function LedGroupCard({ group, onChanged }) {
       <div className="mt-3 grid grid-cols-1 gap-2">
         <button type="button" onClick={() => toggle('visits')} aria-expanded={panel === 'visits'} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold ${panel === 'visits' ? 'bg-[#101D36] text-white' : 'border-2 border-[#101D36] text-[#101D36]'}`} data-testid={`home-led-visits-${group.front_group_id}`}><Users className="h-5 w-5" />Repartir visitas a mis mentores</button>
         <button type="button" onClick={() => toggle('note')} aria-expanded={panel === 'note'} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold ${panel === 'note' ? 'bg-[#101D36] text-white' : 'border-2 border-[#D9CFB4] text-[#7A5F22]'}`} data-testid={`home-led-note-${group.front_group_id}`}><MessageCircle className="h-5 w-5" />Mandar mensaje al grupo</button>
+        <button type="button" onClick={() => toggle('reports')} aria-expanded={panel === 'reports'} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold ${panel === 'reports' ? 'bg-[#101D36] text-white' : 'border-2 border-[#D9CFB4] text-[#7A5F22]'}`} data-testid={`home-led-reports-${group.front_group_id}`}><ClipboardList className="h-5 w-5" />¿Quién entregó sus reportes?</button>
         <button type="button" onClick={() => toggle('health')} aria-expanded={panel === 'health'} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold ${panel === 'health' ? 'bg-[#101D36] text-white' : 'border-2 border-[#D9CFB4] text-[#7A5F22]'}`} data-testid={`home-led-health-${group.front_group_id}`}><Gauge className="h-5 w-5" />¿Cómo va el seguimiento de mis mentores?</button>
         <Link to={`/mi-grupo-frontal/${group.front_group_id}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-[#D9CFB4] text-[15px] font-semibold text-[#7A5F22]" data-testid={`home-led-manage-${group.front_group_id}`}><Network className="h-5 w-5" />Mi grupo: integrantes y casillas</Link>
       </div>
       {panel === 'visits' && <div className="mt-3"><VisitDutyPanel groupId={group.front_group_id} /></div>}
+      {panel === 'reports' && <div className="mt-3"><CompliancePanel /></div>}
       {panel === 'health' && <div className="mt-3"><FollowupHealthPanel groupId={group.front_group_id} /></div>}
       {panel === 'note' && <div className="mt-3"><SendNote groupId={group.front_group_id} onSent={() => { setPanel(''); onChanged(); }} /></div>}
     </Card>
@@ -302,6 +305,7 @@ export default function MiInicioPage() {
         <PushCard />
 
         {data && <>
+          {(data.due_reports?.overdue > 0 || data.due_reports?.pending > 0) && <Link to="/formularios?tab=mios" className={`flex min-h-16 items-center gap-3 rounded-2xl border-2 px-4 text-left shadow-sm ${data.due_reports.overdue ? 'border-rose-400 bg-rose-50' : 'border-amber-300 bg-amber-50'}`} data-testid="home-due-reports"><ClipboardList className={`h-7 w-7 shrink-0 ${data.due_reports.overdue ? 'text-rose-700' : 'text-amber-800'}`} /><span><b className="block text-[17px] text-[#101D36]">{data.due_reports.overdue ? `Tienes ${data.due_reports.overdue} ${data.due_reports.overdue === 1 ? 'reporte atrasado' : 'reportes atrasados'}` : `Te toca entregar ${data.due_reports.pending} ${data.due_reports.pending === 1 ? 'reporte' : 'reportes'}`}</b><span className="text-sm text-slate-700">{data.due_reports.overdue && data.due_reports.pending ? `Y ${data.due_reports.pending} más por entregar. ` : ''}Tócalo para llenarlos y enviarlos.</span></span></Link>}
           {data.work?.length > 0 && <div className="space-y-3" data-testid="home-work"><h2 className="text-lg font-semibold text-[#101D36]">Tus tareas</h2>{data.work.map((item) => <WorkCard key={item.assignment_id} item={item} />)}</div>}
           {!data.pending_forms && data.can_fill_forms && <Link to="/formularios?tab=mios" className="flex min-h-14 items-center gap-3 rounded-2xl border border-[#E8E5DE] bg-white px-4 text-base font-semibold text-[#101D36] shadow-sm" data-testid="home-forms"><ClipboardList className="h-6 w-6 text-[#9A7A2F]" /><span>Formularios CAP<span className="block text-sm font-normal text-slate-600">Llena aquí el formulario que te toque y envíalo a la coordinación.</span></span></Link>}
           {data.pending_forms > 0 && <Link to="/formularios" className="flex min-h-16 items-center gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 text-left shadow-sm" data-testid="home-pending-forms"><ClipboardList className="h-7 w-7 shrink-0 text-amber-800" /><span><b className="block text-[17px] text-[#101D36]">Tienes {data.pending_forms} {data.pending_forms === 1 ? 'formulario' : 'formularios'} por llenar</b><span className="text-sm text-amber-900">Te los pidió la coordinación general. Tócalo para llenarlos.</span></span></Link>}

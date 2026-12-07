@@ -1,0 +1,393 @@
+"""Calendario de entregas de los formularios CAP: quién debe entregar qué y cuándo.
+
+Nadie tiene que esperar a que se lo pidan: según el cuaderno, cada formulario periódico tiene
+frecuencia y responsable. El sistema calcula las entregas que tocan y las cruza con lo enviado:
+  - Entregado (a tiempo o tarde), Pendiente (todavía en plazo), ATRASADO (venció y no se envió),
+    Justificado (no se envió y la persona dejó el motivo).
+Lo ven la coordinación general, la pastora y quienes coordinan Consolidación (toda la iglesia) y
+cada líder de grupo frontal (su gente). Cada persona ve las suyas en «Mi inicio» y «Formularios».
+
+Los formularios por evento (A-01, B-01, B-03, D-02, D-03) no tienen calendario: se llenan cuando
+ocurre el hecho o cuando la coordinación los pide. Cada calendario se puede apagar desde
+«Formularios CAP → Cumplimiento» y cuenta solo desde el día en que se activó (nada de atrasos viejos).
+"""
+from datetime import date, datetime, timedelta, timezone
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from access_control import CONSOLIDATION_ASSIGN, has_capability, is_general_coordinator, is_global_pastoral_authority
+from server import db, get_current_user
+
+router = APIRouter(prefix="/api/cap-forms", tags=["cap-forms-schedule"])
+
+SCHEDULES = {
+    "B-002": {"freq": "weekly", "who": "each_front_member", "grace": 2, "label": "Semanal · cada integrante de grupo frontal", "date_field": "semana"},
+    "B-02": {"freq": "weekly", "who": "per_cell_leader", "grace": 2, "label": "Semanal · líder de cada célula", "date_field": "fecha"},
+    "C-001": {"freq": "weekly", "who": "per_cell_supervisor", "grace": 3, "label": "Semanal · supervisor de cada célula", "date_field": "semana"},
+    "C-01": {"freq": "biweekly", "who": "each_supervisor", "grace": 3, "label": "Cada dos semanas · cada supervisor", "date_field": "periodo"},
+    "C-02": {"freq": "monthly", "who": "per_door", "grace": 5, "label": "Mensual · coordinador y líder de cada puerta", "date_field": "periodo"},
+    "D-01": {"freq": "monthly", "who": "direction", "grace": 7, "label": "Mensual · Dirección General CAP", "date_field": "periodo"},
+    "D-04": {"freq": "quarterly", "who": "direction", "grace": 10, "label": "Trimestral · Dirección General CAP", "date_field": "periodo"},
+}
+FREQ_HISTORY = {"weekly": 8, "biweekly": 6, "monthly": 4, "quarterly": 2}
+BIWEEK_ANCHOR = date(2026, 1, 5)  # lunes
+MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+SETTINGS_ID = "cap_form_schedules"
+
+
+def today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def to_date(value) -> Optional[date]:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str) and len(value) >= 10:
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
+
+
+# ------------------------------------------------------------------ períodos
+def period_of(freq: str, day: date) -> tuple[date, date]:
+    if freq == "weekly":
+        start = day - timedelta(days=day.weekday())
+        return start, start + timedelta(days=7)
+    if freq == "biweekly":
+        index = (day - BIWEEK_ANCHOR).days // 14
+        start = BIWEEK_ANCHOR + timedelta(days=14 * index)
+        return start, start + timedelta(days=14)
+    if freq == "monthly":
+        start = day.replace(day=1)
+        return start, (start + timedelta(days=32)).replace(day=1)
+    quarter_month = 3 * ((day.month - 1) // 3) + 1
+    start = date(day.year, quarter_month, 1)
+    end_month = quarter_month + 3
+    return start, date(day.year + (end_month > 12), (end_month - 1) % 12 + 1, 1)
+
+
+def recent_periods(freq: str, since: date) -> list[tuple[date, date]]:
+    """Períodos desde la activación (o el historial máximo) hasta el actual."""
+    periods, cursor = [], today()
+    for _ in range(FREQ_HISTORY[freq] + 1):
+        start, end = period_of(freq, cursor)
+        if end <= since:
+            break
+        periods.append((start, end))
+        cursor = start - timedelta(days=1)
+    return list(reversed(periods))
+
+
+def period_label(freq: str, start: date, end: date) -> str:
+    last = end - timedelta(days=1)
+    if freq == "monthly":
+        return f"{MONTHS[start.month - 1]} {start.year}"
+    if freq == "quarterly":
+        return f"Trimestre {(start.month - 1) // 3 + 1} · {start.year}"
+    return f"{start.day} {MONTHS[start.month - 1]} – {last.day} {MONTHS[last.month - 1]}"
+
+
+# ------------------------------------------------------------------ responsables
+async def account_people() -> set[str]:
+    return set(await db.users.distinct("person_id", {"is_active": {"$ne": False}, "person_id": {"$nin": [None, ""]}}))
+
+
+async def person_names(ids) -> dict:
+    from front_groups import person_names as resolve
+    return await resolve({item for item in ids if item})
+
+
+async def responsibles(who: str) -> list[dict]:
+    """Lista de «contextos» que deben entregar: {ctx, ctx_label, people:[person_id]}."""
+    if who == "each_front_member":
+        active = set(await db.front_groups.distinct("front_group_id", {"status": "active"}))
+        people = set(await db.front_group_assignments.distinct("person_id", {"active": True, "front_group_id": {"$in": list(active)}}))
+        return [{"ctx": f"person:{pid}", "ctx_label": None, "people": [pid]} for pid in sorted(people)]
+    if who in ("per_cell_leader", "per_cell_supervisor"):
+        cells = await db.cells.find({"status": "active"}, {"_id": 0, "cell_id": 1, "name": 1, "network_id": 1}).to_list(2000)
+        result = []
+        for cell in cells:
+            if who == "per_cell_leader":
+                people = await db.cell_role_assignments.distinct("person_id", {"cell_id": cell["cell_id"], "role": "cell_leader", "active": True})
+            else:
+                people = await db.cell_network_assignments.distinct("person_id", {"network_id": cell.get("network_id"), "role": "supervisor", "active": True})
+            result.append({"ctx": f"cell:{cell['cell_id']}", "ctx_label": cell.get("name"), "people": sorted(people)})
+        return result
+    if who == "each_supervisor":
+        people = await db.cell_network_assignments.distinct("person_id", {"role": "supervisor", "active": True})
+        return [{"ctx": f"person:{pid}", "ctx_label": None, "people": [pid]} for pid in sorted(people)]
+    if who == "per_door":
+        doors = await db.door_catalog.find({"active": True}, {"_id": 0, "door_key": 1, "number": 1, "name": 1}).sort("number", 1).to_list(20)
+        result = []
+        for door in doors:
+            people = await db.door_assignments.distinct("person_id", {"door_key": door["door_key"], "role": {"$in": ["supervisor", "door_leader"]}, "active": True})
+            if people:  # una puerta sin coordinador asignado no genera atrasos (se avisa aparte)
+                result.append({"ctx": f"door:{door['door_key']}", "ctx_label": f"Puerta {door.get('number')} · {door.get('name')}", "people": sorted(people)})
+        return result
+    # direction: Dirección General CAP (coordinación general)
+    people = []
+    async for user in db.users.find({"is_active": {"$ne": False}, "person_id": {"$nin": [None, ""]}}, {"_id": 0, "person_id": 1, "rol": 1, "role": 1, "access_level": 1, "capabilities": 1}):
+        if is_general_coordinator(user):
+            people.append(user["person_id"])
+    return [{"ctx": "direction", "ctx_label": "Dirección General CAP", "people": sorted(set(people))}]
+
+
+# ------------------------------------------------------------------ configuración
+async def schedule_settings() -> dict:
+    doc = await db.app_settings.find_one({"_id": SETTINGS_ID}, {"_id": 0}) or {}
+    saved = doc.get("forms") or {}
+    if not saved:
+        # Primera vez: todo activo desde la semana actual (no hay atrasos viejos).
+        since = (today() - timedelta(days=today().weekday())).isoformat()
+        saved = {code: {"enabled": True, "since": since} for code in SCHEDULES}
+        await db.app_settings.update_one({"_id": SETTINGS_ID}, {"$set": {"forms": saved, "updated_at": datetime.now(timezone.utc)}}, upsert=True)
+    return {code: saved.get(code) or {"enabled": False, "since": today().isoformat()} for code in SCHEDULES}
+
+
+def obligation_key(code: str, start: date, ctx: str) -> str:
+    return f"{code}|{start.isoformat()}|{ctx}"
+
+
+# ------------------------------------------------------------------ cálculo de entregas
+def submission_day(doc: dict, date_field: str) -> Optional[date]:
+    value = (doc.get("answers") or {}).get(date_field)
+    if isinstance(value, dict):
+        value = value.get("start")
+    return to_date(value) or to_date(doc.get("submitted_at"))
+
+
+def submission_ctx(doc: dict, who: str) -> Optional[str]:
+    answers = doc.get("answers") or {}
+    if who in ("per_cell_leader", "per_cell_supervisor"):
+        return f"cell:{answers['celula']}" if answers.get("celula") else None
+    if who == "per_door":
+        return f"door:{answers['puerta']}" if answers.get("puerta") else None
+    if who == "direction":
+        return "direction"
+    return f"person:{doc['author_person_id']}" if doc.get("author_person_id") else None
+
+
+async def obligations(codes: Optional[list[str]] = None) -> list[dict]:
+    settings = await schedule_settings()
+    excuses = {item["key"]: item async for item in db.cap_form_excuses.find({}, {"_id": 0})}
+    with_account = await account_people()
+    now = today()
+    result = []
+    for code, rule in SCHEDULES.items():
+        conf = settings.get(code) or {}
+        if not conf.get("enabled") or (codes and code not in codes):
+            continue
+        since = to_date(conf.get("since")) or now
+        periods = recent_periods(rule["freq"], since)
+        if not periods:
+            continue
+        contexts = await responsibles(rule["who"])
+        docs = await db.cap_form_submissions.find({"form_code": code, "status": {"$in": ["submitted", "reviewed", "returned"]}}, {"_id": 0, "submission_id": 1, "answers": 1, "author_person_id": 1, "submitted_at": 1, "status": 1}).to_list(20000)
+        delivered: dict[tuple, dict] = {}
+        for doc in docs:
+            day, ctx = submission_day(doc, rule["date_field"]), submission_ctx(doc, rule["who"])
+            if not day or not ctx:
+                continue
+            start, _ = period_of(rule["freq"], day)
+            key = (start, ctx)
+            if key not in delivered or (doc.get("submitted_at") and delivered[key].get("submitted_at") and doc["submitted_at"] < delivered[key]["submitted_at"]):
+                delivered[key] = doc
+        for start, end in periods:
+            if start < period_of(rule["freq"], since)[0]:
+                continue
+            due = end - timedelta(days=1) + timedelta(days=rule["grace"])
+            for context in contexts:
+                people = [pid for pid in context["people"] if pid]
+                key = obligation_key(code, start, context["ctx"])
+                doc = delivered.get((start, context["ctx"]))
+                sent_day = to_date((doc or {}).get("submitted_at"))
+                if doc and doc.get("status") != "returned":
+                    status = "late" if sent_day and sent_day > due else "on_time"
+                elif key in excuses and now > due:
+                    status = "excused"
+                elif now > due:
+                    status = "overdue"
+                elif now >= start:
+                    status = "pending"
+                else:
+                    continue
+                result.append({
+                    "key": key, "form_code": code, "freq": rule["freq"], "period_start": start.isoformat(), "period_end": (end - timedelta(days=1)).isoformat(),
+                    "period_label": period_label(rule["freq"], start, end), "due": due.isoformat(), "ctx": context["ctx"], "ctx_label": context["ctx_label"],
+                    "people": people, "no_responsible": not people, "without_account": [pid for pid in people if pid not in with_account],
+                    "status": status, "submission_id": (doc or {}).get("submission_id"), "returned": bool(doc and doc.get("status") == "returned"),
+                    "excuse": {k: v for k, v in excuses[key].items() if k in ("outcome", "note", "by_name", "at")} if key in excuses else None,
+                })
+    return result
+
+
+def iso_dt(value):
+    if isinstance(value, datetime):
+        return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
+    return value
+
+
+def prefill_for(item: dict) -> dict:
+    rule = SCHEDULES[item["form_code"]]
+    prefill = {}
+    if rule["date_field"] == "periodo":
+        prefill["periodo"] = {"start": item["period_start"], "end": item["period_end"]}
+    elif rule["date_field"] == "semana":
+        prefill["semana"] = item["period_start"]
+    if item["ctx"].startswith("cell:"):
+        prefill["celula"] = item["ctx"].split(":", 1)[1]
+    if item["ctx"].startswith("door:"):
+        prefill["puerta"] = item["ctx"].split(":", 1)[1]
+    return prefill
+
+
+# ------------------------------------------------------------------ quién ve el cumplimiento
+async def viewer_scope(user: dict) -> Optional[set[str]]:
+    """None = toda la iglesia. Conjunto = personas de los grupos frontales que lidera."""
+    if is_global_pastoral_authority(user) or is_general_coordinator(user) or has_capability(user, CONSOLIDATION_ASSIGN):
+        return None
+    from front_group_visitor_duty import scope_group_ids
+    groups = await scope_group_ids(user) or set()
+    if not groups:
+        return set()
+    return set(await db.front_group_assignments.distinct("person_id", {"front_group_id": {"$in": list(groups)}, "active": True}))
+
+
+# ------------------------------------------------------------------ rutas
+@router.get("/obligations/mine", response_model=dict)
+async def my_obligations(current_user: dict = Depends(get_current_user)):
+    person_id = current_user.get("person_id")
+    if not person_id:
+        return {"items": []}
+    items = [item for item in await obligations() if person_id in item["people"] and item["status"] in ("pending", "overdue", "excused")]
+    from cap_forms_catalog import FORMS_BY_CODE
+    order = {"overdue": 0, "pending": 1, "excused": 2}
+    items.sort(key=lambda item: (order[item["status"]], item["due"]))
+    return {"items": [{**item, "form_title": FORMS_BY_CODE[item["form_code"]]["title"], "prefill": prefill_for(item)} for item in items]}
+
+
+@router.get("/compliance", response_model=dict)
+async def compliance(form_code: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    scope = await viewer_scope(current_user)
+    if scope is not None and not scope:
+        raise HTTPException(status_code=403, detail="El cumplimiento lo ven la coordinación general, la pastora, Consolidación y los líderes de grupo frontal")
+    items = await obligations([form_code] if form_code in SCHEDULES else None)
+    if scope is not None:
+        items = [item for item in items if set(item["people"]) & scope]
+    names = await person_names({pid for item in items for pid in item["people"]})
+    from cap_forms_catalog import FORMS_BY_CODE
+    due_items = [item for item in items if item["status"] != "pending"]
+    def pct(n, d):
+        return round(100 * n / d) if d else None
+    counts = {key: sum(1 for item in items if item["status"] == key) for key in ("on_time", "late", "overdue", "excused", "pending")}
+    by_form = []
+    for code, rule in SCHEDULES.items():
+        rows = [item for item in due_items if item["form_code"] == code]
+        if not rows and not any(item["form_code"] == code for item in items):
+            continue
+        done = sum(1 for item in rows if item["status"] in ("on_time", "late"))
+        by_form.append({"form_code": code, "title": FORMS_BY_CODE[code]["title"], "rule": rule["label"], "expected": len(rows), "delivered": done,
+                        "on_time": sum(1 for item in rows if item["status"] == "on_time"), "overdue": sum(1 for item in rows if item["status"] == "overdue"),
+                        "excused": sum(1 for item in rows if item["status"] == "excused"), "compliance_pct": pct(done, len(rows))})
+    people: dict[str, dict] = {}
+    for item in due_items:
+        for pid in item["people"] or [None]:
+            if scope is not None and pid not in scope:
+                continue
+            row = people.setdefault(pid or "—", {"person_id": pid, "name": names.get(pid) if pid else "Sin responsable asignado", "expected": 0, "delivered": 0, "overdue": 0, "excused": 0, "late": 0, "overdue_items": []})
+            row["expected"] += 1
+            if item["status"] in ("on_time", "late"):
+                row["delivered"] += 1
+            row["late"] += item["status"] == "late"
+            row["excused"] += item["status"] == "excused"
+            if item["status"] in ("overdue", "excused"):
+                row["overdue"] += item["status"] == "overdue"
+                row["overdue_items"].append({"form_code": item["form_code"], "period_label": item["period_label"], "ctx_label": item["ctx_label"], "status": item["status"], "due": item["due"],
+                                             "excuse": {**item["excuse"], "at": iso_dt(item["excuse"].get("at"))} if item.get("excuse") else None})
+    person_rows = sorted(people.values(), key=lambda row: (-row["overdue"], -(row["expected"] - row["delivered"]), row["name"] or ""))
+    for row in person_rows:
+        row["compliance_pct"] = pct(row["delivered"], row["expected"])
+    total_due = len(due_items)
+    delivered = counts["on_time"] + counts["late"]
+    gaps = sorted({item["ctx_label"] or item["form_code"] for item in items if item["no_responsible"]})
+    no_account = sorted({names.get(pid) or "Persona" for item in items for pid in item["without_account"]})
+    return {
+        "scope": "iglesia" if scope is None else "mi_grupo", "counts": counts, "expected": total_due, "delivered": delivered,
+        "compliance_pct": pct(delivered, total_due), "on_time_pct": pct(counts["on_time"], total_due),
+        "by_form": by_form, "people": person_rows[:300], "without_responsible": gaps, "without_account": no_account[:50],
+    }
+
+
+@router.get("/schedules", response_model=dict)
+async def get_schedules(current_user: dict = Depends(get_current_user)):
+    from cap_forms_catalog import FORMS_BY_CODE
+    settings = await schedule_settings()
+    return {"items": [{"form_code": code, "title": FORMS_BY_CODE[code]["title"], "label": rule["label"], "grace_days": rule["grace"], **settings[code]} for code, rule in SCHEDULES.items()],
+            "can_edit": is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)}
+
+
+class ScheduleToggle(BaseModel):
+    form_code: str
+    enabled: bool
+
+
+@router.put("/schedules", response_model=dict)
+async def set_schedule(payload: ScheduleToggle, current_user: dict = Depends(get_current_user)):
+    if not (is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
+        raise HTTPException(status_code=403, detail="Solo la coordinación general o la pastora")
+    if payload.form_code not in SCHEDULES:
+        raise HTTPException(status_code=404, detail="Ese formulario no tiene calendario")
+    settings = await schedule_settings()
+    current = settings[payload.form_code]
+    since = current.get("since") if current.get("enabled") and payload.enabled else (today() - timedelta(days=today().weekday())).isoformat()
+    await db.app_settings.update_one({"_id": SETTINGS_ID}, {"$set": {f"forms.{payload.form_code}": {"enabled": payload.enabled, "since": since}, "updated_at": datetime.now(timezone.utc)}}, upsert=True)
+    return await get_schedules(current_user)
+
+
+class RemindInput(BaseModel):
+    form_code: Optional[str] = None
+
+
+@router.post("/compliance/remind", response_model=dict)
+async def remind_overdue(payload: RemindInput, current_user: dict = Depends(get_current_user)):
+    """Avisar a todos los atrasados (o los de un formulario) con un toque."""
+    scope = await viewer_scope(current_user)
+    if scope is not None and not scope:
+        raise HTTPException(status_code=403, detail="Sin permiso")
+    items = [item for item in await obligations([payload.form_code] if payload.form_code in SCHEDULES else None) if item["status"] == "overdue"]
+    by_person: dict[str, list] = {}
+    for item in items:
+        for pid in item["people"]:
+            if scope is None or pid in scope:
+                by_person.setdefault(pid, []).append(item)
+    from portal_notifications import notify_persons
+    sent = 0
+    for pid, pending in by_person.items():
+        forms = ", ".join(sorted({f"{item['form_code']} ({item['period_label']})" for item in pending}))[:180]
+        sent += await notify_persons([pid], "cap_form_overdue", "Tienes reportes atrasados", f"Falta enviar: {forms}. Entra a «Formularios CAP».", link="/formularios?tab=mios", ref={"kind": "overdue"})
+    return {"people": len(by_person), "notified_accounts": sent}
+
+
+async def record_excuse(key: str, entry: dict, user: dict) -> str:
+    """«¿Lo hiciste?» sobre una entrega del calendario: solo un responsable de esa entrega."""
+    try:
+        code, start, ctx = key.split("|", 2)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Entrega no encontrada")
+    if code not in SCHEDULES:
+        raise HTTPException(status_code=404, detail="Entrega no encontrada")
+    contexts = {item["ctx"]: item for item in await responsibles(SCHEDULES[code]["who"])}
+    if user.get("person_id") not in (contexts.get(ctx) or {}).get("people", []):
+        raise HTTPException(status_code=403, detail="Esta entrega no te corresponde")
+    await db.cap_form_excuses.update_one({"key": key}, {"$set": {"key": key, **entry}, "$push": {"history": entry}}, upsert=True)
+    return f"Formulario {code}"
+
+
+async def ensure_cap_form_schedule_indexes() -> None:
+    await db.cap_form_excuses.create_index("key", unique=True)

@@ -513,6 +513,8 @@ from manual_cap_module import router as manual_cap_router
 app.include_router(manual_cap_router)
 from cap_forms import router as cap_forms_router, ensure_cap_forms_indexes
 app.include_router(cap_forms_router)
+from cap_forms_schedule import router as cap_forms_schedule_router, ensure_cap_form_schedule_indexes
+app.include_router(cap_forms_schedule_router)
 from front_group_reports import router as front_group_reports_router, ensure_front_group_report_indexes
 app.include_router(front_group_reports_router)
 from supervision_analytics import router as supervision_analytics_router, ensure_supervision_indexes
@@ -836,6 +838,7 @@ async def startup():
     await ensure_front_group_duty_indexes()
     await ensure_front_group_home_indexes()
     await ensure_cap_forms_indexes()
+    await ensure_cap_form_schedule_indexes()
     await ensure_front_group_report_indexes()
     await ensure_supervision_indexes()
     await consolidation_v2_ensure_indexes()

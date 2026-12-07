@@ -425,6 +425,7 @@ async def mine(current_user: dict = Depends(get_current_user)):
 class StartInput(BaseModel):
     form_code: str
     request_id: Optional[str] = None
+    prefill: dict = Field(default_factory=dict)  # p. ej. la semana y la célula de la entrega que toca
 
 
 @router.post("/submissions", response_model=dict, status_code=201)
@@ -445,7 +446,7 @@ async def start_submission(payload: StartInput, current_user: dict = Depends(get
         request = await db.cap_form_requests.find_one({"form_code": form["code"], "assignee_user_id": current_user["user_id"], "status": "pending", "submission_id": None}, {"_id": 0}, sort=[("due_date", 1)])
     now = now_utc()
     submission_id = str(uuid4())
-    answers = dict((request or {}).get("prefill") or {})
+    answers = {**dict((request or {}).get("prefill") or {}), **clean_answers(form, payload.prefill or {})}
     doc = {"_id": submission_id, "submission_id": submission_id, "form_code": form["code"], "form_version": "cuaderno-2026-11-28", "request_id": (request or {}).get("request_id"),
            "author_user_id": current_user["user_id"], "author_person_id": current_user.get("person_id"), "author_name": current_user.get("nombre"),
            "status": "draft", "answers": answers, "derived": {}, "computed": {}, "findings": [], "reviews": [], "summary": await summary_label(form, answers),
@@ -556,9 +557,40 @@ async def inbox(form_code: Optional[str] = None, status: Optional[str] = None, c
     return {"items": [submission_view(d, include_answers=False) for d in docs], "counts": counts}
 
 
+AUDIENCES = {"front_group_members": "Todos los integrantes de grupos frontales", "front_group_leaders": "Líderes y colíderes de grupos frontales",
+             "cell_leaders": "Líderes de célula", "supervisors": "Supervisores de células", "door_coordinators": "Coordinadores y líderes de puertas"}
+
+
+async def audience_person_ids(audience: str) -> list[str]:
+    if audience == "front_group_members":
+        active = await db.front_groups.distinct("front_group_id", {"status": "active"})
+        return await db.front_group_assignments.distinct("person_id", {"active": True, "front_group_id": {"$in": active}})
+    if audience == "front_group_leaders":
+        return await db.front_group_assignments.distinct("person_id", {"active": True, "role": {"$in": ["leader", "co_leader"]}})
+    if audience == "cell_leaders":
+        return await db.cell_role_assignments.distinct("person_id", {"role": "cell_leader", "active": True})
+    if audience == "supervisors":
+        return await db.cell_network_assignments.distinct("person_id", {"role": "supervisor", "active": True})
+    if audience == "door_coordinators":
+        return await db.door_assignments.distinct("person_id", {"role": {"$in": ["supervisor", "door_leader"]}, "active": True})
+    return []
+
+
+@router.get("/options/audiences", response_model=dict)
+async def option_audiences(current_user: dict = Depends(get_current_user)):
+    require_manager(current_user)
+    items = []
+    for key, label in AUDIENCES.items():
+        people = await audience_person_ids(key)
+        accounts = await db.users.count_documents({"person_id": {"$in": people}, "is_active": {"$ne": False}}) if people else 0
+        items.append({"key": key, "label": label, "people": len(people), "accounts": accounts})
+    return {"items": items}
+
+
 class RequestInput(BaseModel):
     form_code: str
-    user_ids: list[str] = Field(min_length=1, max_length=200)
+    user_ids: list[str] = Field(default_factory=list, max_length=500)
+    audience: Optional[Literal["front_group_members", "front_group_leaders", "cell_leaders", "supervisors", "door_coordinators"]] = None
     due_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     note: Optional[str] = Field(default=None, max_length=1000)
     prefill: dict = Field(default_factory=dict)
@@ -569,7 +601,10 @@ async def create_requests(payload: RequestInput, current_user: dict = Depends(ge
     require_manager(current_user)
     form = form_or_404(payload.form_code)
     prefill = clean_answers(form, payload.prefill)
-    users = await db.users.find({"user_id": {"$in": payload.user_ids}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "person_id": 1, "nombre": 1}).to_list(200)
+    query: dict = {"user_id": {"$in": payload.user_ids}}
+    if payload.audience:
+        query = {"$or": [query, {"person_id": {"$in": await audience_person_ids(payload.audience)}}]}
+    users = await db.users.find({**query, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "person_id": 1, "nombre": 1}).to_list(2000)
     if not users:
         raise HTTPException(status_code=422, detail="Ninguna de esas personas tiene una cuenta activa")
     now = now_utc()
@@ -585,7 +620,7 @@ async def create_requests(payload: RequestInput, current_user: dict = Depends(ge
     await notify([u.get("person_id") for u in users], "cap_form_requested", f"Te pidieron llenar el formulario {form['code']}",
                  f"«{form['title']}»{due}." + (f" {payload.note.strip()[:140]}" if (payload.note or "").strip() else ""), "/formularios", {"form_code": form["code"]})
     await audit("requested", current_user, {"form_code": form["code"], "requests": created})
-    return {"created": len(created), "skipped": len(payload.user_ids) - len(users)}
+    return {"created": len(created), "skipped": max(0, len(payload.user_ids) - len(users))}
 
 
 @router.get("/requests", response_model=dict)
