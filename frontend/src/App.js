@@ -123,6 +123,8 @@ const BoardMinutesPage = lazyPage(() => import('./pages/board/BoardMinutesPage')
 const MiPerfilPage = lazyPage(() => import('./pages/MiPerfilPage'));
 const MiInicioPage = lazyPage(() => import('./pages/MiInicioPage'));
 const ManualCapPage = lazyPage(() => import('./pages/ManualCapPage'));
+const FormulariosPage = lazyPage(() => import('./pages/FormulariosPage'));
+const FormularioPage = lazyPage(() => import('./pages/FormularioPage'));
 const FollowupHealthPage = lazyPage(() => import('./pages/FollowupHealthPage'));
 const MiGrupoFrontalPage = lazyPage(() => import('./pages/MiGrupoFrontalPage'));
 const GrupoFrontalPage = lazyPage(() => import('./pages/GrupoFrontalPage'));
@@ -404,6 +406,9 @@ function App() {
             <Route path="presentacion" element={<CapabilityRoute allowed={canViewPresentationManual}><PresentacionHomePage /></CapabilityRoute>} />
             <Route path="mi-inicio" element={<MiInicioPage />} />
             <Route path="manual-cap" element={<ManualCapPage />} />
+            <Route path="formularios" element={<FormulariosPage />} />
+            <Route path="formularios/llenar/:submissionId" element={<FormularioPage mode="fill" />} />
+            <Route path="formularios/ver/:submissionId" element={<FormularioPage mode="view" />} />
             <Route path="seguimiento-visitas" element={<FollowupHealthPage />} />
             <Route path="mi-perfil" element={<MiPerfilPage />} />
             <Route path="mi-grupo-frontal/:groupId" element={<MiGrupoFrontalPage />} />

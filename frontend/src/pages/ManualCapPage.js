@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, BookMarked, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, Loader2, Search, Square, TriangleAlert, X,
 } from 'lucide-react';
@@ -272,6 +272,7 @@ function NotebookReader({ notebook, sectionId, terms, onBack, backLabel }) {
               <ol className="mt-1 space-y-1">{form.items.map((item) => <li key={item} className="rounded-lg bg-[#F8F6F0] px-3 py-1.5 text-[15px]"><Mark text={item} terms={terms} /></li>)}</ol>
               {form.how && <p className="mt-3"><b>Cómo se maneja:</b> <Mark text={form.how} terms={terms} /></p>}
               {form.rule && <p className="mt-2"><b>Regla de uso:</b> <Mark text={form.rule} terms={terms} /></p>}
+              <Link to="/formularios" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-[#101D36] px-4 text-[15px] font-semibold text-white">Llenar en línea</Link>
             </>
           )}
         </section>

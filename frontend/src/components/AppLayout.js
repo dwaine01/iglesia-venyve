@@ -11,7 +11,7 @@ import {
   Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
   Activity, Award, BookHeart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
   PanelLeftClose, PanelLeftOpen, ShieldCheck, Droplets, Baby, Bus, Footprints, ClipboardCheck, Trash2, DatabaseBackup, UserCircle, UserPlus,
-  Home as HomeIcon, Gauge, BookMarked,
+  Home as HomeIcon, Gauge, BookMarked, ClipboardList,
 } from 'lucide-react';
 
 import { LOGO_IGLESIA } from '../data/presentationData';
@@ -49,6 +49,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
   const BASE_PORTAL_ITEMS = [
     { to: '/mi-inicio', icon: HomeIcon, label: 'Mi inicio', testId: 'nav-mi-inicio' },
     { to: '/manual-cap', icon: BookMarked, label: 'Manual CAP', testId: 'nav-manual-cap' },
+    { to: '/formularios', icon: ClipboardList, label: 'Formularios CAP', testId: 'nav-cap-forms' },
     { to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', testId: 'nav-mi-perfil' },
     { to: '/mis-estadisticas', icon: BarChart3, label: 'Mis estadísticas', testId: 'nav-mis-estadisticas' },
   ];
@@ -240,6 +241,7 @@ const breadcrumbMap = {
   '/dashboard-general': 'Panel General',
   '/mi-inicio': 'Mi inicio',
   '/manual-cap': 'Manual CAP',
+  '/formularios': 'Formularios CAP',
   '/seguimiento-visitas': 'Seguimiento de visitas',
   '/mi-perfil': 'Mi perfil',
   '/mi-trabajo': 'Mi Trabajo',

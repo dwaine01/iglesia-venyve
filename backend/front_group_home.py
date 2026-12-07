@@ -114,6 +114,7 @@ async def home(current_user: dict = Depends(get_current_user)):
         notes = [{"note_id": item["note_id"], "message": item["message"], "author_name": item.get("author_name"), "group_name": item.get("group_name"),
                   "created_at": iso(item.get("created_at"))} for item in raw]
 
+    pending_forms = await db.cap_form_requests.count_documents({"assignee_user_id": current_user["user_id"], "status": "pending"})
     visits = await my_visits(current_user)
     badge = await db.mentor_badges.find_one({"person_id": person_id, "active": True}, {"_id": 1}) if person_id else None
     return {
@@ -125,6 +126,7 @@ async def home(current_user: dict = Depends(get_current_user)):
         "delivered_count": sum(1 for item in visits if item["stage"]["delivered"]),
         "notes": notes,
         "is_mentor": bool(badge),
+        "pending_forms": pending_forms,
     }
 
 

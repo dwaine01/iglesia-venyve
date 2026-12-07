@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
 import {
-  Bell, BookMarked, Check, ChevronDown, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, Phone, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
+  Bell, BookMarked, Check, ChevronDown, ClipboardList, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, Phone, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -271,6 +271,7 @@ export default function MiInicioPage() {
         <PushCard />
 
         {data && <>
+          {data.pending_forms > 0 && <Link to="/formularios" className="flex min-h-16 items-center gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 text-left shadow-sm" data-testid="home-pending-forms"><ClipboardList className="h-7 w-7 shrink-0 text-amber-800" /><span><b className="block text-[17px] text-[#101D36]">Tienes {data.pending_forms} {data.pending_forms === 1 ? 'formulario' : 'formularios'} por llenar</b><span className="text-sm text-amber-900">Te los pidió la coordinación general. Tócalo para llenarlos.</span></span></Link>}
           {data.visits.length > 0 && <div className="space-y-3" data-testid="home-visits">
             <h2 className="text-lg font-semibold text-[#101D36]">Te asignaron</h2>
             {data.visits.map((item) => <VisitCard key={item.registration_id} item={item} onChanged={load} />)}

@@ -1,0 +1,240 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import axios from 'axios';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { CalendarClock, ClipboardList, FilePlus2, Inbox, Loader2, Search, Send, TriangleAlert, X } from 'lucide-react';
+import { toast } from 'sonner';
+
+import { useAuth } from '../context/AuthContext';
+import { apiErrorMessage } from '../lib/apiErrors';
+import { loadCatalog } from './FormularioPage';
+
+/* Formularios CAP: «Mis formularios» para todos (lo que me pidieron, lo que envié) y, para la
+ * coordinación general y la pastora, «Recibidos», «Pedir» y «Pedidos». */
+
+const STATUS_STYLE = { draft: 'bg-slate-100 text-slate-700', submitted: 'bg-sky-100 text-sky-800', returned: 'bg-amber-100 text-amber-900', reviewed: 'bg-emerald-100 text-emerald-800' };
+const REQ_STATUS = { pending: ['Pendiente', 'bg-amber-100 text-amber-900'], submitted: ['Enviado', 'bg-emerald-100 text-emerald-800'], cancelled: ['Cancelado', 'bg-slate-100 text-slate-600'] };
+const fmtDay = (iso) => (iso ? new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('es', { day: 'numeric', month: 'short' }) : '');
+const Card = ({ children, className = '', ...rest }) => <div className={`rounded-2xl border border-[#E8E5DE] bg-white p-4 shadow-sm ${className}`} {...rest}>{children}</div>;
+const Code = ({ code }) => <span className="rounded bg-[#101D36] px-2 py-0.5 text-sm font-bold text-white">{code}</span>;
+
+function SubmissionRow({ item, to, showAuthor }) {
+  return (
+    <Link to={to} className="block rounded-2xl border border-[#E8E5DE] bg-white p-4 shadow-sm hover:bg-[#FBFAF7]" data-testid={`cap-row-${item.submission_id}`}>
+      <div className="flex flex-wrap items-center gap-2"><Code code={item.form_code} /><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLE[item.status]}`}>{item.status_label}</span></div>
+      <p className="mt-1 text-[16px] font-semibold text-[#101D36]">{item.form_title}</p>
+      {item.summary && <p className="text-sm text-slate-600">{item.summary}</p>}
+      <p className="mt-0.5 text-xs text-slate-500">{showAuthor && item.author_name ? `${item.author_name} · ` : ''}{item.submitted_at ? `Enviado ${fmtDay(item.submitted_at)}` : `Editado ${fmtDay(item.updated_at)}`}{item.highlight ? ` · ${item.highlight}` : ''}</p>
+    </Link>
+  );
+}
+
+// ------------------------------------------------------------------ mis formularios
+function Mine({ catalog }) {
+  const { API, getAuthHeaders } = useAuth();
+  const navigate = useNavigate();
+  const [data, setData] = useState(null);
+  const [starting, setStarting] = useState('');
+  useEffect(() => { axios.get(`${API}/api/cap-forms/mine`, getAuthHeaders()).then((r) => setData(r.data)).catch((e) => toast.error(apiErrorMessage(e, 'No se pudieron cargar tus formularios'))); }, [API, getAuthHeaders]);
+  const start = async (formCode, requestId) => {
+    setStarting(requestId || formCode);
+    try {
+      const response = await axios.post(`${API}/api/cap-forms/submissions`, { form_code: formCode, request_id: requestId || null }, getAuthHeaders());
+      navigate(`/formularios/llenar/${response.data.submission_id}`);
+    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo abrir el formulario')); setStarting(''); }
+  };
+  if (!data) return <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-[#9A7A2F]" /></div>;
+  const startable = catalog.forms.filter((form) => form.can_start);
+  const open = data.submissions.filter((item) => ['draft', 'returned'].includes(item.status));
+  const sent = data.submissions.filter((item) => ['submitted', 'reviewed'].includes(item.status));
+  return (
+    <div className="space-y-5" data-testid="cap-mine">
+      {data.requests.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold text-[#101D36]">Te pidieron llenar</h2>
+          {data.requests.map((request) => (
+            <Card key={request.request_id} className={request.overdue ? 'border-rose-300' : 'border-amber-300'} data-testid={`cap-request-${request.request_id}`}>
+              <div className="flex items-center gap-2"><Code code={request.form_code} />{request.due_date && <span className={`inline-flex items-center gap-1 text-sm font-semibold ${request.overdue ? 'text-rose-700' : 'text-amber-900'}`}><CalendarClock className="h-4 w-4" />{request.overdue ? 'Venció el' : 'Antes del'} {fmtDay(request.due_date)}</span>}</div>
+              <p className="mt-1 text-[17px] font-bold text-[#101D36]">{request.form_title}</p>
+              {request.note && <p className="text-[15px] text-slate-700">«{request.note}»</p>}
+              <p className="text-xs text-slate-500">Lo pidió {request.requested_by_name}</p>
+              <button type="button" onClick={() => start(request.form_code, request.request_id)} disabled={Boolean(starting)} className="mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#101D36] text-[15px] font-semibold text-white" data-testid={`cap-request-fill-${request.request_id}`}>
+                {starting === request.request_id ? <Loader2 className="h-5 w-5 animate-spin" /> : <FilePlus2 className="h-5 w-5" />}{request.submission_id ? 'Seguir llenando' : 'Llenar ahora'}
+              </button>
+            </Card>
+          ))}
+        </section>
+      )}
+      {open.length > 0 && <section className="space-y-2"><h2 className="text-lg font-semibold text-[#101D36]">Sin terminar o para corregir</h2>{open.map((item) => <SubmissionRow key={item.submission_id} item={item} to={`/formularios/llenar/${item.submission_id}`} />)}</section>}
+      {startable.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold text-[#101D36]">Llenar otra vez</h2>
+          <p className="text-sm text-slate-600">Los formularios que ya te pidieron alguna vez los puedes llenar cuando te toque (por ejemplo, el B-02 de cada semana).</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {startable.map((form) => (
+              <button type="button" key={form.code} onClick={() => start(form.code)} disabled={Boolean(starting)} className="flex min-h-14 items-center gap-3 rounded-xl border border-[#D9D4C7] bg-white px-3 text-left" data-testid={`cap-start-${form.code}`}>
+                <Code code={form.code} /><span className="min-w-0 text-[15px] font-semibold text-[#101D36]">{form.title}</span>{starting === form.code && <Loader2 className="ml-auto h-4 w-4 animate-spin" />}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      <section className="space-y-2"><h2 className="text-lg font-semibold text-[#101D36]">Enviados</h2>{sent.length ? sent.map((item) => <SubmissionRow key={item.submission_id} item={item} to={`/formularios/ver/${item.submission_id}`} />) : <p className="rounded-xl bg-white p-4 text-[15px] text-slate-600">Todavía no has enviado formularios.</p>}</section>
+      {!data.requests.length && !startable.length && !data.submissions.length && <p className="rounded-xl bg-white p-4 text-[15px] text-slate-600">Cuando la coordinación general te pida un formulario, aparecerá aquí y te llegará un aviso.</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ coordinación: recibidos
+function Received({ catalog }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [code, setCode] = useState('');
+  const [status, setStatus] = useState('submitted');
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    setData(null);
+    axios.get(`${API}/api/cap-forms/inbox`, { ...getAuthHeaders(), params: { form_code: code || undefined, status: status || undefined } }).then((r) => setData(r.data)).catch((e) => toast.error(apiErrorMessage(e, 'No se pudieron cargar los recibidos')));
+  }, [API, getAuthHeaders, code, status]);
+  const countFor = (formCode) => Object.values(data?.counts?.[formCode] || {}).reduce((a, b) => a + b, 0);
+  return (
+    <div className="space-y-3" data-testid="cap-received">
+      <div className="flex flex-wrap gap-2">{[['submitted', 'Por revisar'], ['returned', 'Devueltos'], ['reviewed', 'Revisados'], ['', 'Todos']].map(([key, label]) => <button type="button" key={key || 'all'} onClick={() => setStatus(key)} aria-pressed={status === key} className={`min-h-10 rounded-full px-4 text-sm font-semibold ${status === key ? 'bg-[#101D36] text-white' : 'border border-[#D9D4C7] bg-white text-slate-700'}`}>{label}</button>)}</div>
+      <select value={code} onChange={(e) => setCode(e.target.value)} className="h-12 w-full rounded-xl border border-[#D9D4C7] bg-white px-3 text-base">
+        <option value="">Todos los formularios</option>
+        {catalog.forms.map((form) => <option key={form.code} value={form.code}>{form.code} · {form.title}{data ? ` (${countFor(form.code)})` : ''}</option>)}
+      </select>
+      {!data ? <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-[#9A7A2F]" /></div>
+        : data.items.length ? data.items.map((item) => <SubmissionRow key={item.submission_id} item={item} to={`/formularios/ver/${item.submission_id}`} showAuthor />)
+          : <p className="rounded-xl bg-white p-4 text-[15px] text-slate-600">No hay formularios {status === 'submitted' ? 'por revisar' : 'en esta lista'}.</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ coordinación: pedir
+function RequestForm({ catalog, onDone }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [code, setCode] = useState('');
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState([]);
+  const [chosen, setChosen] = useState([]);
+  const [due, setDue] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      axios.get(`${API}/api/cap-forms/options/accounts`, { ...getAuthHeaders(), params: { q } }).then((r) => setResults(r.data.items || [])).catch(() => setResults([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [API, getAuthHeaders, q]);
+  const toggle = (account) => setChosen((list) => (list.some((item) => item.user_id === account.user_id) ? list.filter((item) => item.user_id !== account.user_id) : [...list, account]));
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const response = await axios.post(`${API}/api/cap-forms/requests`, { form_code: code, user_ids: chosen.map((item) => item.user_id), due_date: due || null, note: note.trim() || null }, getAuthHeaders());
+      toast.success(`Pedido enviado a ${response.data.created} ${response.data.created === 1 ? 'persona' : 'personas'}`);
+      setChosen([]); setNote(''); setDue(''); onDone();
+    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo enviar el pedido')); } finally { setBusy(false); }
+  };
+  const form = catalog.forms.find((item) => item.code === code);
+  return (
+    <div className="space-y-4" data-testid="cap-request-form">
+      <Card>
+        <p className="mb-2 text-[16px] font-semibold text-[#101D36]">1. ¿Qué formulario?</p>
+        <select value={code} onChange={(e) => setCode(e.target.value)} className="h-12 w-full rounded-xl border border-[#D9D4C7] bg-white px-3 text-base" data-testid="cap-request-code">
+          <option value="">Escoge el formulario…</option>
+          {catalog.forms.map((item) => <option key={item.code} value={item.code}>{item.code} · {item.title}</option>)}
+        </select>
+        {form?.meta?.['Responsable y frecuencia'] && <p className="mt-2 text-sm text-slate-600"><b>Lo llena normalmente:</b> {form.meta['Responsable y frecuencia']}</p>}
+      </Card>
+      <Card>
+        <p className="mb-2 text-[16px] font-semibold text-[#101D36]">2. ¿A quién se lo pides?</p>
+        {chosen.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{chosen.map((item) => <span key={item.user_id} className="inline-flex min-h-10 items-center gap-1 rounded-full bg-[#F3EFE4] pl-3 pr-1 text-[15px] text-[#5C4A1E]">{item.name}<button type="button" onClick={() => toggle(item)} className="h-8 w-8 rounded-full" aria-label="Quitar"><X className="mx-auto h-4 w-4" /></button></span>)}</div>}
+        <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre…" className="h-12 w-full rounded-xl border border-[#D9D4C7] bg-white pl-9 pr-3 text-base" data-testid="cap-request-search" /></div>
+        <ul className="mt-2 max-h-72 divide-y divide-[#EEECE6] overflow-y-auto rounded-xl border border-[#E8E5DE]">
+          {results.map((account) => { const on = chosen.some((item) => item.user_id === account.user_id); return (
+            <li key={account.user_id}><button type="button" onClick={() => toggle(account)} aria-pressed={on} className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 text-left text-[15px] ${on ? 'bg-[#FBF6EA] font-semibold' : ''}`}>{account.name}<span className={`h-5 w-5 rounded border-2 ${on ? 'border-[#101D36] bg-[#101D36]' : 'border-slate-300'}`} aria-hidden="true" /></button></li>
+          ); })}
+          {!results.length && <li className="p-3 text-sm text-slate-500">Sin resultados. Solo aparecen personas con cuenta en la plataforma.</li>}
+        </ul>
+      </Card>
+      <Card>
+        <p className="mb-2 text-[16px] font-semibold text-[#101D36]">3. Fecha límite y nota (opcional)</p>
+        <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="h-12 w-full rounded-xl border border-[#D9D4C7] bg-white px-3 text-base" />
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={1000} placeholder="Por ejemplo: «Es el reporte de noviembre de tu célula»" className="mt-2 w-full rounded-xl border border-[#D9D4C7] p-3 text-base" />
+      </Card>
+      <button type="button" onClick={submit} disabled={busy || !code || !chosen.length} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 text-[17px] font-bold text-white disabled:opacity-50" data-testid="cap-request-send">
+        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}{chosen.length ? `Pedir a ${chosen.length} ${chosen.length === 1 ? 'persona' : 'personas'}` : 'Pedir formulario'}
+      </button>
+    </div>
+  );
+}
+
+function Requests() {
+  const { API, getAuthHeaders } = useAuth();
+  const [status, setStatus] = useState('pending');
+  const [items, setItems] = useState(null);
+  const load = useCallback(() => {
+    axios.get(`${API}/api/cap-forms/requests`, { ...getAuthHeaders(), params: { status: status || undefined } }).then((r) => setItems(r.data.items)).catch((e) => toast.error(apiErrorMessage(e, 'No se pudieron cargar los pedidos')));
+  }, [API, getAuthHeaders, status]);
+  useEffect(() => { setItems(null); load(); }, [load]);
+  const cancel = async (id) => {
+    if (!window.confirm('¿Cancelar este pedido?')) return;
+    try { await axios.delete(`${API}/api/cap-forms/requests/${id}`, getAuthHeaders()); toast.success('Pedido cancelado'); load(); } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo cancelar')); }
+  };
+  return (
+    <div className="space-y-3" data-testid="cap-requests">
+      <div className="flex flex-wrap gap-2">{[['pending', 'Pendientes'], ['submitted', 'Enviados'], ['cancelled', 'Cancelados'], ['', 'Todos']].map(([key, label]) => <button type="button" key={key || 'all'} onClick={() => setStatus(key)} aria-pressed={status === key} className={`min-h-10 rounded-full px-4 text-sm font-semibold ${status === key ? 'bg-[#101D36] text-white' : 'border border-[#D9D4C7] bg-white text-slate-700'}`}>{label}</button>)}</div>
+      {!items ? <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-[#9A7A2F]" /></div> : items.length ? items.map((item) => {
+        const [label, style] = REQ_STATUS[item.status] || [item.status, ''];
+        return (
+          <Card key={item.request_id} className={item.overdue ? 'border-rose-300' : ''}>
+            <div className="flex flex-wrap items-center gap-2"><Code code={item.form_code} /><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${style}`}>{label}</span>{item.overdue && <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700"><TriangleAlert className="h-3.5 w-3.5" />Vencido</span>}</div>
+            <p className="mt-1 text-[16px] font-semibold text-[#101D36]">{item.assignee_name}</p>
+            <p className="text-sm text-slate-600">{item.form_title}{item.due_date ? ` · antes del ${fmtDay(item.due_date)}` : ''}</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {item.submission_id && item.status === 'submitted' && <Link to={`/formularios/ver/${item.submission_id}`} className="inline-flex min-h-10 items-center rounded-full bg-[#101D36] px-4 text-sm font-semibold text-white">Ver lo enviado</Link>}
+              {item.status === 'pending' && <button type="button" onClick={() => cancel(item.request_id)} className="min-h-10 rounded-full border border-[#D9D4C7] px-4 text-sm font-semibold text-slate-700">Cancelar pedido</button>}
+            </div>
+          </Card>
+        );
+      }) : <p className="rounded-xl bg-white p-4 text-[15px] text-slate-600">No hay pedidos en esta lista.</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ página
+export default function FormulariosPage() {
+  const { API, getAuthHeaders } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const [catalog, setCatalog] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => { loadCatalog(API, getAuthHeaders(), true).then(setCatalog).catch((e) => setError(apiErrorMessage(e, 'No se pudieron cargar los formularios'))); }, [API, getAuthHeaders]);
+  const tab = params.get('tab') || (catalog?.is_manager ? 'recibidos' : 'mios');
+  const tabs = catalog?.is_manager
+    ? [['recibidos', 'Recibidos', Inbox], ['pedir', 'Pedir', Send], ['pedidos', 'Pedidos', ClipboardList], ['mios', 'Míos', FilePlus2]]
+    : [];
+  return (
+    <div className="min-h-screen bg-[#F8F6F0] pb-12" data-testid="formularios-page">
+      <header className="bg-[#101D36] px-4 pb-5 pt-5 text-white">
+        <div className="mx-auto max-w-2xl">
+          <p className="text-sm text-[#D4B871]">Modelo CAP</p>
+          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">Formularios</h1>
+          <p className="mt-1 text-[15px] text-white/80">{catalog?.is_manager ? 'Pide formularios, recíbelos y revísalos.' : 'Llena en línea los formularios que te pidan y envíalos con un botón.'}</p>
+        </div>
+      </header>
+      <main className="mx-auto max-w-2xl space-y-4 px-4 py-4">
+        {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
+        {!catalog && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
+        {catalog && tabs.length > 0 && (
+          <div className="grid grid-cols-4 gap-1 rounded-2xl bg-white p-1 shadow-sm" role="tablist">
+            {tabs.map(([key, label, Icon]) => <button type="button" role="tab" key={key} aria-selected={tab === key} onClick={() => setParams({ tab: key })} className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-semibold ${tab === key ? 'bg-[#101D36] text-white' : 'text-slate-600'}`} data-testid={`cap-tab-${key}`}><Icon className="h-4 w-4" />{label}</button>)}
+          </div>
+        )}
+        {catalog && tab === 'mios' && <Mine catalog={catalog} />}
+        {catalog?.is_manager && tab === 'recibidos' && <Received catalog={catalog} />}
+        {catalog?.is_manager && tab === 'pedir' && <RequestForm catalog={catalog} onDone={() => setParams({ tab: 'pedidos' })} />}
+        {catalog?.is_manager && tab === 'pedidos' && <Requests />}
+        {catalog && <p className="text-xs text-slate-500">{catalog.edition}</p>}
+      </main>
+    </div>
+  );
+}
