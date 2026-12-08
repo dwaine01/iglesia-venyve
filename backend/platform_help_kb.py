@@ -21,6 +21,7 @@ CATEGORIES = [
     ("grupos", "Grupos frontales"),
     ("formularios", "Formularios CAP y reportes"),
     ("manual", "Manual CAP"),
+    ("examenes", "Exámenes"),
     ("puertas", "Las 9 Puertas"),
     ("celulas", "Células"),
     ("coordinacion", "Coordinación y accesos"),
@@ -317,6 +318,35 @@ ARTICLES = [
         "keywords": ["manual cap", "manual", "no veo el manual", "no aparece el manual", "buscar en el manual", "celula en casa", "capitulo", "capítulo", "cuaderno", "modelo cap", "pdf"],
         "answer": "Abre «Manual CAP» en el menú (en el celular, «Más»). Tiene buscador: escribe por ejemplo «célula en casa» y te lleva a la sección.",
         "link": {"to": "/manual-cap", "label": "Abrir Manual CAP"},
+    },
+    # ------------------------------------------------------------------ exámenes
+    {
+        "id": "hacer-examen", "category": "examenes", "audience": ["todos"],
+        "title": "¿Cómo hago un examen y veo mi calificación?",
+        "keywords": ["examen", "examenes", "exámenes", "prueba", "calificacion", "calificación", "nota", "seleccion multiple", "perfil del lider"],
+        "answer": "Abre «Exámenes» (o la tarjeta «Tienes un examen por hacer» en Mi inicio), toca «Hacer el examen en línea», escoge una respuesta en cada pregunta y toca «Entregar examen». Se califica solo y ves tu nota al instante, con la respuesta correcta y la parte del Manual CAP para repasar.",
+        "steps": [
+            "Las preguntas son las mismas del examen en papel; cada una tiene opciones para escoger.",
+            "Cuenta el primer intento. Si coordinación lo permite, puedes hacer otro.",
+            "Escala: 90+ Excelente, 80–89 Muy bien, 70–79 Aprobado, menos de 70 Necesita reforzar.",
+            "Tus calificaciones quedan en tu perfil (también las del examen en papel).",
+        ],
+        "link": {"to": "/examenes", "label": "Abrir Exámenes"},
+    },
+    {
+        "id": "corregir-examen-papel", "category": "examenes", "audience": ["coordinacion"],
+        "title": "¿Cómo califico un examen que se hizo en papel (con foto)?",
+        "keywords": ["corregir", "calificar", "foto", "papel", "manual", "inteligencia artificial", "ia", "escanear", "examen escrito"],
+        "answer": "En «Exámenes» → «Resultados», toca «Corregir papel» al lado de la persona (o «Corregir un examen en papel con foto»). Toma la foto de la hoja, toca «Corregir con inteligencia artificial», revisa la calificación propuesta de cada pregunta y toca «Guardar».",
+        "steps": [
+            "Escoge a la persona en Persona 360 (la IA también lee el nombre escrito para que confirmes).",
+            "Toma la foto con buena luz, la hoja completa y derecha. Puedes agregar hasta 4 páginas.",
+            "La IA transcribe la letra y propone 2 (completa), 1 (parcial) o 0 (sin responder) según los puntos clave del manual.",
+            "Revisa y cambia lo que haga falta: nada se guarda sin que tú lo confirmes.",
+            "Al guardar, la nota queda en el perfil de la persona y le llega un aviso.",
+        ],
+        "notes": "Si la IA no está activada o la foto no se entiende, igual puedes calificar a mano con la rúbrica viendo la foto.",
+        "link": {"to": "/examenes?tab=resultados", "label": "Abrir resultados"},
     },
     # ------------------------------------------------------------------ puertas
     {

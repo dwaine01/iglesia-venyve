@@ -39,13 +39,14 @@ def blank(pid: str) -> dict:
         "visits": {"red": 0, "yellow": 0, "green": 0, "total": 0, "items": []},
         "work": {"overdue": 0, "not_done": 0, "excused": 0, "done": 0, "items": []},
         "consolidation": {"overdue": 0, "stalled": 0, "no_next": 0, "total": 0, "items": []},
+        "exams": {"overdue": 0, "reinforce": 0, "passed": 0, "items": []},
     }
 
 
 def classify_person(row: dict) -> tuple[str, int]:
     c = row["consolidation"]
-    red = row["forms"]["overdue"] + row["requests"]["overdue"] + row["visits"]["red"] + row["work"]["overdue"] + row["work"]["not_done"] + c["overdue"] + c["stalled"]
-    yellow = row["forms"]["excused"] + row["forms"]["late"] + row["visits"]["yellow"] + row["work"]["excused"] + c["no_next"]
+    red = row["forms"]["overdue"] + row["requests"]["overdue"] + row["visits"]["red"] + row["work"]["overdue"] + row["work"]["not_done"] + c["overdue"] + c["stalled"] + row["exams"]["overdue"]
+    yellow = row["forms"]["excused"] + row["forms"]["late"] + row["visits"]["yellow"] + row["work"]["excused"] + c["no_next"] + row["exams"]["reinforce"]
     if red:
         return "red", red * 10 + yellow
     if yellow:
@@ -218,6 +219,33 @@ async def accountability(current_user: dict = Depends(get_current_user)):
     except Exception:  # noqa: BLE001
         logger.exception("accountability: consolidación")
 
+    # 6) Exámenes: no presentado después de la fecha límite (rojo) o «necesita reforzar» (amarillo).
+    try:
+        from exams import EXAMS, audience_people, exam_settings
+        for exam in EXAMS:
+            settings = await exam_settings(exam["exam_id"])
+            results: dict[str, float] = {}
+            async for res in db.exam_results.find({"exam_id": exam["exam_id"], "superseded": {"$ne": True}}, {"_id": 0, "person_id": 1, "pct": 1}):
+                results[res["person_id"]] = max(results.get(res["person_id"], 0), res["pct"])
+            for pid in set(await audience_people(exam)) | set(results):
+                r = row(pid)
+                if not r:
+                    continue
+                e = r["exams"]
+                if pid in results:
+                    from exams_catalog import band
+                    b = band(results[pid])
+                    if b["passed"]:
+                        e["passed"] += 1
+                    else:
+                        e["reinforce"] += 1
+                        e["items"].append({"title": exam["title"], "status": "reinforce", "pct": results[pid]})
+                elif settings.get("due_date") and settings["due_date"] < now_day:
+                    e["overdue"] += 1
+                    e["items"].append({"title": exam["title"], "status": "overdue", "due": settings["due_date"]})
+    except Exception:  # noqa: BLE001
+        logger.exception("accountability: exámenes")
+
     # Nombres y grupo de cada persona.
     names = await person_names(set(people))
     memberships = await db.front_group_assignments.find({"person_id": {"$in": list(people)}, "active": True}, {"_id": 0, "person_id": 1, "front_group_id": 1, "role": 1}).to_list(10000)
@@ -241,6 +269,7 @@ async def accountability(current_user: dict = Depends(get_current_user)):
         "green": sum(1 for r in rows if r["color"] == "green"),
         "forms_overdue": sum(r["forms"]["overdue"] for r in rows), "requests_overdue": sum(r["requests"]["overdue"] for r in rows),
         "visits_red": sum(r["visits"]["red"] for r in rows), "work_overdue": sum(r["work"]["overdue"] + r["work"]["not_done"] for r in rows),
+        "exams_overdue": sum(r["exams"]["overdue"] for r in rows), "exams_reinforce": sum(r["exams"]["reinforce"] for r in rows),
         "consolidation_behind": sum(r["consolidation"]["overdue"] + r["consolidation"]["stalled"] for r in rows),
     }
     return {"scope": "iglesia" if scope is None else "mi_rama", "totals": totals, "people": rows[:500]}

@@ -129,6 +129,17 @@ async def home(current_user: dict = Depends(get_current_user)):
     visits = await my_visits(current_user)
     badge = await db.mentor_badges.find_one({"person_id": person_id, "active": True}, {"_id": 1}) if person_id else None
     my_doors = await doors_for_person(person_id)
+    exams_pending = []
+    if person_id:
+        try:
+            from exams import EXAMS, audience_people, exam_settings
+            for exam in EXAMS:
+                settings = await exam_settings(exam["exam_id"])
+                if settings["open"] and person_id in await audience_people(exam) and not await db.exam_results.find_one(
+                        {"exam_id": exam["exam_id"], "person_id": person_id, "superseded": {"$ne": True}}, {"_id": 1}):
+                    exams_pending.append({"exam_id": exam["exam_id"], "title": exam["title"], "due_date": settings.get("due_date")})
+        except Exception:  # noqa: BLE001 — los exámenes no deben tumbar el inicio
+            logger.exception("No se pudieron calcular los exámenes pendientes")
     return {
         "name": current_user.get("nombre"),
         "groups": groups,
@@ -144,6 +155,7 @@ async def home(current_user: dict = Depends(get_current_user)):
         "team_reports": team_reports,
         "can_fill_forms": True,
         "doors": my_doors,
+        "exams_pending": exams_pending,
     }
 
 

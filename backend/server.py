@@ -670,6 +670,8 @@ from platform_help import router as platform_help_router, ensure_indexes as plat
 app.include_router(platform_help_router)
 from accountability import router as accountability_router
 app.include_router(accountability_router)
+from exams import router as exams_router, ensure_indexes as exams_ensure
+app.include_router(exams_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog
@@ -841,6 +843,7 @@ async def startup():
     await access_invitations_ensure()
     await password_recovery_ensure()
     await platform_help_ensure()
+    await exams_ensure()
     await ensure_front_group_work_indexes()
     await ensure_front_group_routing_indexes()
     await ensure_front_group_duty_indexes()

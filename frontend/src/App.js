@@ -57,6 +57,10 @@ const AcceptInvitationPage = lazyPage(() => import('./pages/AcceptInvitationPage
 const CoreGovernancePage = lazyPage(() => import('./pages/CoreGovernancePage'));
 const AyudaPage = lazyPage(() => import('./pages/AyudaPage'));
 const CumplimientoPage = lazyPage(() => import('./pages/CumplimientoPage'));
+const ExamenesPage = lazyPage(() => import('./pages/ExamenesPage'));
+const ExamenTomarPage = lazyPage(() => import('./pages/ExamenTomarPage'));
+const ExamenResultadoPage = lazyPage(() => import('./pages/ExamenResultadoPage'));
+const ExamenPapelPage = lazyPage(() => import('./pages/ExamenPapelPage'));
 const FormationAdminPage = lazyPage(() => import('./pages/formation/FormationAdminPage'));
 const FormationCohortPage = lazyPage(() => import('./pages/formation/FormationCohortPage'));
 const ChangePasswordPage = lazyPage(() => import('./pages/ChangePasswordPage'));
@@ -415,6 +419,10 @@ function App() {
             <Route path="mi-perfil" element={<MiPerfilPage />} />
             <Route path="ayuda" element={<AyudaPage />} />
             <Route path="cumplimiento" element={<CumplimientoPage />} />
+            <Route path="examenes" element={<ExamenesPage />} />
+            <Route path="examenes/resultado/:resultId" element={<ExamenResultadoPage />} />
+            <Route path="examenes/:examId/tomar" element={<ExamenTomarPage />} />
+            <Route path="examenes/:examId/papel" element={<ExamenPapelPage />} />
             <Route path="mi-grupo-frontal/:groupId" element={<MiGrupoFrontalPage />} />
             <Route path="grupo-frontal" element={<GrupoFrontalPage />} />
             <Route path="estructura-frontal" element={<LegacyStructureRedirect />} />

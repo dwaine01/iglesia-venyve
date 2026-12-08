@@ -13,6 +13,7 @@ const STATUS = {
   green: { label: 'Al día', icon: CheckCircle2, text: 'text-[#067a19]', bg: 'bg-[#e8f8eb]', border: 'border-[#0aac23]' },
 };
 const ITEM_STATUS = { overdue: 'Vencido', excused: 'Justificado', not_done: 'Dijo que no lo hizo', red: 'Rojo', yellow: 'Amarillo', stalled: 'Parado (7 días sin actividad)', no_next: 'Sin próxima acción' };
+const EXAM_STATUS = { overdue: 'No lo presentó (venció)', reinforce: 'Necesita reforzar' };
 const KIND = { person: 'Consolidación', contact: 'Contacto con seguimiento', assigned_visit: 'Visita asignada', household: 'Casa por regresar' };
 
 const fmtDay = (value) => { if (!value) return ''; const d = new Date(value.length === 10 ? `${value}T12:00:00` : value); return d.toLocaleDateString('es', { day: 'numeric', month: 'short' }); };
@@ -49,6 +50,8 @@ function PersonCard({ row }) {
             <Chip n={row.work.overdue + row.work.not_done} label="trabajos sin hacer" warn />
             <Chip n={row.consolidation.overdue + row.consolidation.stalled} label="atrasados en Consolidación" warn />
             <Chip n={row.consolidation.no_next} label="sin próxima acción" />
+            <Chip n={row.exams.overdue} label={row.exams.overdue === 1 ? 'examen sin presentar' : 'exámenes sin presentar'} warn />
+            <Chip n={row.exams.reinforce} label="examen por reforzar" />
             <Chip n={row.forms.excused + row.work.excused} label="justificados" />
             <Chip n={row.visits.yellow} label="seguimientos en amarillo" />
             {row.color === 'green' && <span className="text-xs text-slate-500">Todo entregado y al día</span>}
@@ -68,6 +71,7 @@ function PersonCard({ row }) {
           <ItemList title="Formularios que le pidieron" items={row.requests.items} render={(i) => <><b>{i.form_code}</b> {i.title} · vencía {fmtDay(i.due)}{i.requested_by ? ` · lo pidió ${i.requested_by}` : ''}</>} />
           <ItemList title="Seguimiento a personas" items={row.visits.items} render={(i) => <><b>{i.name}</b> · <span className={i.color === 'red' ? 'font-semibold text-[#b42324]' : 'text-[#8a5a00]'}>{ITEM_STATUS[i.color]}</span> · {i.reason}</>} />
           <ItemList title="Consolidación y Mi Trabajo" items={row.consolidation.items} render={(i) => <><b>{i.title}</b> · {KIND[i.kind] || i.kind}{i.stage ? ` (${i.stage})` : ''} · <span className={i.status === 'no_next' ? 'text-[#8a5a00]' : 'font-semibold text-[#b42324]'}>{ITEM_STATUS[i.status]}</span>{i.next_action ? ` · ${i.next_action}` : ''}{i.due ? ` · ${fmtDay(i.due)}` : ''}</>} />
+          <ItemList title="Exámenes" items={row.exams.items} render={(i) => <><b>{i.title}</b> · <span className={i.status === 'overdue' ? 'font-semibold text-[#b42324]' : 'text-[#8a5a00]'}>{EXAM_STATUS[i.status]}</span>{i.pct !== undefined ? ` · ${i.pct}%` : ''}{i.due ? ` · vencía ${fmtDay(i.due)}` : ''}</>} />
           <ItemList title="Trabajos asignados" items={row.work.items} render={(i) => <><b>{i.title}</b> · <span className={i.status === 'excused' ? 'text-[#8a5a00]' : 'font-semibold text-[#b42324]'}>{ITEM_STATUS[i.status]}</span>{i.due ? ` · vencía ${fmtDay(i.due)}` : ''}</>} />
           {row.person_id && <Link to={`/personas/${row.person_id}`} className="inline-block text-sm font-semibold text-[#0879BE] underline">Ver su Perfil 360</Link>}
         </div>
@@ -77,7 +81,7 @@ function PersonCard({ row }) {
 }
 
 const FILTERS = [
-  ['behind', 'Atrasados'], ['forms', 'Formularios'], ['visits', 'Seguimiento'], ['consolidation', 'Consolidación'], ['work', 'Trabajos'], ['all', 'Todos'],
+  ['behind', 'Atrasados'], ['forms', 'Formularios'], ['visits', 'Seguimiento'], ['consolidation', 'Consolidación'], ['exams', 'Exámenes'], ['work', 'Trabajos'], ['all', 'Todos'],
 ];
 
 export default function CumplimientoPage() {
@@ -105,6 +109,7 @@ export default function CumplimientoPage() {
       if (filter === 'forms') return row.forms.overdue + row.forms.excused + row.requests.overdue > 0;
       if (filter === 'visits') return row.visits.red + row.visits.yellow > 0;
       if (filter === 'consolidation') return row.consolidation.overdue + row.consolidation.stalled + row.consolidation.no_next > 0;
+      if (filter === 'exams') return row.exams.overdue + row.exams.reinforce > 0;
       if (filter === 'work') return row.work.overdue + row.work.not_done + row.work.excused > 0;
       return true;
     });
