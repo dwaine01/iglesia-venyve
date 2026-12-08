@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, ChevronDown, Info, Loader2, Printer, RotateCcw, Send, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Loader2, Printer, RotateCcw, Send, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
@@ -23,20 +23,48 @@ export function loadCatalog(API, headers, fresh = false) {
   return catalogPromise;
 }
 
-function FormGuide({ form }) {
-  const [open, setOpen] = useState(false);
+// Encabezado y pie iguales al formulario de papel del cuaderno CAP.
+function firstDateAnswer(form, answers) {
+  const field = form.fields.find((item) => ['date', 'period'].includes(item.t) && answers[item.k]);
+  if (!field) return '';
+  const value = answers[field.k];
+  return typeof value === 'object' ? `${value.start || ''} a ${value.end || ''}` : value;
+}
+
+function PaperHeader({ form, doc, answers }) {
+  const reference = `${form.code}-${String(doc.submission_id || '').slice(0, 8).toUpperCase()}`;
   return (
-    <div className="rounded-2xl border border-[#E8E5DE] bg-white">
-      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="flex min-h-12 w-full items-center justify-between px-4 text-[15px] font-semibold text-[#101D36]"><span className="flex items-center gap-2"><Info className="h-4 w-4 text-[#9A7A2F]" />Cómo se usa este formulario</span><ChevronDown className={`h-5 w-5 text-slate-400 transition ${open ? 'rotate-180' : ''}`} /></button>
-      {open && (
-        <div className="space-y-1.5 border-t border-[#EEECE6] p-4 text-[15px] leading-6 text-slate-700">
-          {Object.entries(form.meta || {}).map(([key, value]) => <p key={key}><b className="text-[#101D36]">{key}:</b> {value}</p>)}
-          {form.how && <p><b className="text-[#101D36]">Cómo se maneja:</b> {form.how}</p>}
-          {form.rule && <p><b className="text-[#101D36]">Regla de uso:</b> {form.rule}</p>}
-          <Link to={`/manual-cap?cap=cuaderno&sec=cuaderno-${form.code}`} className="inline-block pt-1 font-semibold text-[#0879BE] underline">Verlo en el Manual CAP</Link>
-        </div>
-      )}
-    </div>
+    <section className="rounded-2xl border border-[#D9D4C7] bg-white p-4 text-[15px] leading-6 text-slate-700 shadow-sm" data-testid="cap-paper-header">
+      {Object.entries(form.meta || {}).map(([key, value]) => <p key={key}><b className="text-[#101D36]">{key}:</b> {value}</p>)}
+      <div className="mt-2 grid grid-cols-1 gap-1 border-t border-[#EEECE6] pt-2 sm:grid-cols-2">
+        <p><b className="text-[#101D36]">Referencia / ID:</b> {reference}</p>
+        <p><b className="text-[#101D36]">Período / fecha:</b> {firstDateAnswer(form, answers) || 'según lo que llenes abajo'}</p>
+      </div>
+    </section>
+  );
+}
+
+function AutoItem({ entry, doc }) {
+  const received = [...(doc.reviews || [])].reverse().find((item) => item.action === 'reviewed');
+  return (
+    <p className="text-[15px] text-slate-600" data-testid={`cap-auto-${entry.n}`}>
+      Se registra solo: la entrega queda {doc.submitted_at ? <b>hecha el {fmtWhen(doc.submitted_at)}</b> : 'hecha cuando tocas «Enviar»'}
+      {' '}y la recepción {received ? <b>la hizo {received.by_name} el {fmtWhen(received.at)}</b> : 'cuando la coordinación lo revise'}.
+    </p>
+  );
+}
+
+function PaperFooter({ form, doc }) {
+  return (
+    <section className="space-y-1.5 rounded-2xl border border-[#D9D4C7] bg-white p-4 text-[15px] leading-6 text-slate-700 shadow-sm" data-testid="cap-paper-footer">
+      {form.how && <p><b className="text-[#101D36]">Cómo se maneja:</b> {form.how}</p>}
+      {form.rule && <p><b className="text-[#101D36]">Regla de uso:</b> {form.rule}</p>}
+      <div className="grid grid-cols-1 gap-1 border-t border-[#EEECE6] pt-2 sm:grid-cols-2">
+        <p><b className="text-[#101D36]">Responsable / firma:</b> {doc.author_name || 'quien envía'}</p>
+        <p><b className="text-[#101D36]">Fecha:</b> {doc.submitted_at ? fmtWhen(doc.submitted_at) : 'al enviar'}</p>
+      </div>
+      <Link to={`/manual-cap?cap=cuaderno&sec=cuaderno-${form.code}`} className="inline-block pt-1 font-semibold text-[#0879BE] underline print:hidden">Verlo en el Manual CAP</Link>
+    </section>
   );
 }
 
@@ -181,21 +209,42 @@ export default function FormularioPage({ mode = 'fill' }) {
       </header>
       <main className="mx-auto max-w-2xl space-y-4 px-4 pb-8 pt-4">
         {lastReturn && doc.status === 'returned' && <p className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[15px] text-amber-900"><RotateCcw className="mt-0.5 h-5 w-5 shrink-0" /><span><b>Para corregir ({lastReturn.by_name}):</b> {lastReturn.comment}</span></p>}
-        <FormGuide form={form} />
-        {form.fields.map((field) => (
-          <section key={field.k} className={field.t === 'derived' ? '' : 'rounded-2xl bg-white p-4 shadow-sm'} data-testid={`cap-field-${field.k}`}>
-            {field.t === 'derived' ? (
-              <DerivedBox label={field.label} result={derived[field.k]} loading={deriving} onRefresh={editable ? refreshDerived : undefined} />
-            ) : (
-              <>
-                <p className="mb-2 text-[16px] font-semibold leading-snug text-[#101D36]">{field.label}{field.req && <span className="text-rose-600"> *</span>}</p>
-                {editable
-                  ? <FieldInput field={field} value={answers[field.k]} onChange={(value) => setField(field.k, value)} answers={answers} names={names} setName={setName} matrix={catalog.matrix} />
-                  : <ReadValue field={field} value={answers[field.k]} doc={doc} names={names} derived={derived} labels={doc.labels} />}
-              </>
-            )}
+        <PaperHeader form={form} doc={doc} answers={answers} />
+        {(form.paper_items?.length ? form.paper_items : [{ n: null, text: '', has_fields: true }]).map((entry) => {
+          const fields = form.fields.filter((field) => (entry.n === null ? field.k !== 'nota' : field.item === entry.n));
+          return (
+            <section key={entry.n ?? 'all'} className="rounded-2xl bg-white p-4 shadow-sm" data-testid={`cap-item-${entry.n ?? 'all'}`}>
+              {entry.n !== null && <h2 className="mb-3 border-b border-[#EEECE6] pb-2 text-[17px] font-bold leading-snug text-[#101D36]"><span className="text-[#9A7A2F]">{entry.n}.</span> {entry.text}</h2>}
+              {!entry.has_fields && entry.covered_by && <p className="text-[15px] text-slate-600">Va junto con el punto {entry.covered_by}: lo calcula el sistema con los datos de la plataforma.</p>}
+              {!entry.has_fields && entry.auto && <AutoItem entry={entry} doc={doc} />}
+              <div className="space-y-4">
+                {fields.map((field) => (
+                  <div key={field.k} data-testid={`cap-field-${field.k}`}>
+                    {field.t === 'derived' ? (
+                      <DerivedBox label={field.short_label || field.label} result={derived[field.k]} loading={deriving} onRefresh={editable ? refreshDerived : undefined} />
+                    ) : (
+                      <>
+                        <p className="mb-2 text-[15px] font-semibold leading-snug text-slate-800">{field.short_label || field.label}{field.req && <span className="text-rose-600"> *</span>}</p>
+                        {editable
+                          ? <FieldInput field={field} value={answers[field.k]} onChange={(value) => setField(field.k, value)} answers={answers} names={names} setName={setName} matrix={catalog.matrix} />
+                          : <ReadValue field={field} value={answers[field.k]} doc={doc} names={names} derived={derived} labels={doc.labels} />}
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+        {form.fields.filter((field) => field.k === 'nota').map((field) => (
+          <section key={field.k} className="rounded-2xl bg-white p-4 shadow-sm" data-testid={`cap-field-${field.k}`}>
+            <p className="mb-2 text-[16px] font-semibold leading-snug text-[#101D36]">{field.label}</p>
+            {editable
+              ? <FieldInput field={field} value={answers[field.k]} onChange={(value) => setField(field.k, value)} answers={answers} names={names} setName={setName} matrix={catalog.matrix} />
+              : <ReadValue field={field} value={answers[field.k]} doc={doc} names={names} derived={derived} labels={doc.labels} />}
           </section>
         ))}
+        <PaperFooter form={form} doc={doc} />
 
         {(doc.reviews || []).length > 0 && (
           <section className="rounded-2xl bg-white p-4 shadow-sm">

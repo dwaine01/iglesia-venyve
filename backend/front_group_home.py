@@ -142,7 +142,7 @@ async def home(current_user: dict = Depends(get_current_user)):
         "due_reports": due_reports,
         "work": work,
         "team_reports": team_reports,
-        "can_fill_forms": bool(groups) or bool(my_doors),
+        "can_fill_forms": True,
         "doors": my_doors,
     }
 

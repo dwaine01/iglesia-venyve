@@ -66,7 +66,48 @@ def notebook_meta() -> dict:
         forms = json.loads(path.read_text(encoding="utf-8"))["forms_notebook"]["forms"]
     except (OSError, KeyError, ValueError):
         return {}
-    return {form["code"]: {"meta": form.get("meta", {}), "how": form.get("how"), "rule": form.get("rule"), "page": form.get("page")} for form in forms}
+    return {form["code"]: {"meta": form.get("meta", {}), "how": form.get("how"), "rule": form.get("rule"), "page": form.get("page"),
+                           "items": form.get("items", [])} for form in forms}
+
+
+def with_paper_items(form: dict, items: list[str]) -> dict:
+    """Ubica cada campo bajo su punto numerado del cuaderno, para que la pantalla se vea como el papel.
+
+    - «3. Algo» abre el punto 3; los campos siguientes sin número pertenecen al mismo punto.
+    - «2 y 4. …» o «2 a 8. …» cubre varios puntos con un solo campo (dato que calcula el sistema).
+    - Campos antes del primer número (p. ej. la célula del B-02) van al punto 1.
+    - La nota final va aparte.
+    """
+    current = None
+    fields = []
+    for field in form["fields"]:
+        label = field.get("label", "")
+        covers: list[int] = []
+        match = re.match(r"^(\d{1,2})(?:\s*(y|a)\s*(\d{1,2}))?\.\s+", label)
+        if match:
+            first = int(match.group(1))
+            if match.group(2) == "a":
+                covers = list(range(first, int(match.group(3)) + 1))
+            elif match.group(2) == "y":
+                covers = [first, int(match.group(3))]
+            else:
+                covers = [first]
+            current = first
+            label = label[match.end():]
+            label = label[:1].upper() + label[1:]
+        item = None if field["k"] == "nota" else (current or 1)
+        fields.append({**field, "item": item, "covers": covers or ([item] if item else []), "short_label": label})
+    numbers = []
+    for raw in items:
+        m = re.match(r"^(\d{1,2})\.\s+(.*)$", raw)
+        if m:
+            numbers.append({"n": int(m.group(1)), "text": m.group(2)})
+    covered = {n for f in fields for n in f["covers"]}
+    for entry in numbers:
+        entry["has_fields"] = any(f["item"] == entry["n"] for f in fields)
+        entry["covered_by"] = None if entry["has_fields"] else next((f["item"] for f in fields if entry["n"] in f["covers"]), None)
+        entry["auto"] = not entry["has_fields"] and entry["n"] not in covered
+    return {**form, "fields": fields, "paper_items": numbers}
 
 
 def form_or_404(code: str) -> dict:
@@ -211,9 +252,12 @@ async def in_front_group(user: dict) -> bool:
 
 
 async def can_start(user: dict, code: str) -> bool:
-    if is_manager(user) or await in_front_group(user):
-        return True
-    return bool(await db.cap_form_requests.find_one({"form_code": code, "assignee_user_id": user["user_id"], "status": {"$ne": "cancelled"}}, {"_id": 1}))
+    """Todos los integrantes, del mayor al menor, pueden elegir y llenar cualquier formulario.
+
+    Al enviarlo le llega a la coordinación general (y a la pastora). Los pedidos y el calendario
+    de entregas siguen diciendo quién DEBE entregar qué; esto solo abre la puerta a todos.
+    """
+    return bool(user.get("user_id")) and code in FORMS_BY_CODE
 
 
 async def load_submission(submission_id: str, user: dict, write: bool = False) -> dict:
@@ -287,9 +331,10 @@ async def audit(action: str, user: dict, detail: dict) -> None:
 @router.get("/catalog", response_model=dict)
 async def catalog(current_user: dict = Depends(get_current_user)):
     meta = notebook_meta()
-    allowed = set(FORM_CODES) if is_manager(current_user) or await in_front_group(current_user) else set(await db.cap_form_requests.distinct("form_code", {"assignee_user_id": current_user["user_id"], "status": {"$ne": "cancelled"}}))
+    allowed = set(FORM_CODES)
     return {
-        "forms": [{**form, **meta.get(form["code"], {}), "can_start": form["code"] in allowed} for form in FORMS],
+        "forms": [{**with_paper_items(form, meta.get(form["code"], {}).get("items", [])), **{k: v for k, v in meta.get(form["code"], {}).items() if k != "items"},
+                   "can_start": form["code"] in allowed} for form in FORMS],
         "matrix": C001_MATRIX, "is_manager": is_manager(current_user),
         "edition": "Cuaderno integrado de formularios CAP · edición ampliada 28 nov 2026 (en revisión para aprobación)",
     }
@@ -341,8 +386,8 @@ async def option_accounts(q: str = Query("", max_length=80), current_user: dict 
 @router.get("/options/persons", response_model=dict)
 async def option_persons(q: str = Query(..., min_length=2, max_length=80), current_user: dict = Depends(get_current_user)):
     """Buscar en Persona 360 por nombre o apellido (solo nombre y número; nada sensible)."""
-    if not is_manager(current_user) and not await in_front_group(current_user) and not await db.cap_form_requests.find_one({"assignee_user_id": current_user["user_id"], "status": {"$ne": "cancelled"}}, {"_id": 1}):
-        raise HTTPException(status_code=403, detail="Sin formularios asignados")
+    if not current_user.get("person_id") and not is_manager(current_user):
+        raise HTTPException(status_code=403, detail="Tu cuenta no está vinculada a un Perfil 360")
     words = [re.escape(word) for word in q.strip().split()[:3]]
     query = {"$and": [{"$or": [{"nombre": {"$regex": word, "$options": "i"}}, {"apellido": {"$regex": word, "$options": "i"}}]} for word in words]}
     items = []

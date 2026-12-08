@@ -39,7 +39,8 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
   const rol = user?.rol;
   // MT3: supervisar «Mi Trabajo» por mentor (coordinador general, pastoral, encargados de Consolidación).
   const supervision = isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign')
-    ? [{ to: '/seguimiento-visitas', icon: Gauge, label: 'Seguimiento de visitas (semáforo)', testId: 'nav-followup-health' },
+    ? [{ to: '/cumplimiento', icon: ClipboardCheck, label: '¿Quién está al día?', testId: 'nav-accountability' },
+      { to: '/seguimiento-visitas', icon: Gauge, label: 'Seguimiento de visitas (semáforo)', testId: 'nav-followup-health' },
       { to: '/mi-trabajo/supervision', icon: ClipboardCheck, label: 'Supervisar Mi Trabajo', testId: 'nav-my-work-supervision' }] : [];
   // Registro de visitantes (tabletas de bienvenida): pastoral o con alguna capacidad visitors.*.
   const visitors = isPastoralAuthority(user) || ['visitors.devices.manage', 'visitors.read', 'visitors.followup.manage', 'visitors.welcome.operate', 'visitors.texts.manage'].some((item) => hasCapability(user, item))
@@ -286,6 +287,7 @@ const breadcrumbMap = {
   '/liderazgo': 'Liderazgo',
   '/mapas': 'Mapa 360',
   '/ayuda': 'Cómo usar la plataforma',
+  '/cumplimiento': '¿Quién está al día?',
   '/procesos/mentoria': 'Mentoría',
   '/mentoria/visitas': 'Visitas e Invasiones',
   '/mentoria/puerta-a-puerta': 'Puerta a puerta',

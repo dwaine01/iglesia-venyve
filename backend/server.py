@@ -668,6 +668,8 @@ from password_recovery import router as password_recovery_router, ensure_indexes
 app.include_router(password_recovery_router)
 from platform_help import router as platform_help_router, ensure_indexes as platform_help_ensure
 app.include_router(platform_help_router)
+from accountability import router as accountability_router
+app.include_router(accountability_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog

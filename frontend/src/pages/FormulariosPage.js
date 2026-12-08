@@ -92,12 +92,12 @@ function Mine({ catalog }) {
       {open.length > 0 && <section className="space-y-2"><h2 className="text-lg font-semibold text-[#101D36]">Sin terminar o para corregir</h2>{open.map((item) => <SubmissionRow key={item.submission_id} item={item} to={`/formularios/llenar/${item.submission_id}`} />)}</section>}
       {startable.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-lg font-semibold text-[#101D36]">Llenar otra vez</h2>
-          <p className="text-sm text-slate-600">Los formularios que ya te pidieron alguna vez los puedes llenar cuando te toque (por ejemplo, el B-02 de cada semana).</p>
+          <h2 className="text-lg font-semibold text-[#101D36]">Elegir un formulario para llenar</h2>
+          <p className="text-sm text-slate-600">Cualquiera puede llenar el formulario que necesite. Al enviarlo le llega a la coordinación general y a la pastora.</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {startable.map((form) => (
               <button type="button" key={form.code} onClick={() => start(form.code)} disabled={Boolean(starting)} className="flex min-h-14 items-center gap-3 rounded-xl border border-[#D9D4C7] bg-white px-3 text-left" data-testid={`cap-start-${form.code}`}>
-                <Code code={form.code} /><span className="min-w-0 text-[15px] font-semibold text-[#101D36]">{form.title}</span>{starting === form.code && <Loader2 className="ml-auto h-4 w-4 animate-spin" />}
+                <Code code={form.code} /><span className="min-w-0 text-[15px] font-semibold text-[#101D36]">{form.title}{form.meta?.['Responsable y frecuencia'] && <span className="block text-xs font-normal text-slate-500">{form.meta['Responsable y frecuencia']}</span>}</span>{starting === form.code && <Loader2 className="ml-auto h-4 w-4 animate-spin" />}
               </button>
             ))}
           </div>

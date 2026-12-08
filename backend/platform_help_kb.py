@@ -259,7 +259,7 @@ ARTICLES = [
         "id": "llenar-formulario", "category": "formularios", "audience": ["todos"],
         "title": "¿Cómo lleno y envío un formulario CAP?",
         "keywords": ["formulario", "formularios", "llenar", "enviar", "cap", "reporte", "b-002", "b002", "entregar"],
-        "answer": "Abre «Formularios CAP» → pestaña «Míos». Toca el formulario que te toca, llénalo (se guarda solo mientras escribes) y toca «Enviar». Le llega a coordinación general y a la pastora.",
+        "answer": "Abre «Formularios CAP» → pestaña «Míos». Toca el formulario que te toca o elige cualquiera en «Elegir un formulario para llenar». Se ve igual que el de papel: los mismos puntos numerados. Se guarda solo mientras escribes; al final toca «Enviar» y le llega a coordinación general y a la pastora.",
         "steps": [
             "Abre «Formularios CAP» y entra a «Míos». Arriba dice «Te toca entregar».",
             "Toca el formulario. Muchos datos ya vienen llenos desde el sistema.",
@@ -417,6 +417,19 @@ ARTICLES = [
         "answer": "Abre la Puerta y toca «Asignar equipo». Elige a la persona y su función (supervisor/encargado, líder operativo, asistente, colaborador o servidor) y guarda. Desde ese momento ve esa Puerta en su inicio.",
         "notes": "El supervisor debe ser miembro activo de la Junta.",
         "link": {"to": "/puertas/dashboard", "label": "Abrir Puertas"},
+    },
+    {
+        "id": "quien-esta-al-dia", "category": "coordinacion", "audience": ["coordinacion", "lider_grupo"],
+        "title": "¿Cómo veo quién no ha enviado formularios o no está dando seguimiento?",
+        "keywords": ["quien esta al dia", "quien no ha enviado", "atrasados", "cumplimiento", "no entrego", "no reporta", "seguimiento", "trabajo", "metas", "asignaciones", "estadisticas"],
+        "answer": "Abre «¿Quién está al día?». Muestra cada persona con su color (Atrasado, Atención, Al día) y por qué: formularios vencidos, pedidos sin llenar, personas sin seguimiento y trabajos sin hacer. Los atrasados salen primero.",
+        "steps": [
+            "Toca un número de arriba para ver solo los atrasados.",
+            "Usa los filtros Formularios, Seguimiento o Trabajos, o busca por nombre o grupo.",
+            "Toca una persona para ver el detalle y la nota que dejó (su excusa, si la dio).",
+        ],
+        "notes": "La pastora, coordinación general y Consolidación ven toda la iglesia; cada líder de grupo frontal ve su rama. También está en el Panel General y en Mi inicio del líder.",
+        "link": {"to": "/cumplimiento", "label": "Abrir ¿Quién está al día?"},
     },
     {
         "id": "calendario-config", "category": "coordinacion", "audience": ["coordinacion"],

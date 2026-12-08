@@ -209,6 +209,10 @@ export default function DashboardGeneralPage() {
         <PresentReportLauncher />
 
         {/* Semáforo del seguimiento a las visitas (grupos frontales): global y el grupo más débil primero. */}
+        <button type="button" onClick={() => navigate('/cumplimiento')} className="flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-[#101D36] bg-white p-4 text-left sm:p-5" data-testid="dashboard-accountability-link">
+          <span><b className="block text-lg text-[#14213D]" style={{ fontFamily: 'Spectral, serif' }}>¿Quién está al día?</b><span className="text-sm text-slate-600">Por persona: formularios, pedidos, seguimiento a personas y trabajos asignados. Los atrasados primero.</span></span>
+          <ArrowRight className="h-5 w-5 shrink-0 text-[#14213D]" />
+        </button>
         <section className="rounded-2xl border border-[#E8E5DE] bg-white/80 p-4 sm:p-5" data-testid="dashboard-cap-compliance">
           <h2 className="mb-3 text-lg font-bold text-[#14213D]" style={{ fontFamily: 'Spectral, serif' }}>Reportes y formularios CAP</h2>
           <CompliancePanel compact />

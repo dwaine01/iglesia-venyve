@@ -119,6 +119,7 @@ export function CompliancePanel({ compact = false }) {
             ))}
           </ul>
         ) : <p className="rounded-xl bg-white p-3 text-[15px] text-slate-600">{compact ? 'Nadie está atrasado. ¡Gloria a Dios!' : 'Todavía no hay entregas vencidas.'}</p>}
+        {!compact && <Link to="/cumplimiento" className="inline-flex min-h-12 w-full items-center justify-center gap-1 rounded-xl border-2 border-[#101D36] text-[15px] font-semibold text-[#101D36]" data-testid="cap-accountability-open">Ver todo por persona: formularios, seguimiento y trabajos<ChevronRight className="h-4 w-4" /></Link>}
         {compact && <Link to="/formularios?tab=cumplimiento" className="inline-flex min-h-12 w-full items-center justify-center gap-1 rounded-xl bg-[#101D36] text-[15px] font-semibold text-white" data-testid="cap-compliance-open">Ver todo el cumplimiento<ChevronRight className="h-4 w-4" /></Link>}
       </section>
 
