@@ -6,6 +6,9 @@ Junta, por persona, lo que la plataforma ya sabe que se debía hacer y a tiempo:
   - Seguimiento a personas (visitas asignadas): rojo/amarillo del semáforo. Si una visita
     lleva días sin repartir, la responsabilidad es del líder del grupo de turno.
   - Trabajos asignados (al grupo o a la persona) vencidos sin «lo hice», o con «no lo hice».
+  - Consolidación y «Mi Trabajo» del mentor: próxima acción vencida, persona parada (regla
+    única de 7 días sin actividad), sin próxima acción, casas y visitas asignadas atrasadas.
+Una misma persona no se cuenta dos veces para el mismo mentor (visita y expediente).
 Lo ven la pastora, la coordinación general y Consolidación (toda la iglesia) y cada líder
 de grupo frontal (su rama). No calcula nada nuevo: usa las mismas reglas de cada módulo.
 """
@@ -35,12 +38,14 @@ def blank(pid: str) -> dict:
         "requests": {"overdue": 0, "items": []},
         "visits": {"red": 0, "yellow": 0, "green": 0, "total": 0, "items": []},
         "work": {"overdue": 0, "not_done": 0, "excused": 0, "done": 0, "items": []},
+        "consolidation": {"overdue": 0, "stalled": 0, "no_next": 0, "total": 0, "items": []},
     }
 
 
 def classify_person(row: dict) -> tuple[str, int]:
-    red = row["forms"]["overdue"] + row["requests"]["overdue"] + row["visits"]["red"] + row["work"]["overdue"] + row["work"]["not_done"]
-    yellow = row["forms"]["excused"] + row["forms"]["late"] + row["visits"]["yellow"] + row["work"]["excused"]
+    c = row["consolidation"]
+    red = row["forms"]["overdue"] + row["requests"]["overdue"] + row["visits"]["red"] + row["work"]["overdue"] + row["work"]["not_done"] + c["overdue"] + c["stalled"]
+    yellow = row["forms"]["excused"] + row["forms"]["late"] + row["visits"]["yellow"] + row["work"]["excused"] + c["no_next"]
     if red:
         return "red", red * 10 + yellow
     if yellow:
@@ -58,6 +63,7 @@ async def accountability(current_user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Esto lo ven la pastora, la coordinación general, Consolidación y los líderes de grupo frontal")
 
     people: dict[str, dict] = {}
+    counted_people: dict[str, set] = defaultdict(set)  # mentor → personas/expedientes ya contados (no repetir)
 
     def row(pid: Optional[str]) -> Optional[dict]:
         if not pid or (scope is not None and pid not in scope):
@@ -101,7 +107,13 @@ async def accountability(current_user: dict = Depends(get_current_user)):
         from front_group_health import followup_health
         health = await followup_health(group_id=None, days=60, current_user=current_user)
         leaders: dict[str, list[str]] = {}
+        reg_ids = [v["registration_id"] for v in health["visits"]]
+        links = {d["registration_id"]: d async for d in db.visitor_registrations.find(
+            {"registration_id": {"$in": reg_ids}}, {"_id": 0, "registration_id": 1, "person_id": 1, "followup.enrollment_id": 1})}
         for visit in health["visits"]:
+            link = links.get(visit["registration_id"]) or {}
+            if visit.get("mentor_person_id"):
+                counted_people[visit["mentor_person_id"]].update(filter(None, [link.get("person_id"), (link.get("followup") or {}).get("enrollment_id")]))
             pid = visit.get("mentor_person_id")
             reason = visit["reason"]
             if not pid and visit["color"] != "green" and not visit.get("delivered"):
@@ -165,6 +177,47 @@ async def accountability(current_user: dict = Depends(get_current_user)):
             if status:
                 w["items"].append({"title": work.get("title"), "status": status, "due": iso_dt(due), "note": (last or {}).get("note")})
 
+    # 5) Consolidación y «Mi Trabajo» del mentor: personas en Consolidación, contactos con
+    #    seguimiento, visitas asignadas y casas por regresar. Misma lista que ve el mentor.
+    try:
+        from count_rules import is_stalled, last_done_by_enrollment
+        from my_work import _zone, pending_items
+        mentor_ids = set(await db.mentor_badges.distinct("person_id", {"active": True}))
+        mentor_ids |= set(await db.process_enrollments.distinct("mentor_person_id", {"process_key": "consolidation", "status": {"$in": ["active", "paused", "planned"]}}))
+        mentor_ids = {pid for pid in mentor_ids if pid and (scope is None or pid in scope)}
+        zone = await _zone()
+        now_dt = datetime.now(timezone.utc)
+        for mentor in mentor_ids:
+            items = await pending_items(mentor, None, zone)
+            enrollment_ids = [i["enrollment_id"] for i in items if i.get("kind") == "person"]
+            last_done = await last_done_by_enrollment(enrollment_ids) if enrollment_ids else {}
+            enrollments = {e["enrollment_id"]: e async for e in db.process_enrollments.find({"enrollment_id": {"$in": enrollment_ids}}, {"_id": 0})} if enrollment_ids else {}
+            seen = set(counted_people.get(mentor, set()))
+            r = row(mentor)
+            if not r:
+                continue
+            c = r["consolidation"]
+            for item in items:
+                key = item.get("person_id") or item.get("enrollment_id") or item.get("id")
+                if item.get("kind") != "household" and (key in seen or item.get("enrollment_id") in seen):
+                    continue  # ya está contado (en el semáforo de visitas o en otra fuente)
+                seen.add(key)
+                status = None
+                if item["bucket"] == "overdue":
+                    status = "overdue"
+                elif item.get("kind") == "person" and enrollments.get(item["enrollment_id"]) and is_stalled(enrollments[item["enrollment_id"]], last_done.get(item["enrollment_id"]), now_dt):
+                    status = "stalled"
+                elif item.get("kind") == "person" and not item.get("due_date"):
+                    status = "no_next"
+                if item.get("kind") != "household":
+                    c["total"] += 1
+                if status:
+                    c[status] += 1
+                    c["items"].append({"title": item.get("title"), "kind": item.get("kind"), "status": status, "next_action": item.get("next_action"),
+                                       "due": item.get("due_date"), "stage": item.get("subtitle") if item.get("kind") == "person" else None})
+    except Exception:  # noqa: BLE001
+        logger.exception("accountability: consolidación")
+
     # Nombres y grupo de cada persona.
     names = await person_names(set(people))
     memberships = await db.front_group_assignments.find({"person_id": {"$in": list(people)}, "active": True}, {"_id": 0, "person_id": 1, "front_group_id": 1, "role": 1}).to_list(10000)
@@ -188,5 +241,6 @@ async def accountability(current_user: dict = Depends(get_current_user)):
         "green": sum(1 for r in rows if r["color"] == "green"),
         "forms_overdue": sum(r["forms"]["overdue"] for r in rows), "requests_overdue": sum(r["requests"]["overdue"] for r in rows),
         "visits_red": sum(r["visits"]["red"] for r in rows), "work_overdue": sum(r["work"]["overdue"] + r["work"]["not_done"] for r in rows),
+        "consolidation_behind": sum(r["consolidation"]["overdue"] + r["consolidation"]["stalled"] for r in rows),
     }
     return {"scope": "iglesia" if scope is None else "mi_rama", "totals": totals, "people": rows[:500]}

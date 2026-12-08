@@ -12,7 +12,8 @@ const STATUS = {
   yellow: { label: 'Atención', icon: TriangleAlert, text: 'text-[#8a5a00]', bg: 'bg-[#fff6dd]', border: 'border-[#fbb315]' },
   green: { label: 'Al día', icon: CheckCircle2, text: 'text-[#067a19]', bg: 'bg-[#e8f8eb]', border: 'border-[#0aac23]' },
 };
-const ITEM_STATUS = { overdue: 'Vencido', excused: 'Justificado', not_done: 'Dijo que no lo hizo', red: 'Rojo', yellow: 'Amarillo' };
+const ITEM_STATUS = { overdue: 'Vencido', excused: 'Justificado', not_done: 'Dijo que no lo hizo', red: 'Rojo', yellow: 'Amarillo', stalled: 'Parado (7 días sin actividad)', no_next: 'Sin próxima acción' };
+const KIND = { person: 'Consolidación', contact: 'Contacto con seguimiento', assigned_visit: 'Visita asignada', household: 'Casa por regresar' };
 
 const fmtDay = (value) => { if (!value) return ''; const d = new Date(value.length === 10 ? `${value}T12:00:00` : value); return d.toLocaleDateString('es', { day: 'numeric', month: 'short' }); };
 const fold = (text) => (text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -46,6 +47,8 @@ function PersonCard({ row }) {
             <Chip n={row.requests.overdue} label={row.requests.overdue === 1 ? 'pedido sin llenar' : 'pedidos sin llenar'} warn />
             <Chip n={row.visits.red} label={row.visits.red === 1 ? 'persona sin seguimiento' : 'personas sin seguimiento'} warn />
             <Chip n={row.work.overdue + row.work.not_done} label="trabajos sin hacer" warn />
+            <Chip n={row.consolidation.overdue + row.consolidation.stalled} label="atrasados en Consolidación" warn />
+            <Chip n={row.consolidation.no_next} label="sin próxima acción" />
             <Chip n={row.forms.excused + row.work.excused} label="justificados" />
             <Chip n={row.visits.yellow} label="seguimientos en amarillo" />
             {row.color === 'green' && <span className="text-xs text-slate-500">Todo entregado y al día</span>}
@@ -64,6 +67,7 @@ function PersonCard({ row }) {
           <ItemList title="Formularios del calendario" items={row.forms.items} render={(i) => <><b>{i.form_code}</b> {i.title} · {i.period_label}{i.ctx_label ? ` · ${i.ctx_label}` : ''} · <span className={i.status === 'overdue' ? 'font-semibold text-[#b42324]' : 'text-[#8a5a00]'}>{ITEM_STATUS[i.status]}</span> (vencía {fmtDay(i.due)})</>} />
           <ItemList title="Formularios que le pidieron" items={row.requests.items} render={(i) => <><b>{i.form_code}</b> {i.title} · vencía {fmtDay(i.due)}{i.requested_by ? ` · lo pidió ${i.requested_by}` : ''}</>} />
           <ItemList title="Seguimiento a personas" items={row.visits.items} render={(i) => <><b>{i.name}</b> · <span className={i.color === 'red' ? 'font-semibold text-[#b42324]' : 'text-[#8a5a00]'}>{ITEM_STATUS[i.color]}</span> · {i.reason}</>} />
+          <ItemList title="Consolidación y Mi Trabajo" items={row.consolidation.items} render={(i) => <><b>{i.title}</b> · {KIND[i.kind] || i.kind}{i.stage ? ` (${i.stage})` : ''} · <span className={i.status === 'no_next' ? 'text-[#8a5a00]' : 'font-semibold text-[#b42324]'}>{ITEM_STATUS[i.status]}</span>{i.next_action ? ` · ${i.next_action}` : ''}{i.due ? ` · ${fmtDay(i.due)}` : ''}</>} />
           <ItemList title="Trabajos asignados" items={row.work.items} render={(i) => <><b>{i.title}</b> · <span className={i.status === 'excused' ? 'text-[#8a5a00]' : 'font-semibold text-[#b42324]'}>{ITEM_STATUS[i.status]}</span>{i.due ? ` · vencía ${fmtDay(i.due)}` : ''}</>} />
           {row.person_id && <Link to={`/personas/${row.person_id}`} className="inline-block text-sm font-semibold text-[#0879BE] underline">Ver su Perfil 360</Link>}
         </div>
@@ -73,7 +77,7 @@ function PersonCard({ row }) {
 }
 
 const FILTERS = [
-  ['behind', 'Atrasados'], ['forms', 'Formularios'], ['visits', 'Seguimiento'], ['work', 'Trabajos'], ['all', 'Todos'],
+  ['behind', 'Atrasados'], ['forms', 'Formularios'], ['visits', 'Seguimiento'], ['consolidation', 'Consolidación'], ['work', 'Trabajos'], ['all', 'Todos'],
 ];
 
 export default function CumplimientoPage() {
@@ -100,6 +104,7 @@ export default function CumplimientoPage() {
       if (filter === 'behind') return row.color !== 'green';
       if (filter === 'forms') return row.forms.overdue + row.forms.excused + row.requests.overdue > 0;
       if (filter === 'visits') return row.visits.red + row.visits.yellow > 0;
+      if (filter === 'consolidation') return row.consolidation.overdue + row.consolidation.stalled + row.consolidation.no_next > 0;
       if (filter === 'work') return row.work.overdue + row.work.not_done + row.work.excused > 0;
       return true;
     });
@@ -112,7 +117,7 @@ export default function CumplimientoPage() {
         <div className="mx-auto max-w-3xl">
           <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><UserRoundCheck className="h-4 w-4" />Cumplimiento</p>
           <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">¿Quién está al día?</h1>
-          <p className="mt-2 text-sm text-white/70">Todo lo que se le asignó a cada persona: formularios, pedidos, seguimiento a personas y trabajos. {data?.scope === 'mi_rama' ? 'Ves a la gente de tu rama.' : 'Ves a toda la iglesia.'}</p>
+          <p className="mt-2 text-sm text-white/70">Todo lo que se le asignó a cada persona: formularios, pedidos, seguimiento a personas, Consolidación y trabajos. {data?.scope === 'mi_rama' ? 'Ves a la gente de tu rama.' : 'Ves a toda la iglesia.'}</p>
         </div>
       </header>
       <main className="mx-auto max-w-3xl space-y-4 px-4 py-4">
@@ -131,6 +136,7 @@ export default function CumplimientoPage() {
             <div className="rounded-xl bg-white p-3 shadow-sm"><ClipboardList className="h-4 w-4 text-[#9A7A2F]" /><b className="block text-xl text-[#101D36]">{t.requests_overdue}</b>pedidos sin llenar</div>
             <div className="rounded-xl bg-white p-3 shadow-sm"><Users className="h-4 w-4 text-[#9A7A2F]" /><b className="block text-xl text-[#101D36]">{t.visits_red}</b>personas sin seguimiento</div>
             <div className="rounded-xl bg-white p-3 shadow-sm"><UserRoundCheck className="h-4 w-4 text-[#9A7A2F]" /><b className="block text-xl text-[#101D36]">{t.work_overdue}</b>trabajos sin hacer</div>
+            <div className="col-span-2 rounded-xl bg-white p-3 shadow-sm sm:col-span-4"><Users className="h-4 w-4 text-[#9A7A2F]" /><b className="block text-xl text-[#101D36]">{t.consolidation_behind}</b>atrasados en Consolidación (próxima acción vencida o persona parada)</div>
           </section>
           <div className="flex gap-2">
             <div className="relative flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar persona o grupo" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-base" aria-label="Buscar persona" /></div>
@@ -142,7 +148,7 @@ export default function CumplimientoPage() {
           <div className="space-y-2">
             {rows.length ? rows.map((row) => <PersonCard key={row.person_id} row={row} />) : <p className="rounded-xl bg-white p-4 text-[15px] text-slate-600">{filter === 'behind' ? 'Nadie atrasado. ¡Todos al día!' : 'No hay personas en esta vista.'}</p>}
           </div>
-          <p className="text-xs text-slate-500">Se cuenta lo que tiene fecha en la plataforma: el calendario de formularios, los pedidos con fecha límite, el semáforo de visitas (últimos 60 días) y los trabajos con fecha de entrega. «Justificado» es cuando la persona dejó su motivo.</p>
+          <p className="text-xs text-slate-500">Se cuenta lo que tiene fecha en la plataforma: el calendario de formularios, los pedidos con fecha límite, el semáforo de visitas (últimos 60 días), Consolidación y Mi Trabajo del mentor, y los trabajos con fecha de entrega. Una misma persona no se cuenta dos veces. «Justificado» es cuando la persona dejó su motivo.</p>
         </>}
       </main>
     </div>

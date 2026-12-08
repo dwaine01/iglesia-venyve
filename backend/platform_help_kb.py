@@ -422,7 +422,7 @@ ARTICLES = [
         "id": "quien-esta-al-dia", "category": "coordinacion", "audience": ["coordinacion", "lider_grupo"],
         "title": "¿Cómo veo quién no ha enviado formularios o no está dando seguimiento?",
         "keywords": ["quien esta al dia", "quien no ha enviado", "atrasados", "cumplimiento", "no entrego", "no reporta", "seguimiento", "trabajo", "metas", "asignaciones", "estadisticas"],
-        "answer": "Abre «¿Quién está al día?». Muestra cada persona con su color (Atrasado, Atención, Al día) y por qué: formularios vencidos, pedidos sin llenar, personas sin seguimiento y trabajos sin hacer. Los atrasados salen primero.",
+        "answer": "Abre «¿Quién está al día?». Muestra cada persona con su color (Atrasado, Atención, Al día) y por qué: formularios vencidos, pedidos sin llenar, personas sin seguimiento, atrasos en Consolidación (próxima acción vencida o persona parada 7 días) y trabajos sin hacer. Los atrasados salen primero y nadie se cuenta dos veces.",
         "steps": [
             "Toca un número de arriba para ver solo los atrasados.",
             "Usa los filtros Formularios, Seguimiento o Trabajos, o busca por nombre o grupo.",
