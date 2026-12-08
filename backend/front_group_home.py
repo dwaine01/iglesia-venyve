@@ -128,6 +128,7 @@ async def home(current_user: dict = Depends(get_current_user)):
     team_reports = await team_news([g["front_group_id"] for g in led])
     visits = await my_visits(current_user)
     badge = await db.mentor_badges.find_one({"person_id": person_id, "active": True}, {"_id": 1}) if person_id else None
+    my_doors = await doors_for_person(person_id)
     return {
         "name": current_user.get("nombre"),
         "groups": groups,
@@ -141,8 +142,33 @@ async def home(current_user: dict = Depends(get_current_user)):
         "due_reports": due_reports,
         "work": work,
         "team_reports": team_reports,
-        "can_fill_forms": bool(groups),
+        "can_fill_forms": bool(groups) or bool(my_doors),
+        "doors": my_doors,
     }
+
+
+DOOR_ROLE_LABELS = {
+    "supervisor": "Supervisor/encargado", "door_leader": "Líder operativo", "assistant": "Asistente/sublíder",
+    "collaborator": "Colaborador", "server": "Servidor",
+}
+
+
+async def doors_for_person(person_id: Optional[str]) -> list[dict]:
+    """Puertas donde sirve la persona, para que su inicio la lleve directo a su Puerta."""
+    if not person_id:
+        return []
+    assignments = await db.door_assignments.find({"person_id": person_id, "active": True}, {"_id": 0, "door_key": 1, "role": 1}).to_list(50)
+    result: dict[str, dict] = {}
+    for item in assignments:
+        key = item["door_key"]
+        if key not in result:
+            door = await db.door_catalog.find_one({"door_key": key, "active": True}, {"_id": 0, "name": 1, "number": 1})
+            if not door:
+                continue
+            open_cases = await db.door_cases.count_documents({"door_key": key, "status": {"$nin": ["resolved", "closed"]}})
+            result[key] = {"door_key": key, "name": door.get("name") or key, "number": door.get("number"), "roles": [], "open_cases": open_cases}
+        result[key]["roles"].append(DOOR_ROLE_LABELS.get(item.get("role"), item.get("role")))
+    return sorted(result.values(), key=lambda d: d.get("number") or 99)
 
 
 # ------------------------------------------------------------------ recuadro de seguimiento

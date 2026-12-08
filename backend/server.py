@@ -664,6 +664,10 @@ app.include_router(invasion_planning_router)
 from access_invitations import router as access_invitations_router, ensure_indexes as access_invitations_ensure
 
 app.include_router(access_invitations_router)
+from password_recovery import router as password_recovery_router, ensure_indexes as password_recovery_ensure
+app.include_router(password_recovery_router)
+from platform_help import router as platform_help_router, ensure_indexes as platform_help_ensure
+app.include_router(platform_help_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog
@@ -833,6 +837,8 @@ async def startup():
     await ensure_document_indexes()
     await ensure_front_group_indexes()
     await access_invitations_ensure()
+    await password_recovery_ensure()
+    await platform_help_ensure()
     await ensure_front_group_work_indexes()
     await ensure_front_group_routing_indexes()
     await ensure_front_group_duty_indexes()

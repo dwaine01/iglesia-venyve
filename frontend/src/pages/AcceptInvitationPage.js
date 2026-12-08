@@ -32,15 +32,16 @@ export default function AcceptInvitationPage() {
       setDone(true);
       toast.success('Contraseña establecida. Ya puede iniciar sesión.');
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Invitación inválida o vencida');
+      toast.error(error.response?.data?.detail || 'Este enlace ya se usó o venció. Pida uno nuevo en «¿Olvidaste tu contraseña?».');
     } finally { setLoading(false); }
   };
 
   return <div className="grid min-h-screen place-items-center bg-[#0B1428] px-6" data-testid="accept-invitation-page">
     <div className="w-full max-w-md border border-[#C8A951]/45 bg-white/[0.03] p-8 backdrop-blur-xl">
       <img src={LOGO_IGLESIA} alt={BRAND.name} className="mx-auto h-16 w-16 object-contain logo-transparent" />
-      <h1 className="mt-4 text-center font-['Spectral'] text-2xl font-semibold text-white">Active su acceso</h1>
-      {!token ? <p className="mt-4 text-center text-sm text-red-400" data-testid="accept-invitation-missing-token">Enlace de invitación inválido.</p>
+      <h1 className="mt-4 text-center font-['Spectral'] text-2xl font-semibold text-white">Cree su contraseña</h1>
+      <p className="mt-2 text-center text-xs text-white/55">Mínimo 10 caracteres. Use una frase que recuerde, por ejemplo: «VenyVe para Cristo 2026».</p>
+      {!token ? <p className="mt-4 text-center text-sm text-red-400" data-testid="accept-invitation-missing-token">Enlace inválido. Pida uno nuevo desde «¿Olvidaste tu contraseña?» en la pantalla de entrada.</p>
         : done ? <div className="mt-6 space-y-4 text-center">
           <p className="text-sm text-emerald-300" data-testid="accept-invitation-success">Su contraseña fue creada correctamente.</p>
           <Button onClick={() => navigate('/login')} className="w-full bg-[#C8A951] text-[#0B1428] hover:bg-[#B8993F]" data-testid="accept-invitation-go-login-button">Iniciar sesión</Button>

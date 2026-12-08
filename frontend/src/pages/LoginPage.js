@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
 import { toast } from 'sonner';
 import { Eye, EyeOff } from 'lucide-react';
 
@@ -9,6 +10,7 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 
 import { LOGO_IGLESIA } from '../data/presentationData';
+import { API_BASE } from '../lib/apiBase';
 import { BRAND, SPIRITUAL_QUOTES } from '../config/brand';
 
 const LOGO_URL = LOGO_IGLESIA;
@@ -23,6 +25,23 @@ export default function LoginPage() {
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [quoteIdx, setQuoteIdx] = useState(0);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotSending, setForgotSending] = useState(false);
+  const [forgotDone, setForgotDone] = useState('');
+
+  const sendForgot = async (event) => {
+    event.preventDefault();
+    const value = (forgotEmail || email || '').trim();
+    if (!value) { toast.error('Escriba el correo con el que entra'); return; }
+    setForgotSending(true);
+    try {
+      const res = await axios.post(`${API_BASE}/api/auth/forgot-password`, { email: value });
+      setForgotDone(res.data?.message || 'Solicitud enviada a coordinación.');
+    } catch {
+      setForgotDone('Solicitud enviada. Si no recibe el enlace pronto, hable con coordinación general.');
+    } finally { setForgotSending(false); }
+  };
 
   const { login, register } = useAuth();
   const navigate = useNavigate();
@@ -275,6 +294,45 @@ export default function LoginPage() {
                       {loading ? 'Procesando...' : isRegister ? 'Crear cuenta' : 'Iniciar sesión'}
                     </Button>
                   </form>
+
+                  {!isRegister && (
+                    <div className="mt-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => { setForgotOpen((v) => !v); setForgotEmail(email); setForgotDone(''); }}
+                        className="text-xs md:text-sm font-semibold text-[#C8A951] hover:underline"
+                        data-testid="forgot-password-toggle"
+                      >
+                        ¿Olvidaste tu contraseña?
+                      </button>
+                    </div>
+                  )}
+                  {!isRegister && forgotOpen && (
+                    <div className="mt-3 rounded-md border border-[#C8A951]/40 bg-white/[0.04] p-3 text-left" data-testid="forgot-password-panel">
+                      {forgotDone ? (
+                        <div className="space-y-2">
+                          <p className="text-sm text-emerald-300" data-testid="forgot-password-done">{forgotDone}</p>
+                          <p className="text-xs text-white/55">Le llegará por WhatsApp un enlace. Ábralo, escriba su nueva contraseña y vuelva aquí a entrar. El enlace sirve una sola vez y dura 3 días.</p>
+                          <button type="button" onClick={() => setForgotOpen(false)} className="text-xs text-white/60 underline">Cerrar</button>
+                        </div>
+                      ) : (
+                        <form onSubmit={sendForgot} className="space-y-2">
+                          <p className="text-xs text-white/70">Escriba su correo. Coordinación recibirá el aviso y le enviará un enlace para crear una contraseña nueva.</p>
+                          <Input
+                            type="email"
+                            value={forgotEmail}
+                            onChange={(e) => setForgotEmail(e.target.value)}
+                            placeholder="tu@correo.com"
+                            className="bg-transparent border-white/20 text-white placeholder:text-white/30 h-10"
+                            data-testid="forgot-password-email"
+                          />
+                          <Button type="submit" disabled={forgotSending} className="w-full h-10 bg-[#C8A951] text-[#0B1428] hover:bg-[#B8993F] font-bold" data-testid="forgot-password-submit">
+                            {forgotSending ? 'Enviando…' : 'Pedir nueva contraseña'}
+                          </Button>
+                        </form>
+                      )}
+                    </div>
+                  )}
 
                   <div className="mt-4 text-center">
                     <button

@@ -24,6 +24,24 @@ def require_staff(current_user: dict = Depends(get_current_user)) -> dict:
     return current_user
 
 
+async def require_door_participant(current_user: dict = Depends(get_current_user)) -> dict:
+    """Staff entra como siempre; una cuenta 'persona' entra solo si sirve en una Puerta.
+
+    El alcance real (qué Puertas ve y cuáles administra) lo sigue decidiendo door_scope.
+    """
+    if current_user.get("rol") != "persona":
+        return current_user
+    if "doors.manage" in (current_user.get("capabilities") or []):
+        return current_user
+    person_id = current_user.get("person_id")
+    if person_id and (
+        await db.door_assignments.find_one({"person_id": person_id, "active": True}, {"_id": 1})
+        or await active_board_membership(db, person_id)
+    ):
+        return current_user
+    raise HTTPException(status_code=403, detail="Esta cuenta no tiene una Puerta asignada")
+
+
 def ensure_pastor(current_user: dict):
     if not is_global_pastoral_authority(current_user): raise HTTPException(status_code=403, detail="Solo la autoridad pastoral principal administra la Junta")
 
@@ -173,7 +191,7 @@ class MinuteStatusUpdate(BaseModel):
 
 
 @router.get("/doors/catalog", response_model=dict)
-async def doors_catalog(current_user: dict = Depends(require_staff)):
+async def doors_catalog(current_user: dict = Depends(require_door_participant)):
     scope = await door_scope(db, current_user)
     query = {"active": True} if scope["global"] else {"door_key": {"$in": scope["door_keys"]}, "active": True}
     doors = await db.door_catalog.find(query, {"_id": 0}).sort("number", 1).to_list(20)
@@ -181,7 +199,7 @@ async def doors_catalog(current_user: dict = Depends(require_staff)):
 
 
 @router.get("/doors/dashboard", response_model=dict)
-async def doors_dashboard(current_user: dict = Depends(require_staff)):
+async def doors_dashboard(current_user: dict = Depends(require_door_participant)):
     scope = await door_scope(db, current_user); keys = scope["door_keys"]
     doors = await db.door_catalog.find({"door_key": {"$in": keys}, "active": True}, {"_id": 0}).sort("number", 1).to_list(20)
     async def door_item(door: dict) -> dict:
@@ -204,7 +222,7 @@ async def doors_dashboard(current_user: dict = Depends(require_staff)):
 
 
 @router.get("/doors/{door_key}", response_model=dict)
-async def door_detail(door_key: str, current_user: dict = Depends(require_staff)):
+async def door_detail(door_key: str, current_user: dict = Depends(require_door_participant)):
     door = await ensure_door_access(db, current_user, door_key)
     assignments = await db.door_assignments.find({"door_key": door_key}, {"_id": 0}).sort("started_at", -1).to_list(1000)
     summaries = await asyncio.gather(*(person_summary(db, item["person_id"]) for item in assignments))
@@ -214,7 +232,7 @@ async def door_detail(door_key: str, current_user: dict = Depends(require_staff)
 
 
 @router.post("/doors/{door_key}/assignments", response_model=dict, status_code=201)
-async def assign_door_role(door_key: str, payload: DoorAssignmentCreate, current_user: dict = Depends(require_staff)):
+async def assign_door_role(door_key: str, payload: DoorAssignmentCreate, current_user: dict = Depends(require_door_participant)):
     await ensure_door_access(db, current_user, door_key, True); await ensure_person(db, payload.person_id)
     if payload.role not in DOOR_ROLES: raise HTTPException(status_code=422, detail="Función de Puerta inválida")
     if payload.role == "supervisor" and not await active_board_membership(db, payload.person_id):
@@ -229,7 +247,7 @@ async def assign_door_role(door_key: str, payload: DoorAssignmentCreate, current
 
 
 @router.put("/doors/assignments/{assignment_id}/end", response_model=dict)
-async def end_door_assignment(assignment_id: str, payload: DoorAssignmentEnd, current_user: dict = Depends(require_staff)):
+async def end_door_assignment(assignment_id: str, payload: DoorAssignmentEnd, current_user: dict = Depends(require_door_participant)):
     assignment = await db.door_assignments.find_one({"assignment_id": assignment_id}, {"_id": 0})
     if not assignment: raise HTTPException(status_code=404, detail="Asignación no encontrada")
     await ensure_door_access(db, current_user, assignment["door_key"], True)
@@ -239,7 +257,7 @@ async def end_door_assignment(assignment_id: str, payload: DoorAssignmentEnd, cu
 
 
 @router.get("/doors/cases/inbox", response_model=dict)
-async def case_inbox(status: Optional[str] = Query(default=None), current_user: dict = Depends(require_staff)):
+async def case_inbox(status: Optional[str] = Query(default=None), current_user: dict = Depends(require_door_participant)):
     scope = await door_scope(db, current_user); query = {"door_key": {"$in": scope["door_keys"]}}
     if status: query["status"] = status
     cases = await db.door_cases.find(query, {"_id": 0}).sort([("priority", -1), ("created_at", -1)]).to_list(5000)
@@ -261,7 +279,7 @@ async def intake_cell_need(need_id: str, current_user: dict = Depends(require_st
 
 
 @router.put("/doors/cases/{case_id}", response_model=dict)
-async def update_case(case_id: str, payload: DoorCaseUpdate, current_user: dict = Depends(require_staff)):
+async def update_case(case_id: str, payload: DoorCaseUpdate, current_user: dict = Depends(require_door_participant)):
     case = await db.door_cases.find_one({"case_id": case_id}, {"_id": 0})
     if not case: raise HTTPException(status_code=404, detail="Caso no encontrado")
     await ensure_door_access(db, current_user, case["door_key"], True)

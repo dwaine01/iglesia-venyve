@@ -11,13 +11,14 @@ import {
   Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
   Activity, Award, BookHeart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
   PanelLeftClose, PanelLeftOpen, ShieldCheck, Droplets, Baby, Bus, Footprints, ClipboardCheck, Trash2, DatabaseBackup, UserCircle, UserPlus,
-  Home as HomeIcon, Gauge, BookMarked, ClipboardList,
+  Home as HomeIcon, Gauge, BookMarked, ClipboardList, CircleHelp,
 } from 'lucide-react';
 
 import { LOGO_IGLESIA } from '../data/presentationData';
 import PortalNotificationsBell from './PortalNotificationsBell';
 import MobileBottomBar from './mobile/MobileBottomNav';
 import { HelpButton } from './invasions/HelpButton';
+import { HowToUseButton } from './help/HowToUseButton';
 import { RadioButton } from './invasions/RadioButton';
 import { InvasionTodayProvider } from '../context/InvasionTodayContext';
 import { RadioProvider } from '../context/RadioContext';
@@ -52,6 +53,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     { to: '/formularios', icon: ClipboardList, label: 'Formularios CAP', testId: 'nav-cap-forms' },
     { to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', testId: 'nav-mi-perfil' },
     { to: '/mis-estadisticas', icon: BarChart3, label: 'Mis estadísticas', testId: 'nav-mis-estadisticas' },
+    { to: '/ayuda', icon: CircleHelp, label: 'Cómo usar la plataforma', testId: 'nav-help' },
   ];
   if (isPastoralAuthority(user)) {
     const personItems = [
@@ -283,6 +285,7 @@ const breadcrumbMap = {
   '/grupos-frontales': 'Grupos Frontales',
   '/liderazgo': 'Liderazgo',
   '/mapas': 'Mapa 360',
+  '/ayuda': 'Cómo usar la plataforma',
   '/procesos/mentoria': 'Mentoría',
   '/mentoria/visitas': 'Visitas e Invasiones',
   '/mentoria/puerta-a-puerta': 'Puerta a puerta',
@@ -524,6 +527,7 @@ export default function AppLayout() {
               {/* Botón rojo de ayuda: solo para participantes de una invasión activa hoy. */}
               <RadioButton />
               <HelpButton />
+              <HowToUseButton />
               <PortalNotificationsBell />
             </div>
           </div>

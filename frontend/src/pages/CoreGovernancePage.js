@@ -11,6 +11,7 @@ import { CreateAccessDialog } from '../components/core/CreateAccessDialog';
 import { ConfidentialityPolicyPanel } from '../components/core/ConfidentialityPolicyPanel';
 import { ConsolidationLeadsPanel } from '../components/core/ConsolidationLeadsPanel';
 import { EnrollmentCleanupPanel } from '../components/core/EnrollmentCleanupPanel';
+import { PasswordResetPanel } from '../components/core/PasswordResetPanel';
 import { translateTechnicalText } from '../lib/displayLabels';
 import { apiErrorMessage } from '../lib/apiErrors';
 import { isPastoralAuthority } from '../lib/accessControl';
@@ -104,6 +105,8 @@ export default function CoreGovernancePage() {
           {isPastoralAuthority(user) && <ConsolidationLeadsPanel />}
           {isPastoralAuthority(user) && <EnrollmentCleanupPanel />}
           {isPastoralAuthority(user) && <ConfidentialityPolicyPanel />}
+          <PasswordResetPanel users={users} />
+          <div className="h-6" />
           <CoreAccessTable items={users} currentUser={user} catalog={catalog} saving={saving} onSave={saveAccess} />
         </>
       )}

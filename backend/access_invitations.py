@@ -69,6 +69,12 @@ async def accept_invitation(payload: AcceptInvitation):
         "$inc": {"token_version": 1},
     })
     await db.access_invitations.update_one({"_id": invitation["_id"]}, {"$set": {"used_at": now}})
+    if user.get("email"):
+        await db.login_attempts.delete_one({"identifier": hashlib.sha256(user["email"].strip().lower().encode("utf-8")).hexdigest()})
+    await db.password_reset_requests.update_many(
+        {"user_id": invitation["user_id"], "status": {"$in": ["open", "link_sent"]}},
+        {"$set": {"status": "completed", "resolved_at": now}},
+    )
     return {"email": user.get("email"), "accepted": True}
 
 

@@ -5,7 +5,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import LoginPage from './pages/LoginPage';
 import AppLayout from './components/AppLayout';
 import AccessDeniedPage from './components/AccessDeniedPage';
-import { canManageDirectMembership, canManageBaptismEvents, canManageDedicationEvents, canViewCare, canViewFinanceModule, canViewFormation, canViewFrontGroups, canViewGeo, canViewLeadership, canViewLibraryModule, canManageLibraryInventory, canViewLibraryPurchaseOrders, canViewLibraryReports, canViewOperations, canAccessCampaignOperator, canAccessOutreach, canCreateOutreachCampaign, canViewPastoralFrontGroup, canViewProcesses, canViewCellular, canViewDoors, canViewDirectory, canManageInvitationCodes, canWriteEvangelismLog, canViewPresentationManual, hasAnyCapability, isGeneralCoordinator, isPastoralAuthority } from './lib/accessControl';
+import { canManageDirectMembership, canManageBaptismEvents, canManageDedicationEvents, canViewCare, canViewFinanceModule, canViewFormation, canViewFrontGroups, canViewGeo, canViewLeadership, canViewLibraryModule, canManageLibraryInventory, canViewLibraryPurchaseOrders, canViewLibraryReports, canViewOperations, canAccessCampaignOperator, canAccessOutreach, canCreateOutreachCampaign, canViewPastoralFrontGroup, canViewProcesses, canViewCellular, canViewDirectory, canManageInvitationCodes, canWriteEvangelismLog, canViewPresentationManual, hasAnyCapability, isGeneralCoordinator, isPastoralAuthority } from './lib/accessControl';
 import { useBoardAccess } from './hooks/useBoardAccess';
 import { useMentorAccess } from './hooks/useMentorAccess';
 import { lazyPage } from './lib/lazyPage';
@@ -55,6 +55,7 @@ const PresentacionNotasPage = lazyPage(() => import('./pages/PresentacionNotasPa
 const CodigosInvitacionPage = lazyPage(() => import('./pages/CodigosInvitacionPage'));
 const AcceptInvitationPage = lazyPage(() => import('./pages/AcceptInvitationPage'));
 const CoreGovernancePage = lazyPage(() => import('./pages/CoreGovernancePage'));
+const AyudaPage = lazyPage(() => import('./pages/AyudaPage'));
 const FormationAdminPage = lazyPage(() => import('./pages/formation/FormationAdminPage'));
 const FormationCohortPage = lazyPage(() => import('./pages/formation/FormationCohortPage'));
 const ChangePasswordPage = lazyPage(() => import('./pages/ChangePasswordPage'));
@@ -331,9 +332,9 @@ function App() {
             <Route path="celulas/genealogia" element={<CellularHealthPage mode="genealogy" />} />
             <Route path="celulas/:id/reunion-movil" element={<StaffRoute><CellularMeetingMobilePage /></StaffRoute>} />
             <Route path="celulas/:id" element={<CellularDetailPage />} />
-            <Route path="puertas/dashboard" element={<CapabilityRoute allowed={canViewDoors}><DoorsDashboardPage /></CapabilityRoute>} />
-            <Route path="puertas/casos" element={<StaffRoute><DoorCasesPage /></StaffRoute>} />
-            <Route path="puertas/:doorKey" element={<StaffRoute><DoorDetailPage /></StaffRoute>} />
+            <Route path="puertas/dashboard" element={<DoorsDashboardPage />} />
+            <Route path="puertas/casos" element={<DoorCasesPage />} />
+            <Route path="puertas/:doorKey" element={<DoorDetailPage />} />
             <Route path="junta/dashboard" element={<BoardAccessRoute><BoardDashboardPage /></BoardAccessRoute>} />
             <Route path="junta/miembros" element={<BoardAccessRoute><BoardMembersPage /></BoardAccessRoute>} />
             <Route path="junta/reuniones" element={<BoardAccessRoute><BoardMeetingsPage /></BoardAccessRoute>} />
@@ -411,6 +412,7 @@ function App() {
             <Route path="formularios/ver/:submissionId" element={<FormularioPage mode="view" />} />
             <Route path="seguimiento-visitas" element={<FollowupHealthPage />} />
             <Route path="mi-perfil" element={<MiPerfilPage />} />
+            <Route path="ayuda" element={<AyudaPage />} />
             <Route path="mi-grupo-frontal/:groupId" element={<MiGrupoFrontalPage />} />
             <Route path="grupo-frontal" element={<GrupoFrontalPage />} />
             <Route path="estructura-frontal" element={<LegacyStructureRedirect />} />
