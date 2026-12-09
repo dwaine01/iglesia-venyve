@@ -144,6 +144,21 @@ def signature_of(person_ids) -> str:
     return "|".join(sorted(person_ids))
 
 
+async def family_linked(ids: list) -> bool:
+    """True si todas las personas del grupo están unidas por relaciones familiares registradas."""
+    pairs = await db.person_relationships.find({"person_a_id": {"$in": ids}, "person_b_id": {"$in": ids}}, {"_id": 0, "person_a_id": 1, "person_b_id": 1}).to_list(200)
+    if not pairs:
+        return False
+    reach, frontier = {ids[0]}, [ids[0]]
+    while frontier:
+        current = frontier.pop()
+        for pair in pairs:
+            for a, b in ((pair["person_a_id"], pair["person_b_id"]), (pair["person_b_id"], pair["person_a_id"])):
+                if a == current and b not in reach:
+                    reach.add(b); frontier.append(b)
+    return set(ids) <= reach
+
+
 @router.get("/candidates", response_model=dict)
 async def candidates(current_user: dict = Depends(get_current_user)):
     """Grupos de posibles duplicados: mismo teléfono o mismo nombre completo (solo lectura).
@@ -184,6 +199,8 @@ async def candidates(current_user: dict = Depends(get_current_user)):
             hidden.append({"signature": signature, "people": [item["name"] for item in people], "reason": dismissed[signature].get("reason")})
             continue
         suggest = reason == "Mismo nombre" or similar_names(people)
+        if not suggest and await family_linked([item["person_id"] for item in people]):
+            continue  # mismo teléfono pero ya están anotados como familia (esposo, hijo, padre…): es normal
         out.append({"reason": reason if suggest else "Mismo teléfono, nombres distintos (puede ser familia)", "key": key, "suggest_merge": suggest,
                     "signature": signature, "people": sorted(people, key=lambda item: item.get("created_at") or "")})
     out.sort(key=lambda group: not group["suggest_merge"])  # primero los que de verdad parecen la misma persona
