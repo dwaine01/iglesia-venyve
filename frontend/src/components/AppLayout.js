@@ -62,8 +62,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
   if (isPastoralAuthority(user)) {
     const personItems = [
       // La pastora supervisa: sin opciones de líder (entregar reportes, su célula, sus exámenes).
-      { to: '/mi-inicio', icon: HomeIcon, label: 'Mi inicio', testId: 'nav-mi-inicio' },
-      { to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', testId: 'nav-my-day' },
+      { to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', testId: 'nav-mi-inicio' },
       { to: '/manual-cap', icon: BookMarked, label: 'Manual CAP', testId: 'nav-manual-cap' },
       { to: '/formularios', icon: ClipboardList, label: 'Formularios recibidos', testId: 'nav-cap-forms' },
       { to: '/examenes?tab=resultados', icon: GraduationCap, label: 'Resultados de exámenes', testId: 'nav-exams' },

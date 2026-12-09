@@ -119,13 +119,13 @@ export default function CumplimientoPage() {
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="accountability-page">
       <header className="bg-[#101D36] px-4 pb-6 pt-7 text-white">
-        <div className="mx-auto max-w-3xl">
+        <div className="mx-auto max-w-3xl lg:max-w-5xl">
           <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><UserRoundCheck className="h-4 w-4" />Cumplimiento</p>
           <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">¿Quién está al día?</h1>
           <p className="mt-2 text-sm text-white/70">Todo lo que se le asignó a cada persona: formularios, pedidos, seguimiento a personas, Consolidación y trabajos. {data?.scope === 'mi_rama' ? 'Ves a la gente de tu rama.' : 'Ves a toda la iglesia.'}</p>
         </div>
       </header>
-      <main className="mx-auto max-w-3xl space-y-4 px-4 py-4">
+      <main className="mx-auto max-w-3xl lg:max-w-5xl space-y-4 px-4 py-4">
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
         {t && <>
@@ -150,7 +150,7 @@ export default function CumplimientoPage() {
           <div className="flex gap-1.5 overflow-x-auto pb-1" role="tablist">
             {FILTERS.map(([key, label]) => <button type="button" role="tab" key={key} aria-selected={filter === key} onClick={() => setFilter(key)} className={`min-h-10 shrink-0 rounded-full px-4 text-sm font-semibold ${filter === key ? 'bg-[#101D36] text-white' : 'bg-white text-slate-700'}`}>{label}</button>)}
           </div>
-          <div className="space-y-2">
+          <div className="grid items-start gap-2 lg:grid-cols-2">
             {rows.length ? rows.map((row) => <PersonCard key={row.person_id} row={row} />) : <p className="rounded-xl bg-white p-4 text-[15px] text-slate-600">{filter === 'behind' ? 'Nadie atrasado. ¡Todos al día!' : 'No hay personas en esta vista.'}</p>}
           </div>
           <Link to="/mi-trabajo/supervision" className="block rounded-xl bg-white p-3 text-sm font-semibold text-[#0879BE] underline shadow-sm">Ver la carga de trabajo de cada mentor (Supervisar Mi Trabajo)</Link>

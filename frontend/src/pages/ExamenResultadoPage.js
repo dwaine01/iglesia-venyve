@@ -18,13 +18,13 @@ export default function ExamenResultadoPage() {
     axios.get(`${API}/api/exams/results/${resultId}`, getAuthHeaders()).then((res) => setData(res.data)).catch((e) => setError(apiErrorMessage(e, 'No se pudo abrir el resultado')));
   }, [API, resultId, getAuthHeaders]);
 
-  if (error) return <div className="mx-auto max-w-2xl p-4"><div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div></div>;
+  if (error) return <div className="mx-auto max-w-2xl lg:max-w-5xl p-4"><div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div></div>;
   if (!data) return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>;
   const paper = data.source === 'paper';
 
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="exam-result-page">
-      <main className="mx-auto max-w-2xl space-y-3 px-4 py-4">
+      <main className="mx-auto max-w-2xl lg:max-w-5xl space-y-3 px-4 py-4">
         <Link to="/examenes" className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-slate-600 print:hidden"><ArrowLeft className="h-4 w-4" />Exámenes</Link>
         <section className="rounded-2xl bg-white p-5 text-center shadow-sm">
           <p className="text-xs font-semibold uppercase text-[#9A7A2F]">{data.exam_code} · {SOURCE_LABEL[data.source]}</p>

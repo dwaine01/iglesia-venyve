@@ -125,13 +125,13 @@ export default function MisCelulasPage() {
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="my-cells-page">
       <header className="bg-[#101D36] px-4 pb-5 pt-7 text-white">
-        <div className="mx-auto max-w-2xl">
+        <div className="mx-auto max-w-2xl lg:max-w-5xl">
           <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><Home className="h-4 w-4" />Células</p>
           <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">Mis células</h1>
           <p className="mt-1 text-sm text-white/70">Abre una célula desde tu grupo frontal, escoge a sus integrantes y reporta cada reunión.</p>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl space-y-4 px-4 py-4">
+      <main className="mx-auto max-w-2xl lg:max-w-5xl space-y-4 px-4 py-4">
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
         {data && creating && <CreateCell data={data} onCancel={() => setCreating(false)} onCreated={(cell) => navigate(`/mis-celulas/${cell.cell_id}`)} />}
@@ -141,7 +141,7 @@ export default function MisCelulasPage() {
             {pending.map((cell) => <CellCard key={cell.cell_id} cell={cell} />)}
           </section>}
           {data.can_create && data.groups.length > 0 && <button type="button" onClick={() => setCreating(true)} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#101D36] text-[17px] font-bold text-white" data-testid="cell-create-open"><Plus className="h-6 w-6" />Crear célula</button>}
-          {data.cells.length ? data.cells.map((cell) => <CellCard key={cell.cell_id} cell={cell} />)
+          {data.cells.length ? <div className="grid gap-2 lg:grid-cols-2">{data.cells.map((cell) => <CellCard key={cell.cell_id} cell={cell} />)}</div>
             : <p className="rounded-2xl bg-white p-4 text-[15px] text-slate-600">{data.can_create && data.groups.length ? 'Todavía no has abierto células. Toca «Crear célula».' : 'No tienes células a tu cargo. Las abren los líderes de grupo frontal.'}</p>}
         </>}
       </main>

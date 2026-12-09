@@ -77,7 +77,7 @@ function CellCard({ c }) {
 export function PersonAvancePage() {
   const { personId } = useParams();
   return (
-    <div className="min-h-screen bg-[#F8F6F0]"><main className="mx-auto max-w-2xl space-y-3 px-4 py-4">
+    <div className="min-h-screen bg-[#F8F6F0]"><main className="mx-auto max-w-2xl lg:max-w-5xl space-y-3 px-4 py-4">
       <button type="button" onClick={() => window.history.back()} className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-slate-600"><ArrowLeft className="h-4 w-4" />Volver</button>
       <ProgressCard personId={personId} title="Avance de la persona" />
     </main></div>
@@ -100,13 +100,13 @@ export default function LideresPage() {
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="leaders-tree-page">
       <header className="bg-[#101D36] px-4 pb-5 pt-7 text-white">
-        <div className="mx-auto max-w-2xl">
+        <div className="mx-auto max-w-2xl lg:max-w-5xl">
           <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><Network className="h-4 w-4" />Grupos frontales</p>
           <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">{data?.group ? data.group.name : title}</h1>
           <p className="mt-1 text-sm text-white/70">{data?.group ? (data.group.leaders || '') : 'Si un equipo está en verde, va bien. Entra a los que estén en amarillo o rojo para ver qué lo afecta.'}</p>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl space-y-4 px-4 py-4">
+      <main className="mx-auto max-w-2xl lg:max-w-5xl space-y-4 px-4 py-4">
         {groupId && <Link to={data?.parent_group_id ? `/como-van-mis-lideres?grupo=${data.parent_group_id}` : '/como-van-mis-lideres'} className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-slate-600"><ArrowLeft className="h-4 w-4" />Subir un nivel</Link>}
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
@@ -121,11 +121,11 @@ export default function LideresPage() {
         </section>}
         {data && data.groups.length > 0 && <section className="space-y-2">
           <h2 className="text-lg font-bold text-[#101D36]">{data.group ? 'Ramas de este grupo' : 'Equipos frontales'}</h2>
-          {data.groups.map((g) => <GroupCard key={g.front_group_id} g={g} />)}
+          <div className="grid gap-2 lg:grid-cols-2">{data.groups.map((g) => <GroupCard key={g.front_group_id} g={g} />)}</div>
         </section>}
         {data?.cells?.length > 0 && <section className="space-y-2">
           <h2 className="text-lg font-bold text-[#101D36]">Células</h2>
-          {data.cells.map((c) => <CellCard key={c.cell_id} c={c} />)}
+          <div className="grid gap-2 lg:grid-cols-2">{data.cells.map((c) => <CellCard key={c.cell_id} c={c} />)}</div>
         </section>}
         {data?.members?.length > 0 && <section className="space-y-2">
           <h2 className="flex items-center gap-2 text-lg font-bold text-[#101D36]"><Users className="h-5 w-5 text-[#9A7A2F]" />Integrantes</h2>

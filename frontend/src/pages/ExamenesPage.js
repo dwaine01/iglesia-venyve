@@ -112,13 +112,13 @@ export default function ExamenesPage() {
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="exams-page">
       <header className="bg-[#101D36] px-4 pb-5 pt-7 text-white">
-        <div className="mx-auto max-w-2xl">
+        <div className="mx-auto max-w-2xl lg:max-w-5xl">
           <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><GraduationCap className="h-4 w-4" />Formación</p>
           <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">Exámenes</h1>
           <p className="mt-1 text-sm text-white/70">Hazlos en línea y se califican solos. Los de papel los corrige la coordinación con una foto.</p>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl space-y-4 px-4 py-4">
+      <main className="mx-auto max-w-2xl lg:max-w-5xl space-y-4 px-4 py-4">
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
         {data?.is_manager && <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white p-1 shadow-sm" role="tablist">

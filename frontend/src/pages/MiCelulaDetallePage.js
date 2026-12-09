@@ -102,13 +102,13 @@ export default function MiCelulaDetallePage() {
     catch (e) { toast.error(apiErrorMessage(e, 'No se pudo guardar')); }
   };
 
-  if (error) return <div className="mx-auto max-w-2xl p-4"><div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div><Link to="/mis-celulas" className="mt-3 inline-block font-semibold text-[#0879BE]">Volver a Mis células</Link></div>;
+  if (error) return <div className="mx-auto max-w-2xl lg:max-w-5xl p-4"><div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div><Link to="/mis-celulas" className="mt-3 inline-block font-semibold text-[#0879BE]">Volver a Mis células</Link></div>;
   if (!cell) return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>;
   const field = 'mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base';
 
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="cell-detail-page">
-      <main className="mx-auto max-w-2xl space-y-3 px-4 py-4">
+      <main className="mx-auto max-w-2xl lg:max-w-5xl space-y-3 px-4 py-4">
         <Link to="/mis-celulas" className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-slate-600"><ArrowLeft className="h-4 w-4" />Mis células</Link>
 
         <section className="rounded-2xl bg-white p-4 shadow-sm">

@@ -237,7 +237,7 @@ function SupervisionAccessRoute({ children }) {
 function RoleDashboard() {
   const { user } = useAuth();
   const mentor = useMentorAccess();
-  if (isPastoralAuthority(user)) return <Navigate to="/dashboard-general" />;
+  if (isPastoralAuthority(user)) return <Navigate to="/mi-inicio" replace />;  // su día: lo pendiente y lo urgente
   // MT2: el mentor activo entra a «Mi Trabajo»; coordinadores generales siguen en su panel.
   if (mentor.loading) return <PageSkeleton />;
   // «Mi inicio»: al abrir la app desde la pantalla de inicio del celular, cada integrante ve su grupo,

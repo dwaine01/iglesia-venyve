@@ -95,14 +95,14 @@ export default function AyudaPage() {
 
   return <div className="min-h-screen bg-[#F8F6F0] pb-40" data-testid="help-page">
     <header className="bg-[#101D36] px-4 pb-6 pt-7 text-white">
-      <div className="mx-auto max-w-xl">
+      <div className="mx-auto max-w-xl lg:max-w-5xl">
         <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><CircleHelp className="h-4 w-4" />Manual de instrucciones</p>
         <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">Cómo usar la plataforma</h1>
         <p className="mt-2 text-sm text-white/70">Escribe tu duda con tus palabras. Te respondo con los pasos para lo que te toca a ti.</p>
       </div>
     </header>
 
-    <main className="mx-auto max-w-xl space-y-4 px-4 py-4">
+    <main className="mx-auto max-w-xl lg:max-w-5xl space-y-4 px-4 py-4">
       {thread.length === 0 && topics?.suggestions?.length > 0 && <div className="space-y-2" data-testid="help-suggestions">
         <p className="text-sm font-semibold text-[#101D36]">Preguntas frecuentes</p>
         <div className="flex flex-wrap gap-2">{topics.suggestions.map((s) => <button type="button" key={s} onClick={() => ask(s)} className="min-h-10 rounded-full border border-[#C8A951]/60 bg-white px-3 text-left text-sm text-[#101D36]">{s}</button>)}</div>

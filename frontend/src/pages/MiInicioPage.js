@@ -13,6 +13,7 @@ import { enablePush, pushSupported } from '../lib/pushNotifications';
 import { MyFrontGroupsCard } from '../components/front-groups/MyFrontGroupsCard';
 import { VisitDutyPanel } from '../components/front-groups/VisitDutyPanel';
 import { ProgressCard } from '../components/progress/ProgressCard';
+import { MyDayBoard } from './MiDiaPage';
 import { isGeneralCoordinator, isPastoralAuthority } from '../lib/accessControl';
 import { FollowupHealthPanel } from '../components/front-groups/FollowupHealthPanel';
 import { ReportBox, ReportLine } from '../components/front-groups/ReportBox';
@@ -271,14 +272,11 @@ function LedGroupCard({ group, onChanged }) {
 // La pastora no entrega reportes ni tiene célula: su inicio es «lo que tengo que resolver hoy»
 // y la salud de la iglesia. Desde aquí entra a todo.
 function PastoraHome({ user }) {
-  const { API, getAuthHeaders } = useAuth();
-  const [day, setDay] = useState(null);
-  useEffect(() => {
-    axios.get(`${API}/api/leadership-requests/my-day`, getAuthHeaders()).then((res) => setDay(res.data)).catch(() => setDay({ total: 0, blocks: [], requests: [] }));
-  }, [API, getAuthHeaders]);
+  const [total, setTotal] = useState(null);
   const firstName = (user?.nombre || '').split(' ')[0];
+  const today = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
   const quick = [
-    ['/como-van-mis-lideres', Network, '¿Cómo van mis líderes?', 'Salud de cada equipo frontal, sus ramas y células'],
+    ['/como-van-mis-lideres', Network, '¿Cómo van mis líderes?', 'Salud de cada equipo frontal, ramas y células'],
     ['/dashboard-general', Gauge, 'Panel General', 'Cómo va toda la iglesia'],
     ['/personas', Users, 'Personas', 'La membresía, una por una'],
     ['/formularios', ClipboardList, 'Formularios recibidos', 'Lo que te reportan los líderes'],
@@ -287,24 +285,23 @@ function PastoraHome({ user }) {
   ];
   return (
     <div className="min-h-screen bg-[#F8F6F0] pb-16" data-testid="mi-inicio-pastora">
-      <header className="bg-[#101D36] px-4 pb-6 pt-5 text-white">
-        <div className="mx-auto max-w-xl">
-          <p className="text-sm text-[#D4B871]">Casa de Oración Ven y Ve</p>
-          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">Bendiciones{firstName ? `, ${firstName}` : ''}</h1>
-          <p className="mt-1 text-[15px] text-white/80">{day ? (day.total ? `Hoy tienes ${day.total} ${day.total === 1 ? 'cosa' : 'cosas'} por resolver.` : 'Hoy no tienes nada pendiente.') : 'Preparando tu día…'}</p>
+      <header className="bg-[#101D36] px-4 pb-6 pt-5 text-white lg:px-8">
+        <div className="mx-auto max-w-xl lg:max-w-6xl">
+          <p className="text-sm capitalize text-[#D4B871]">{today}</p>
+          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold lg:text-4xl">Bendiciones{firstName ? `, ${firstName}` : ''}</h1>
+          <p className="mt-1 text-[15px] text-white/80">{total === null ? 'Preparando tu día…' : total ? `Hoy tienes ${total} ${total === 1 ? 'cosa' : 'cosas'} por resolver. Lo urgente va primero.` : 'Hoy no tienes nada pendiente.'}</p>
         </div>
       </header>
-      <main className="mx-auto max-w-xl space-y-4 px-4 py-4">
-        <InstallCard />
-        <PushCard />
-        <Link to="/mi-dia" className="block rounded-2xl border-2 border-[#101D36] bg-white p-4 shadow-sm" data-testid="pastora-my-day">
-          <div className="flex items-center gap-3"><Bell className="h-7 w-7 shrink-0 text-[#9A7A2F]" /><span className="min-w-0 flex-1"><b className="block text-[18px] text-[#101D36]">Mi día</b><span className="text-sm text-slate-600">Solicitudes de líderes, lo atrasado y lo que espera tu decisión, por orden de prioridad.</span></span><ChevronRight className="h-5 w-5 text-slate-400" /></div>
-          {day?.blocks?.filter((b) => b.count).length > 0 && <ul className="mt-3 space-y-1 text-[15px]">{day.blocks.filter((b) => b.count).map((b) => <li key={b.key} className="flex items-center justify-between gap-2"><span className="flex items-center gap-1.5">{b.urgent ? <TriangleAlert className="h-4 w-4 text-[#b42324]" /> : <span className="h-2 w-2 rounded-full bg-[#9A7A2F]" />}{b.label}</span><b className="text-[#101D36]">{b.count}</b></li>)}</ul>}
-          {day?.requests?.slice(0, 3).map((r) => <p key={r.request_id} className="mt-2 rounded-lg bg-[#F8F6F0] px-3 py-2 text-sm"><b>{r.from_name}:</b> {r.title}{r.priority === 'alta' ? ' · urgente' : ''}{r.overdue ? ' · vencida' : ''}</p>)}
-        </Link>
-        <div className="grid grid-cols-1 gap-2">
-          {quick.map(([to, Icon, title, sub]) => <Link key={to} to={to} className="flex min-h-16 items-center gap-3 rounded-2xl bg-white px-4 shadow-sm"><Icon className="h-6 w-6 shrink-0 text-[#9A7A2F]" /><span className="min-w-0 flex-1"><b className="block text-[16px] text-[#101D36]">{title}</b><span className="text-sm text-slate-600">{sub}</span></span><ChevronRight className="h-5 w-5 text-slate-400" /></Link>)}
+      <main className="mx-auto max-w-xl lg:max-w-5xl px-4 py-4 lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-6 lg:px-8">
+        <div className="space-y-4">
+          <InstallCard />
+          <PushCard />
+          <MyDayBoard onTotal={setTotal} compactLinks />
         </div>
+        <aside className="mt-4 space-y-2 lg:mt-0" aria-label="Accesos directos">
+          <p className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Ir a</p>
+          {quick.map(([to, Icon, title, sub]) => <Link key={to} to={to} className="flex min-h-16 items-center gap-3 rounded-2xl bg-white px-4 shadow-sm transition hover:shadow-md"><Icon className="h-6 w-6 shrink-0 text-[#9A7A2F]" /><span className="min-w-0 flex-1"><b className="block text-[16px] text-[#101D36]">{title}</b><span className="text-sm text-slate-600">{sub}</span></span><ChevronRight className="h-5 w-5 text-slate-400" /></Link>)}
+        </aside>
       </main>
     </div>
   );
@@ -342,13 +339,13 @@ export default function MiInicioPage() {
   return (
     <div className="min-h-screen bg-[#F8F6F0] pb-16" data-testid="mi-inicio-page">
       <header className="bg-[#101D36] px-4 pb-6 pt-5 text-white">
-        <div className="mx-auto max-w-xl">
+        <div className="mx-auto max-w-xl lg:max-w-5xl">
           <p className="text-sm text-[#D4B871]">Casa de Oración Ven y Ve</p>
           <h1 className="mt-1 font-['Spectral'] text-3xl font-bold" data-testid="mi-inicio-saludo">Hola{firstName ? `, ${firstName}` : ''}</h1>
           {data && <p className="mt-1 text-[15px] text-white/80">{data.visits.length ? `Tienes ${data.visits.length} ${data.visits.length === 1 ? 'persona' : 'personas'} a tu cargo.` : 'No tienes visitas pendientes.'}</p>}
         </div>
       </header>
-      <main className="mx-auto max-w-xl space-y-4 px-4 py-4">
+      <main className="mx-auto max-w-xl lg:max-w-5xl space-y-4 px-4 py-4">
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
         <InstallCard />

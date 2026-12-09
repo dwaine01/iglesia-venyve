@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, CalendarDays, ChevronRight, ClipboardCheck, ClipboardList, Footprints, Home, MapPinned, Menu, Plus, UserCircle } from 'lucide-react';
+import { Activity, CalendarCheck, CalendarDays, ChevronRight, ClipboardCheck, ClipboardList, Footprints, Home, IdCard, MapPinned, Menu, Network, Plus, UserCircle } from 'lucide-react';
 
 import { useAuth } from '../../context/AuthContext';
 import { OUTREACH_CHANGED_EVENT, useInvasionToday } from '../../context/InvasionTodayContext';
@@ -81,6 +81,21 @@ export function MobileBottomNav({ isActiveMentor, menuOpen, onOpenMenu, onAddVis
   const keyboardOpen = useKeyboardOpen();
   if (!user || keyboardOpen) return null;
   const path = location.pathname;
+  if (isPastoralAuthority(user)) {
+    // La pastora: su día, sus líderes, la membresía y lo que le reportan. Siempre sabe dónde está.
+    const pastoral = [
+      { key: 'home', to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', active: path === '/mi-inicio' || path === '/mi-dia' || path === '/' },
+      { key: 'leaders', to: '/como-van-mis-lideres', icon: Network, label: 'Líderes', active: path.startsWith('/como-van-mis-lideres') || path.startsWith('/avance/') },
+      { key: 'people', to: '/personas', icon: IdCard, label: 'Personas', active: path.startsWith('/personas') },
+      { key: 'forms', to: '/formularios', icon: ClipboardList, label: 'Reportes', active: path.startsWith('/formularios') },
+      { key: 'more', icon: Menu, label: 'Más', onClick: onOpenMenu, active: menuOpen },
+    ];
+    return (
+      <nav className="shrink-0 border-t border-[#E8E5DE] bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(16,29,54,0.06)] backdrop-blur lg:hidden" aria-label="Navegación principal" data-testid="mobile-bottom-nav" data-print-hide>
+        <div className="mx-auto grid max-w-2xl grid-cols-5">{pastoral.map((item) => <Item key={item.key} {...item} testId={`mobile-nav-${item.key}`} />)}</div>
+      </nav>
+    );
+  }
   const search = new URLSearchParams(location.search);
   const outreach = canAccessOutreach(user, isActiveMentor);
   const invasion = current || data?.active?.[0] || data?.upcoming;

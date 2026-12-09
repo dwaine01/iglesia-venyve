@@ -41,50 +41,61 @@ function RequestCard({ r, onAnswered }) {
   );
 }
 
-export default function MiDiaPage() {
-  const { API, getAuthHeaders, user } = useAuth();
+// Tablero del día (se usa en «Mi día» y en el inicio de la pastora).
+export function MyDayBoard({ onTotal, compactLinks = false }) {
+  const { API, getAuthHeaders } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
-    try { setData((await axios.get(`${API}/api/leadership-requests/my-day`, getAuthHeaders())).data); setError(''); }
+    try { const res = await axios.get(`${API}/api/leadership-requests/my-day`, getAuthHeaders()); setData(res.data); setError(''); if (onTotal) onTotal(res.data.total); }
     catch (e) { setError(apiErrorMessage(e, 'No se pudo cargar tu día')); } finally { setLoading(false); }
-  }, [API, getAuthHeaders]);
+  }, [API, getAuthHeaders, onTotal]);
   useEffect(() => { load(); }, [load]);
-  const today = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
+  if (error) return <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>;
+  if (!data) return <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>;
+  const urgent = data.blocks.filter((b) => b.urgent);
+  return (
+    <div className="space-y-4">
+      {urgent.length > 0 && <section className="rounded-2xl border-2 border-[#dc3c3d] bg-[#fdecec] p-4" data-testid="my-day-urgent">
+        <p className="flex items-center gap-2 text-[16px] font-bold text-[#b42324]"><AlertOctagon className="h-5 w-5" />Urgente o atrasado</p>
+        <ul className="mt-1 space-y-1 text-[15px] text-[#7f1d1d]">{urgent.map((b) => <li key={b.key}><Link to={b.link} className="underline">{b.label}: {b.urgent}</Link></li>)}</ul>
+      </section>}
+      <section className="grid grid-cols-2 gap-2 lg:grid-cols-3" data-testid="my-day-blocks">
+        {data.blocks.map((b) => (
+          <Link key={b.key} to={b.link} className={`rounded-2xl border-2 bg-white p-3 transition hover:shadow-md ${b.urgent ? 'border-[#dc3c3d]' : b.count ? 'border-[#fbb315]' : 'border-[#E8E5DE]'}`} data-testid={`my-day-${b.key}`}>
+            <span className="flex items-center gap-1 text-xs font-bold text-slate-600">{b.urgent ? <AlertOctagon className="h-4 w-4 text-[#b42324]" /> : b.count ? <TriangleAlert className="h-4 w-4 text-[#8a5a00]" /> : <CheckCircle2 className="h-4 w-4 text-[#067a19]" />}{b.urgent ? 'Urgente' : b.count ? 'Pendiente' : 'Al día'}</span>
+            <b className="mt-1 block text-3xl text-[#101D36]">{b.count}</b>
+            <span className="block text-sm font-semibold leading-snug text-[#101D36]">{b.label}</span>
+            {b.detail && <span className="block text-xs text-slate-500">{b.detail}</span>}
+          </Link>
+        ))}
+      </section>
+      <section id="solicitudes" className="space-y-2">
+        <div className="flex items-center justify-between"><h2 className="flex items-center gap-2 text-lg font-bold text-[#101D36]"><Inbox className="h-5 w-5 text-[#9A7A2F]" />Solicitudes de líderes</h2>
+          <button type="button" onClick={load} disabled={loading} className="flex h-10 w-10 items-center justify-center rounded-xl border bg-white" aria-label="Actualizar"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button></div>
+        {data.requests.length ? <div className="grid gap-2 xl:grid-cols-2">{data.requests.map((r) => <RequestCard key={r.request_id} r={r} onAnswered={load} />)}</div> : <p className="rounded-2xl bg-white p-4 text-slate-600">No hay solicitudes pendientes.</p>}
+      </section>
+      {!compactLinks && <Link to="/como-van-mis-lideres" className="flex min-h-14 items-center justify-between rounded-2xl bg-white px-4 font-semibold text-[#101D36] shadow-sm">¿Cómo van mis líderes?<ChevronRight className="h-5 w-5 text-slate-400" /></Link>}
+    </div>
+  );
+}
 
+export default function MiDiaPage() {
+  const { user } = useAuth();
+  const [total, setTotal] = useState(null);
+  const today = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="my-day-page">
-      <header className="bg-[#101D36] px-4 pb-5 pt-7 text-white">
-        <div className="mx-auto max-w-2xl">
+      <header className="bg-[#101D36] px-4 pb-5 pt-7 text-white lg:px-8">
+        <div className="mx-auto max-w-2xl lg:max-w-6xl">
           <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><CalendarCheck className="h-4 w-4" />{today}</p>
           <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">Mi día</h1>
-          <p className="mt-1 text-sm text-white/70">{data ? (data.total ? `${user?.nombre?.split(' ')[0] || ''}, tienes ${data.total} ${data.total === 1 ? 'cosa' : 'cosas'} por resolver.` : 'No tienes nada pendiente. ¡Bendiciones!') : 'Lo que espera tu respuesta.'}</p>
+          <p className="mt-1 text-sm text-white/70">{total === null ? 'Lo que espera tu respuesta.' : total ? `${user?.nombre?.split(' ')[0] || ''}, tienes ${total} ${total === 1 ? 'cosa' : 'cosas'} por resolver.` : 'No tienes nada pendiente. ¡Bendiciones!'}</p>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl space-y-4 px-4 py-4">
-        {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
-        {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
-        {data && <>
-          <section className="grid grid-cols-2 gap-2" data-testid="my-day-blocks">
-            {data.blocks.map((b) => (
-              <Link key={b.key} to={b.link} className={`rounded-2xl border-2 bg-white p-3 ${b.urgent ? 'border-[#dc3c3d]' : b.count ? 'border-[#fbb315]' : 'border-[#E8E5DE]'}`} data-testid={`my-day-${b.key}`}>
-                <span className="flex items-center gap-1 text-xs font-bold text-slate-600">{b.urgent ? <AlertOctagon className="h-4 w-4 text-[#b42324]" /> : b.count ? <TriangleAlert className="h-4 w-4 text-[#8a5a00]" /> : <CheckCircle2 className="h-4 w-4 text-[#067a19]" />}{b.urgent ? 'Urgente' : b.count ? 'Pendiente' : 'Al día'}</span>
-                <b className="mt-1 block text-3xl text-[#101D36]">{b.count}</b>
-                <span className="block text-sm font-semibold leading-snug text-[#101D36]">{b.label}</span>
-                {b.detail && <span className="block text-xs text-slate-500">{b.detail}</span>}
-              </Link>
-            ))}
-          </section>
-          <section id="solicitudes" className="space-y-2">
-            <div className="flex items-center justify-between"><h2 className="flex items-center gap-2 text-lg font-bold text-[#101D36]"><Inbox className="h-5 w-5 text-[#9A7A2F]" />Solicitudes de líderes</h2>
-              <button type="button" onClick={load} disabled={loading} className="flex h-10 w-10 items-center justify-center rounded-xl border bg-white" aria-label="Actualizar"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button></div>
-            {data.requests.length ? data.requests.map((r) => <RequestCard key={r.request_id} r={r} onAnswered={load} />) : <p className="rounded-2xl bg-white p-4 text-slate-600">No hay solicitudes pendientes.</p>}
-          </section>
-          <Link to="/como-van-mis-lideres" className="flex min-h-14 items-center justify-between rounded-2xl bg-white px-4 font-semibold text-[#101D36] shadow-sm">¿Cómo van mis líderes?<ChevronRight className="h-5 w-5 text-slate-400" /></Link>
-        </>}
-      </main>
+      <main className="mx-auto max-w-2xl px-4 py-4 lg:max-w-6xl lg:px-8"><MyDayBoard onTotal={setTotal} /></main>
     </div>
   );
 }

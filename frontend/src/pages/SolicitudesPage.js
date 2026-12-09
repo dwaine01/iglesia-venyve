@@ -32,7 +32,7 @@ export default function SolicitudesPage() {
   const field = 'mt-1 block min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base';
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="requests-page">
-      <main className="mx-auto max-w-2xl space-y-4 px-4 py-5">
+      <main className="mx-auto max-w-2xl lg:max-w-5xl space-y-4 px-4 py-5">
         <h1 className="font-['Spectral'] text-3xl font-bold text-[#101D36]">Solicitudes</h1>
         <form onSubmit={submit} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
           <p className="text-sm text-slate-600">Pídele algo o asígnale una tarea a la pastora o a la coordinación general. Te avisamos cuando respondan.</p>
