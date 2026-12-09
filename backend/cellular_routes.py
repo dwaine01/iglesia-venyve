@@ -372,7 +372,7 @@ async def assign_network_role(network_id: str, payload: NetworkAssignment, curre
 
 @router.get("/cells", response_model=ItemList)
 async def list_cells(network_id: Optional[str] = None, status_filter: Optional[str] = None, current_user: dict = Depends(require_read)):
-    scope = await cellular_scope(db, current_user); query = {}
+    scope = await cellular_scope(db, current_user); query = {"deleted": {"$ne": True}}  # las eliminadas no salen
     if not scope["global"]: query["cell_id"] = {"$in": scope["cell_ids"]}
     if network_id: query["network_id"] = network_id
     if status_filter: query["status"] = status_filter

@@ -216,6 +216,12 @@ async def my_day(current_user: dict = Depends(get_current_user)):
         block("forms", "Formularios por revisar", forms, "/formularios?tab=recibidos", "Enviados por líderes y supervisores")
     cells = await db.cells.count_documents({"status": "planned", "created_source": "front_group"})
     block("cells", "Células por aprobar", cells, "/mis-celulas", "Apertura formal (B-01)")
+    if is_global_pastoral_authority(current_user):
+        to_delete = await db.cells.find({"deletion_request": {"$ne": None}, "deleted": {"$ne": True}}, {"_id": 0, "cell_id": 1, "name": 1}).to_list(20)
+        to_delete = [c for c in to_delete if c.get("cell_id")]
+        if to_delete:
+            block("cell_deletions", "Células que piden eliminar", len(to_delete), f"/celulas/{to_delete[0]['cell_id']}",
+                  "Las pidió la coordinación; tú apruebas o rechazas: " + ", ".join(c.get("name") or "—" for c in to_delete[:3]), urgent=len(to_delete))
     try:
         from password_recovery import is_access_admin
         if is_access_admin(current_user):

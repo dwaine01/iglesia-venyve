@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
 import { PersonSearch } from '../components/cells/PersonSearch';
+import { CellDeleteControl } from '../components/cells/CellDeleteControl';
 import { CellStatus } from './MisCelulasPage';
 
 const ROLE = { leader: 'Líder', host: 'Anfitrión', member: 'Integrante', assistant: 'Colíder' };
@@ -161,6 +162,7 @@ export default function MiCelulaDetallePage() {
           {adding === 'existing' && <PersonSearch onPick={addExisting} exclude={cell.members.map((m) => m.person_id)} placeholder="Buscar persona para agregar" blockOtherCell={!isManager} cellId={cell.cell_id} />}
           {adding === 'new' && <NewPerson cellId={cellId} onDone={setCell} />}
         </section>
+        <CellDeleteControl cellId={cell.cell_id} cellName={cell.name} afterDeletePath="/mis-celulas" />
       </main>
     </div>
   );
