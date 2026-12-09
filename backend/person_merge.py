@@ -276,8 +276,9 @@ async def merge(payload: MergeInput, current_user: dict = Depends(get_current_us
 
 @router.post("/{merge_id}/undo", response_model=dict)
 async def undo(merge_id: str, current_user: dict = Depends(get_current_user)):
-    """Devuelve cada referencia movida a la persona duplicada y la desarchiva."""
+    """Una fusión hecha es definitiva: ya no se puede deshacer."""
     require_merge_manager(current_user)
+    raise HTTPException(status_code=410, detail="Una fusión hecha es definitiva y no se puede deshacer.")
     record = await db.person_merges.find_one({"merge_id": merge_id})
     if not record:
         raise HTTPException(status_code=404, detail="Fusión no encontrada")

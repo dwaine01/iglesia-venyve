@@ -5,14 +5,15 @@ import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
+import { isPastoralAuthority } from '../lib/accessControl';
 
 const LABELS = { process_enrollments: 'Expedientes', outreach_visits: 'Visitas', library_movements: 'Libros', person_contacts: 'Contactos', person_addresses: 'Direcciones',
   person_attendance: 'Asistencias', visitor_registrations: 'Registros de visitante', front_group_assignments: 'Grupos frontales', mentor_assignments: 'Mentorías', users: 'Cuenta' };
 const refLabel = (key) => { const [collection] = key.split('.'); return LABELS[collection] || collection.replace(/_/g, ' '); };
 
-/** Fusión guiada y reversible de personas duplicadas (auditoría 10/10). Nada se borra: la duplicada queda archivada. */
+/** Fusión guiada y reversible de personas duplicadas (auditoría 10/10). Una fusión hecha es definitiva (sin botón de deshacer). */
 export default function PersonMergePage() {
-  const { API, getAuthHeaders } = useAuth();
+  const { API, getAuthHeaders, user } = useAuth();
   const [groups, setGroups] = useState(null);
   const [dismissed, setDismissed] = useState([]);
   const [history, setHistory] = useState([]);
@@ -55,10 +56,16 @@ export default function PersonMergePage() {
       setPlan(null); load();
     } finally { setBusy(false); }
   };
-  const undo = async (mergeId) => {
+
+  // Eliminar una ficha sobrante (queda archivada, no se borra de raíz; solo la pastora).
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const removePerson = async (person) => {
+    if (confirmDelete !== person.person_id) { setConfirmDelete(person.person_id); return; }
     setBusy(true);
-    try { const response = await axios.post(`${API}/api/person-merge/${mergeId}/undo`, {}, getAuthHeaders()); toast.success(`Fusión deshecha: ${response.data.restored} registros devueltos`); load(); }
-    catch (error) { toast.error(apiErrorMessage(error, 'No se pudo deshacer')); } finally { setBusy(false); }
+    try {
+      await axios.delete(`${API}/api/core/persons/${person.person_id}`, getAuthHeaders());
+      toast.success(`Se eliminó la ficha de ${person.name}`); setConfirmDelete(null); load();
+    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo eliminar la ficha')); } finally { setBusy(false); }
   };
 
   const button = 'inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold disabled:opacity-50';
@@ -100,6 +107,9 @@ export default function PersonMergePage() {
                   <span className="block text-xs text-slate-500">{[person.person_number, person.fecha_nacimiento, person.created_at && `creada ${person.created_at.slice(0, 10)}`].filter(Boolean).join(' · ')}</span></span>
                 {index > 0 && group.suggest_merge !== false && <button type="button" className={button} disabled={busy} onClick={() => review(group.people[0].person_id, person.person_id)}>Fusionar con {group.people[0].name.split(' ')[0]} (la más antigua)</button>}
                 {index === 0 && group.people.length === 2 && group.suggest_merge !== false && <button type="button" className={button} disabled={busy} onClick={() => review(group.people[1].person_id, person.person_id)}>Conservar la otra</button>}
+                {isPastoralAuthority(user) && <button type="button" disabled={busy} onClick={() => removePerson(person)} onBlur={() => setConfirmDelete(null)}
+                  className={`${button} ${confirmDelete === person.person_id ? 'border-red-600 bg-red-600 text-white' : 'border-red-300 text-[#b42324]'}`} data-testid="person-delete">
+                  {confirmDelete === person.person_id ? '¿Seguro? Toca otra vez para eliminar' : 'Eliminar esta ficha'}</button>}
               </li>
             ))}</ul>
           </div>
@@ -124,7 +134,6 @@ export default function PersonMergePage() {
           <ul className="divide-y">{history.map((row) => (
             <li key={row.merge_id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
               <span>{row.merged_name || 'Persona'} → {row.keep_name || 'Persona'} · {row.at.slice(0, 10)} · {row.status === 'undone' ? 'Deshecha' : `${row.moved ?? 0} registros`}</span>
-              {row.status === 'done' && <button type="button" className={button} disabled={busy} onClick={() => undo(row.merge_id)} data-testid="person-merge-undo"><Undo2 className="h-4 w-4" />Deshacer</button>}
             </li>
           ))}</ul>
         </section>
