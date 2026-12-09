@@ -222,7 +222,7 @@ const breadcrumbMap = {
   '/dashboard-general': 'Panel General',
   '/mi-inicio': 'Mi inicio',
   '/manual-cap': 'Manual CAP',
-  '/formularios': 'Formularios CAP',
+  '/formularios': 'Formularios y reportes',
   '/seguimiento-visitas': 'Seguimiento de visitas',
   '/mi-perfil': 'Mi perfil',
   '/mi-trabajo': 'Mi Trabajo',

@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarClock, ClipboardList, FilePlus2, Gauge, Inbox, Loader2, Search, Send, TriangleAlert, Users, X } from 'lucide-react';
+import { AlertOctagon, CalendarClock, CheckCircle2, ClipboardList, FilePlus2, Gauge, Inbox, Loader2, Search, Send, TriangleAlert, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
+import { isPastoralAuthority } from '../lib/accessControl';
 import { loadCatalog } from './FormularioPage';
 import { ReportBox, ReportLine } from '../components/front-groups/ReportBox';
 import { CompliancePanel, DeliveryLabel, ScheduleSettings } from '../components/cap-forms/CompliancePanel';
@@ -25,7 +26,8 @@ function SubmissionRow({ item, to, showAuthor }) {
       <div className="flex flex-wrap items-center gap-2"><Code code={item.form_code} /><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLE[item.status]}`}>{item.status_label}</span></div>
       <p className="mt-1 text-[16px] font-semibold text-[#101D36]">{item.form_title}</p>
       {item.summary && <p className="text-sm text-slate-600">{item.summary}</p>}
-      <p className="mt-0.5 text-xs text-slate-500">{showAuthor && item.author_name ? `${item.author_name} · ` : ''}{item.submitted_at ? `Enviado ${fmtDay(item.submitted_at)}` : `Editado ${fmtDay(item.updated_at)}`}{item.highlight ? ` · ${item.highlight}` : ''}</p>
+      {showAuthor && <p className="mt-1 text-sm text-slate-700"><b>{item.author_name || 'Sin nombre'}</b>{item.context?.groups?.length ? ` · ${item.context.groups.join(', ')}` : ''}{item.context?.cell_name ? ` · Célula ${item.context.cell_name}` : ''}</p>}
+      <p className="mt-0.5 text-xs text-slate-500">{item.submitted_at ? `Enviado ${fmtDay(item.submitted_at)}` : `Editado ${fmtDay(item.updated_at)}`}{item.highlight ? ` · ${item.highlight}` : ''}</p>
     </Link>
   );
 }
@@ -240,6 +242,61 @@ function Requests() {
   );
 }
 
+// ------------------------------------------------------------------ rendimiento (pastora)
+const HEALTH_UI = {
+  green: ['Va bien', 'bg-[#e8f8eb] text-[#067a19]', 'border-[#0aac23]', CheckCircle2],
+  yellow: ['Atención', 'bg-[#fff6dd] text-[#8a5a00]', 'border-[#fbb315]', TriangleAlert],
+  red: ['Necesita ayuda', 'bg-[#fdecec] text-[#b42324]', 'border-[#dc3c3d]', AlertOctagon],
+  none: ['Sin entregas aún', 'bg-slate-100 text-slate-600', 'border-slate-300', Gauge],
+};
+
+function GroupPerformance({ g }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [reports, setReports] = useState(null);
+  const [label, cls, border, Icon] = HEALTH_UI[g.health];
+  const toggle = () => {
+    setOpen((v) => !v);
+    if (!reports && g.front_group_id) axios.get(`${API}/api/cap-forms/performance/${g.front_group_id}/reports`, getAuthHeaders()).then((r) => setReports(r.data.items)).catch(() => setReports([]));
+  };
+  return (
+    <div className={`rounded-2xl border-l-4 bg-white shadow-sm ${border}`} data-testid={`perf-${g.front_group_id || 'otros'}`}>
+      <button type="button" onClick={toggle} aria-expanded={open} className="w-full p-4 text-left">
+        <div className="flex flex-wrap items-center gap-2"><b className="text-[16px] text-[#101D36]">{g.name}</b><span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${cls}`}><Icon className="h-3.5 w-3.5" />{label}</span></div>
+        {g.leaders && <p className="text-sm text-slate-600">{g.leaders}</p>}
+        <div className="mt-2 flex items-baseline gap-2"><span className="text-3xl font-extrabold text-[#101D36]">{g.pct ?? '—'}{g.pct !== null ? '%' : ''}</span><span className="text-sm text-slate-600">entregado · {g.on_time_pct ?? 0}% a tiempo</span></div>
+        <div className="mt-1 h-2.5 rounded-full bg-[#EEECE6]" role="img" aria-label={`${g.pct ?? 0}% entregado`}><div className="h-2.5 rounded-full bg-[#101D36]" style={{ width: `${Math.min(100, g.pct || 0)}%` }} /></div>
+        <p className="mt-1 text-xs text-slate-600">{g.delivered} de {g.expected} reportes · {g.overdue} vencidos · {g.excused} justificados</p>
+        <div className="mt-2 flex flex-wrap gap-1.5">{g.by_form.map((f) => <span key={f.code} className="rounded-full bg-[#F8F6F0] px-2 py-0.5 text-xs text-slate-700"><b>{f.code}</b> {f.delivered}/{f.expected}</span>)}</div>
+      </button>
+      {open && <div className="space-y-2 border-t border-[#EEECE6] p-3">
+        {!g.front_group_id ? <p className="text-sm text-slate-600">Puertas, dirección y células que no salieron de un grupo frontal. Míralos en la lista completa.</p>
+          : reports === null ? <Loader2 className="h-5 w-5 animate-spin text-[#9A7A2F]" />
+          : reports.length ? reports.map((item) => <SubmissionRow key={item.submission_id} item={item} to={`/formularios/ver/${item.submission_id}`} showAuthor />)
+          : <p className="text-sm text-slate-600">Todavía no hay reportes enviados por este equipo.</p>}
+      </div>}
+    </div>
+  );
+}
+
+function Performance() {
+  const { API, getAuthHeaders } = useAuth();
+  const [data, setData] = useState(null);
+  useEffect(() => { axios.get(`${API}/api/cap-forms/performance`, getAuthHeaders()).then((r) => setData(r.data)).catch(() => setData({ groups: [], total: {} })); }, [API, getAuthHeaders]);
+  if (!data) return <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>;
+  return (
+    <div className="space-y-3" data-testid="cap-performance">
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <p className="text-xs font-semibold uppercase text-slate-500">Toda la iglesia</p>
+        <p className="text-4xl font-extrabold text-[#101D36]">{data.total.pct ?? '—'}{data.total.pct !== null && data.total.pct !== undefined ? '%' : ''}</p>
+        <p className="text-sm text-slate-600">{data.total.delivered || 0} de {data.total.expected || 0} reportes entregados · {data.total.overdue || 0} vencidos</p>
+      </section>
+      <div className="grid items-start gap-2 lg:grid-cols-2">{data.groups.map((g) => <GroupPerformance key={g.front_group_id || 'otros'} g={g} />)}</div>
+      <p className="text-xs text-slate-500">Cuenta las entregas del calendario (B-002 semanal de cada integrante, B-02 de cada célula, C-001, C-01, C-02…). Toca un equipo para ver sus reportes y abrir cualquiera.</p>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ página
 export default function FormulariosPage() {
   const { API, getAuthHeaders } = useAuth();
@@ -247,6 +304,8 @@ export default function FormulariosPage() {
   const [catalog, setCatalog] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => { loadCatalog(API, getAuthHeaders(), true).then(setCatalog).catch((e) => setError(apiErrorMessage(e, 'No se pudieron cargar los formularios'))); }, [API, getAuthHeaders]);
+  const { user } = useAuth();
+  const pastoralView = isPastoralAuthority(user) && params.get('lista') !== '1';
   const tab = params.get('tab') || (catalog?.is_manager ? 'recibidos' : 'mios');
   const tabs = catalog?.is_manager
     ? [['recibidos', 'Recibidos', Inbox], ['cumplimiento', 'Cumplimiento', Gauge], ['pedir', 'Pedir', Send], ['pedidos', 'Pedidos', ClipboardList], ['mios', 'Míos', FilePlus2]]
@@ -254,25 +313,29 @@ export default function FormulariosPage() {
   return (
     <div className="min-h-screen bg-[#F8F6F0] pb-12" data-testid="formularios-page">
       <header className="bg-[#101D36] px-4 pb-5 pt-5 text-white">
-        <div className="mx-auto max-w-2xl">
+        <div className="mx-auto max-w-2xl lg:max-w-5xl">
           <p className="text-sm text-[#D4B871]">Modelo CAP</p>
-          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">Formularios</h1>
+          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">{pastoralView ? 'Rendimiento de reportes' : 'Formularios'}</h1>
           <p className="mt-1 text-[15px] text-white/80">{catalog?.is_manager ? 'Pide formularios, recíbelos y revísalos.' : 'Llena en línea los formularios que te pidan y envíalos con un botón.'}</p>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl space-y-4 px-4 py-4">
+      <main className="mx-auto max-w-2xl space-y-4 px-4 py-4 lg:max-w-5xl">
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         {!catalog && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
-        {catalog && tabs.length > 0 && (
+        {catalog && pastoralView && <>
+          <Performance />
+          <button type="button" onClick={() => setParams({ lista: '1', tab: 'recibidos' })} className="min-h-11 w-full rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#101D36]">Ver la lista completa de formularios</button>
+        </>}
+        {catalog && !pastoralView && tabs.length > 0 && (
           <div className="grid grid-cols-5 gap-1 rounded-2xl bg-white p-1 shadow-sm" role="tablist">
             {tabs.map(([key, label, Icon]) => <button type="button" role="tab" key={key} aria-selected={tab === key} onClick={() => setParams({ tab: key })} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold ${tab === key ? 'bg-[#101D36] text-white' : 'text-slate-600'}`} data-testid={`cap-tab-${key}`}><Icon className="h-4 w-4" />{label}</button>)}
           </div>
         )}
-        {catalog && tab === 'mios' && <Mine catalog={catalog} />}
-        {catalog?.is_manager && tab === 'recibidos' && <Received catalog={catalog} />}
-        {catalog?.is_manager && tab === 'cumplimiento' && <div className="space-y-6"><CompliancePanel /><ScheduleSettings /></div>}
-        {catalog?.is_manager && tab === 'pedir' && <RequestForm catalog={catalog} onDone={() => setParams({ tab: 'pedidos' })} />}
-        {catalog?.is_manager && tab === 'pedidos' && <Requests />}
+        {!pastoralView && catalog && tab === 'mios' && <Mine catalog={catalog} />}
+        {!pastoralView && catalog?.is_manager && tab === 'recibidos' && <Received catalog={catalog} />}
+        {!pastoralView && catalog?.is_manager && tab === 'cumplimiento' && <div className="space-y-6"><CompliancePanel /><ScheduleSettings /></div>}
+        {!pastoralView && catalog?.is_manager && tab === 'pedir' && <RequestForm catalog={catalog} onDone={() => setParams({ tab: 'pedidos' })} />}
+        {!pastoralView && catalog?.is_manager && tab === 'pedidos' && <Requests />}
         {catalog && <p className="text-xs text-slate-500">{catalog.edition}</p>}
       </main>
     </div>

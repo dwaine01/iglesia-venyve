@@ -287,6 +287,31 @@ def submission_view(doc: dict, include_answers: bool = True) -> dict:
     return view
 
 
+async def add_context(views: list[dict], docs: list[dict]) -> list[dict]:
+    """Quién lo envió y de dónde es: su grupo frontal y la célula (la del formulario o la suya)."""
+    persons = {d.get("author_person_id") for d in docs if d.get("author_person_id")}
+    cell_ids = {(d.get("answers") or {}).get("celula") for d in docs} - {None, ""}
+    groups_by_person: dict[str, list[str]] = {}
+    cells_by_person: dict[str, str] = {}
+    if persons:
+        assignments = await db.front_group_assignments.find({"person_id": {"$in": list(persons)}, "active": True}, {"_id": 0, "person_id": 1, "front_group_id": 1}).to_list(5000)
+        gids = {a["front_group_id"] for a in assignments}
+        gnames = {g["front_group_id"]: g.get("name") async for g in db.front_groups.find({"front_group_id": {"$in": list(gids)}}, {"_id": 0, "front_group_id": 1, "name": 1})}
+        for a in assignments:
+            groups_by_person.setdefault(a["person_id"], []).append(gnames.get(a["front_group_id"]) or "Grupo frontal")
+        async for m in db.cell_memberships.find({"person_id": {"$in": list(persons)}, "active": True, "membership_type": "primary"}, {"_id": 0, "person_id": 1, "cell_id": 1}):
+            cells_by_person[m["person_id"]] = m["cell_id"]
+            cell_ids.add(m["cell_id"])
+    cnames = {c["cell_id"]: c.get("name") async for c in db.cells.find({"cell_id": {"$in": list(cell_ids)}}, {"_id": 0, "cell_id": 1, "name": 1})} if cell_ids else {}
+    by_id = {d["submission_id"]: d for d in docs}
+    for view in views:
+        d = by_id.get(view["submission_id"]) or {}
+        pid = d.get("author_person_id")
+        cell = (d.get("answers") or {}).get("celula") or cells_by_person.get(pid)
+        view["context"] = {"groups": groups_by_person.get(pid, []), "cell_id": cell, "cell_name": cnames.get(cell) if cell else None}
+    return views
+
+
 def highlight(doc: dict) -> Optional[str]:
     computed = doc.get("computed") or {}
     if "matriz" in computed:
@@ -505,7 +530,7 @@ async def start_submission(payload: StartInput, current_user: dict = Depends(get
 @router.get("/submissions/{submission_id}", response_model=dict)
 async def get_submission(submission_id: str, current_user: dict = Depends(get_current_user)):
     doc = await load_submission(submission_id, current_user)
-    view = submission_view(doc)
+    view = (await add_context([submission_view(doc)], [doc]))[0]
     form = FORMS_BY_CODE.get(doc["form_code"], {"fields": []})
     view["people_names"] = await people_names_for(form, doc.get("answers") or {})
     view["labels"] = await value_labels(form, doc.get("answers") or {})
@@ -595,11 +620,11 @@ async def inbox(form_code: Optional[str] = None, status: Optional[str] = None, c
         query["form_code"] = form_code
     if status in ("submitted", "reviewed", "returned"):
         query["status"] = status
-    docs = await db.cap_form_submissions.find(query, {"_id": 0, "answers": 0, "derived": 0}).sort("submitted_at", -1).to_list(500)
+    docs = await db.cap_form_submissions.find(query, {"_id": 0, "derived": 0}).sort("submitted_at", -1).to_list(500)
     counts = {}
     async for item in db.cap_form_submissions.aggregate([{"$match": {"status": {"$in": ["submitted", "reviewed", "returned"]}}}, {"$group": {"_id": {"c": "$form_code", "s": "$status"}, "n": {"$sum": 1}}}]):
         counts.setdefault(item["_id"]["c"], {})[item["_id"]["s"]] = item["n"]
-    return {"items": [submission_view(d, include_answers=False) for d in docs], "counts": counts}
+    return {"items": await add_context([submission_view(d, include_answers=False) for d in docs], docs), "counts": counts}
 
 
 AUDIENCES = {"front_group_members": "Todos los integrantes de grupos frontales", "front_group_leaders": "Líderes y colíderes de grupos frontales",

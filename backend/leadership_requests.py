@@ -163,8 +163,11 @@ async def my_day(current_user: dict = Depends(get_current_user)):
     block("requests", "Solicitudes de líderes", len(open_requests), "/mi-dia#solicitudes",
           f"{sum(1 for r in open_requests if r['overdue'])} vencidas · {sum(1 for r in open_requests if r['priority'] == 'alta')} urgentes",
           urgent=sum(1 for r in open_requests if r["overdue"] or r["priority"] == "alta"))
-    forms = await db.cap_form_submissions.count_documents({"status": "submitted"})
-    block("forms", "Formularios por revisar", forms, "/formularios?tab=recibidos", "Enviados por líderes y supervisores")
+    if is_global_pastoral_authority(current_user):
+        pass  # la pastora ve el rendimiento de los reportes, no la bandeja; revisar es trabajo de coordinación
+    else:
+        forms = await db.cap_form_submissions.count_documents({"status": "submitted"})
+        block("forms", "Formularios por revisar", forms, "/formularios?tab=recibidos", "Enviados por líderes y supervisores")
     cells = await db.cells.count_documents({"status": "planned", "created_source": "front_group"})
     block("cells", "Células por aprobar", cells, "/mis-celulas", "Apertura formal (B-01)")
     try:

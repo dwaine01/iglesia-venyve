@@ -400,3 +400,72 @@ async def record_excuse(key: str, entry: dict, user: dict) -> str:
 
 async def ensure_cap_form_schedule_indexes() -> None:
     await db.cap_form_excuses.create_index("key", unique=True)
+
+
+# ------------------------------------------------------------------ rendimiento (vista de la pastora)
+@router.get("/performance", response_model=dict)
+async def performance(current_user: dict = Depends(get_current_user)):
+    """Rendimiento de los reportes por equipo frontal, sin tener que abrir formulario por formulario.
+
+    Cada entrega esperada (del calendario) se cuenta en el equipo frontal de quien la debe entregar;
+    los reportes por célula cuentan en el equipo que abrió la célula.
+    """
+    if not (is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
+        raise HTTPException(status_code=403, detail="Solo la pastora y la coordinación general")
+    from cap_forms_catalog import FORMS_BY_CODE
+    items = [i for i in await obligations() if i["status"] != "pending"]
+    assignments = await db.front_group_assignments.find({"active": True}, {"_id": 0, "person_id": 1, "front_group_id": 1}).to_list(20000)
+    group_of: dict[str, str] = {}
+    for a in assignments:
+        group_of.setdefault(a["person_id"], a["front_group_id"])
+    cell_group = {c["cell_id"]: c.get("front_group_id") async for c in db.cells.find({}, {"_id": 0, "cell_id": 1, "front_group_id": 1})}
+    groups = {g["front_group_id"]: g async for g in db.front_groups.find({"status": {"$ne": "archived"}}, {"_id": 0, "front_group_id": 1, "name": 1, "primary_leader_person_id": 1, "co_leader_person_id": 1})}
+    stats: dict[str, dict] = {}
+
+    def bucket(gid: Optional[str]) -> dict:
+        key = gid if gid in groups else "_otros"
+        return stats.setdefault(key, {"expected": 0, "on_time": 0, "late": 0, "overdue": 0, "excused": 0, "by_form": {}})
+
+    for item in items:
+        if item["ctx"].startswith("cell:"):
+            gid = cell_group.get(item["ctx"][5:])
+        else:
+            gid = next((group_of.get(p) for p in item["people"] if group_of.get(p)), None)
+        b = bucket(gid)
+        b["expected"] += 1
+        b[item["status"]] = b.get(item["status"], 0) + 1
+        f = b["by_form"].setdefault(item["form_code"], {"code": item["form_code"], "title": FORMS_BY_CODE[item["form_code"]]["title"], "expected": 0, "delivered": 0})
+        f["expected"] += 1
+        if item["status"] in ("on_time", "late"):
+            f["delivered"] += 1
+    leaders = {pid for g in groups.values() for pid in (g.get("primary_leader_person_id"), g.get("co_leader_person_id")) if pid}
+    names = await person_names(leaders)
+    rows = []
+    for key, b in stats.items():
+        g = groups.get(key)
+        delivered = b["on_time"] + b["late"]
+        pct = round(100 * delivered / b["expected"], 1) if b["expected"] else None
+        on_time_pct = round(100 * b["on_time"] / b["expected"], 1) if b["expected"] else None
+        health = "none" if pct is None else ("green" if pct >= 90 and b["overdue"] == 0 else "yellow" if pct >= 70 else "red")
+        rows.append({"front_group_id": key if g else None, "name": g.get("name") if g else "Otros (Puertas, dirección, células sin grupo)",
+                     "leaders": " y ".join(filter(None, [names.get(g.get("primary_leader_person_id")), names.get(g.get("co_leader_person_id"))])) if g else None,
+                     **{k: b[k] for k in ("expected", "on_time", "late", "overdue", "excused")}, "delivered": delivered, "pct": pct, "on_time_pct": on_time_pct,
+                     "health": health, "by_form": sorted(b["by_form"].values(), key=lambda x: x["code"])})
+    rows.sort(key=lambda r: ({"red": 0, "yellow": 1, "green": 2, "none": 3}[r["health"]], r["pct"] if r["pct"] is not None else 101))
+    total = {k: sum(r[k] for r in rows) for k in ("expected", "on_time", "late", "overdue", "excused", "delivered")}
+    total["pct"] = round(100 * total["delivered"] / total["expected"], 1) if total["expected"] else None
+    return {"groups": rows, "total": total}
+
+
+@router.get("/performance/{group_id}/reports", response_model=dict)
+async def group_reports(group_id: str, current_user: dict = Depends(get_current_user)):
+    """Los formularios enviados por la gente de un equipo frontal (y sus células), para entrar al detalle."""
+    if not (is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
+        raise HTTPException(status_code=403, detail="Solo la pastora y la coordinación general")
+    from cap_forms import add_context, submission_view
+    members = await db.front_group_assignments.distinct("person_id", {"front_group_id": group_id, "active": True})
+    cells = await db.cells.distinct("cell_id", {"front_group_id": group_id})
+    docs = await db.cap_form_submissions.find(
+        {"status": {"$in": ["submitted", "reviewed", "returned"]}, "$or": [{"author_person_id": {"$in": members}}, {"answers.celula": {"$in": cells}}]},
+        {"_id": 0, "derived": 0}).sort("submitted_at", -1).to_list(100)
+    return {"items": await add_context([submission_view(d, include_answers=False) for d in docs], docs)}

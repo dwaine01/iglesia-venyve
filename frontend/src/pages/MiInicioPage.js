@@ -279,7 +279,7 @@ function PastoraHome({ user }) {
     ['/como-van-mis-lideres', Network, '¿Cómo van mis líderes?', 'Salud de cada equipo frontal, ramas y células'],
     ['/dashboard-general', Gauge, 'Panel General', 'Cómo va toda la iglesia'],
     ['/personas', Users, 'Personas', 'La membresía, una por una'],
-    ['/formularios', ClipboardList, 'Formularios recibidos', 'Lo que te reportan los líderes'],
+    ['/formularios', ClipboardList, 'Rendimiento de reportes', 'Cuánto entrega cada equipo y sus reportes'],
     ['/examenes?tab=resultados', GraduationCap, 'Resultados de exámenes', 'Cómo van aprendiendo'],
     ['/manual-cap', BookMarked, 'Manual CAP', 'Consultar el modelo'],
   ];

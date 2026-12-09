@@ -65,7 +65,7 @@ export const HUBS = {
   reportes: {
     title: 'Reportes y manuales', subtitle: 'Lo que te reportan y los manuales del modelo', icon: ClipboardList,
     items: [
-      ['/formularios', ClipboardList, 'Formularios recibidos', 'Reportes de líderes, supervisores y Puertas', 'forms'],
+      ['/formularios', ClipboardList, 'Rendimiento de reportes', 'Cuánto entrega cada equipo frontal; desde ahí abres cualquier reporte'],
       ['/manual-cap', BookMarked, 'Manual CAP', 'Consultar el modelo y el cuaderno'],
       ['/presentacion', Presentation, 'Manual de 7 semanas', 'El manual de presentación'],
       ['/libreria', BookOpen, 'Librería 360', 'Libros y materiales'],

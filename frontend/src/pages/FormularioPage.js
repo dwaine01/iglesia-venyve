@@ -205,6 +205,10 @@ export default function FormularioPage({ mode = 'fill' }) {
             {doc.author_name && <span className="text-white/80">{doc.author_name}</span>}
             {doc.submitted_at && <span className="text-white/60">· enviado {fmtWhen(doc.submitted_at)}</span>}
           </div>
+          {doc.context && (doc.context.groups?.length > 0 || doc.context.cell_name) && <p className="mt-1 text-sm text-white/80" data-testid="cap-context">
+            {doc.context.groups?.length > 0 && <>Grupo frontal: <b>{doc.context.groups.join(', ')}</b></>}
+            {doc.context.cell_name && <>{doc.context.groups?.length ? ' · ' : ''}Célula: <Link to={`/mis-celulas/${doc.context.cell_id}`} className="font-semibold underline">{doc.context.cell_name}</Link></>}
+          </p>}
         </div>
       </header>
       <main className="mx-auto max-w-2xl space-y-4 px-4 pb-8 pt-4">
