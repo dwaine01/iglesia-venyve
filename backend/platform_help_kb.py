@@ -424,6 +424,19 @@ ARTICLES = [
         "link": {"to": "/mis-celulas", "label": "Abrir Mis células"},
     },
     {
+        "id": "como-van-mis-lideres", "category": "coordinacion", "audience": ["coordinacion", "lider_grupo"],
+        "title": "¿Cómo veo cómo van mis líderes y sus equipos?",
+        "keywords": ["como van mis lideres", "cómo van mis líderes", "como va mi equipo", "salud del equipo", "grafica", "gráfica", "estadistica del grupo", "rojo amarillo verde"],
+        "answer": "Abre «¿Cómo van mis líderes?» (la pastora y la coordinación) o «¿Cómo va mi equipo?» (cada líder). Sale cada equipo frontal con su porcentaje, su salud (Va bien, Atención o Necesita ayuda) y una barra de cuántos van bien. Toca un equipo para bajar a sus ramas, sus células y cada integrante.",
+        "steps": [
+            "Si un equipo está en verde, va bien; entra a los que estén en amarillo o rojo.",
+            "Dentro verás las ramas, las células (con su último reporte B-02) y cada integrante con su avance.",
+            "Toca una persona para ver su detalle: exámenes, formularios, seguimiento, Consolidación y trabajos.",
+        ],
+        "notes": "El avance de una persona lo ve ella, su líder inmediato (grupo frontal, Puerta o célula), la pastora y la coordinación. Departamentos que no están conectados no lo ven.",
+        "link": {"to": "/como-van-mis-lideres", "label": "Abrir"},
+    },
+    {
         "id": "como-voy", "category": "inicio", "audience": ["todos"],
         "title": "¿Cómo sé si voy bien? (mi avance)",
         "keywords": ["como voy", "mi avance", "estadisticas", "estadísticas", "progreso", "puntos", "puntuacion", "voy bien", "voy mal", "salud"],

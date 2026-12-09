@@ -336,14 +336,33 @@ async def exam_learning(person_id: str, exams: list[dict]) -> tuple[list[dict], 
     return out, avg
 
 
+async def can_see_person(viewer: dict, person_id: str) -> bool:
+    """Ve el avance: la persona, la pastora/coordinación, su líder de rama de grupo frontal, y los
+    líderes directamente conectados (encargado/líder/asistente de su Puerta, líder de su célula).
+    Departamentos aislados no."""
+    from cap_forms_schedule import viewer_scope
+    if person_id == viewer.get("person_id"):
+        return True
+    scope = await viewer_scope(viewer)
+    if scope is None or person_id in scope:
+        return True
+    me = viewer.get("person_id")
+    if not me:
+        return False
+    my_doors = await db.door_assignments.distinct("door_key", {"person_id": me, "active": True, "role": {"$in": ["supervisor", "door_leader", "assistant"]}})
+    if my_doors and await db.door_assignments.find_one({"person_id": person_id, "active": True, "door_key": {"$in": my_doors}}, {"_id": 1}):
+        return True
+    my_cells = await db.cell_role_assignments.distinct("cell_id", {"person_id": me, "active": True, "role": {"$in": ["cell_leader", "assistant"]}})
+    if my_cells and await db.cell_memberships.find_one({"person_id": person_id, "active": True, "cell_id": {"$in": my_cells}}, {"_id": 1}):
+        return True
+    return False
+
+
 @router.get("/person/{person_id}", response_model=dict)
 async def person_progress(person_id: str, current_user: dict = Depends(get_current_user)):
     """Avance de una persona: la propia persona, la pastora, la coordinación o su líder de rama."""
-    from cap_forms_schedule import viewer_scope
-    if person_id != current_user.get("person_id"):
-        scope = await viewer_scope(current_user)
-        if scope is not None and person_id not in scope:
-            raise HTTPException(status_code=403, detail="Sin acceso al avance de esta persona")
+    if not await can_see_person(current_user, person_id):
+        raise HTTPException(status_code=403, detail="Solo su líder inmediato, la pastora o la coordinación ven este avance")
     data = await build({person_id}, SYSTEM_VIEWER)
     row = next((r for r in data["people"] if r["person_id"] == person_id), None)
     exams = await db.exam_results.find({"person_id": person_id, "superseded": {"$ne": True}}, {"_id": 0, "exam_id": 1, "pct": 1, "created_at": 1}).sort("created_at", 1).to_list(200)
@@ -357,3 +376,153 @@ async def person_progress(person_id: str, current_user: dict = Depends(get_curre
     scores = progress_scores(row, exam_avg)
     return {"person_id": person_id, "has_data": True, "exam_points": exam_points, **scores, "color": row["color"], "row": row,
             "exam_history": [{"pct": e["pct"], "at": e["created_at"].isoformat() if hasattr(e.get("created_at"), "isoformat") else e.get("created_at")} for e in exams]}
+
+
+# ------------------------------------------------------------------ «¿Cómo van mis líderes?»
+import time as _time
+
+_CACHE: dict = {"at": 0.0, "data": None}
+CACHE_SECONDS = 60
+
+
+async def church_progress() -> dict:
+    """Avance de todas las personas (se reutiliza 60 s para que bajar de nivel sea rápido)."""
+    if _CACHE["data"] is not None and _time.monotonic() - _CACHE["at"] < CACHE_SECONDS:
+        return _CACHE["data"]
+    from cap_forms_schedule import today
+    from exams import EXAMS, audience_people, exam_settings
+    data = await build(None, SYSTEM_VIEWER)
+    rows = {r["person_id"]: r for r in data["people"]}
+    # Exámenes en bloque: 20 presentó + 20 a tiempo + 60 × nota; vencido sin presentar = 0.
+    points: dict[str, list[float]] = defaultdict(list)
+    today_s = today().isoformat()
+    for exam in EXAMS:
+        settings = await exam_settings(exam["exam_id"])
+        due = settings.get("due_date")
+        best: dict[str, float] = {}
+        first: dict[str, str] = {}
+        async for res in db.exam_results.find({"exam_id": exam["exam_id"], "superseded": {"$ne": True}}, {"_id": 0, "person_id": 1, "pct": 1, "created_at": 1}).sort("created_at", 1):
+            best[res["person_id"]] = max(best.get(res["person_id"], 0), res["pct"])
+            at = res.get("created_at")
+            first.setdefault(res["person_id"], at.date().isoformat() if hasattr(at, "date") else str(at or "")[:10])
+        for pid, grade in best.items():
+            on_time = not due or first.get(pid, "") <= due
+            points[pid].append(20 + (20 if on_time else 0) + 0.6 * grade)
+        if due and due < today_s:
+            for pid in set(await audience_people(exam)) - set(best):
+                points[pid].append(0)
+    people: dict[str, dict] = {}
+    for pid in set(rows) | set(points):
+        exam_avg = round(sum(points[pid]) / len(points[pid]), 1) if points.get(pid) else None
+        row = rows.get(pid)
+        if row:
+            scores = progress_scores(row, exam_avg)
+            people[pid] = {"person_id": pid, "name": row["name"], "overall": scores["overall"], "band": scores["band"], "color": row["color"]}
+        else:
+            from exams_catalog import band
+            people[pid] = {"person_id": pid, "name": None, "overall": exam_avg, "band": band(exam_avg) if exam_avg is not None else None, "color": "green"}
+    result = {"people": people}
+    _CACHE.update(at=_time.monotonic(), data=result)
+    return result
+
+
+def health_of(overall: Optional[float], counts: dict, total: int) -> str:
+    if total == 0 and overall is None:
+        return "none"
+    if (overall is not None and overall < 70) or (total and counts["red"] / total >= 0.34):
+        return "red"
+    if (overall is not None and overall < 80) or counts["red"]:
+        return "yellow"
+    return "green"
+
+
+def summarize(person_ids: list[str], progress: dict) -> dict:
+    counts = {"red": 0, "yellow": 0, "green": 0}
+    values = []
+    for pid in person_ids:
+        p = progress.get(pid)
+        counts[(p or {}).get("color", "green")] += 1
+        if p and p.get("overall") is not None:
+            values.append(p["overall"])
+    overall = round(sum(values) / len(values), 1) if values else None
+    return {"overall": overall, "counts": counts, "total": len(person_ids), "health": health_of(overall, counts, len(person_ids))}
+
+
+async def group_summary(group: dict, progress: dict, with_branch: bool = True) -> dict:
+    from cap_forms_schedule import person_names
+    members = await db.front_group_assignments.distinct("person_id", {"front_group_id": group["front_group_id"], "active": True})
+    leaders = [x for x in [group.get("primary_leader_person_id"), group.get("co_leader_person_id")] if x]
+    names = await person_names(set(leaders))
+    children = await db.front_groups.count_documents({"parent_group_id": group["front_group_id"], "status": {"$ne": "archived"}})
+    cells = await db.cells.count_documents({"front_group_id": group["front_group_id"], "status": {"$in": ["planned", "active", "paused"]}})
+    stats = summarize([m for m in members if m], progress)
+    return {"front_group_id": group["front_group_id"], "name": group.get("name"), "leaders": " y ".join(names.get(x) or "" for x in leaders).strip(" y") or None,
+            "children": children, "cells": cells, **stats}
+
+
+async def cell_summary(cell: dict, progress: dict) -> dict:
+    from cap_forms_schedule import person_names, today
+    members = await db.cell_memberships.distinct("person_id", {"cell_id": cell["cell_id"], "active": True})
+    leader = await db.cell_role_assignments.find_one({"cell_id": cell["cell_id"], "role": "cell_leader", "active": True}, {"_id": 0, "person_id": 1})
+    names = await person_names({leader["person_id"]} if leader else set())
+    last = await db.cap_form_submissions.find_one({"answers.celula": cell["cell_id"], "form_code": "B-02", "status": {"$in": ["submitted", "reviewed"]}},
+                                                  {"_id": 0, "answers.fecha": 1, "submitted_at": 1}, sort=[("submitted_at", -1)])
+    last_day = ((last or {}).get("answers") or {}).get("fecha") or (iso_day(last.get("submitted_at")) if last else None)
+    try:
+        days = (today() - datetime.fromisoformat(str(last_day)[:10]).date()).days if last_day else None
+    except ValueError:
+        days = None
+    stats = summarize([m for m in members if m], progress)
+    report = "none" if days is None else ("red" if days > 14 else "yellow" if days > 7 else "green")
+    health = stats["health"]
+    if cell.get("status") == "active" and report in ("red", "none"):
+        health = "red"
+    elif report == "yellow" and health == "green":
+        health = "yellow"
+    return {"cell_id": cell["cell_id"], "name": cell.get("name"), "status": cell.get("status"), "meeting": f"{cell.get('meeting_day', '')} {cell.get('meeting_time', '')}".strip(),
+            "leader": names.get(leader["person_id"]) if leader else None, "capacity": cell.get("capacity"), "last_report": last_day, "days_since_report": days,
+            **stats, "health": health}
+
+
+def iso_day(value) -> Optional[str]:
+    return value.date().isoformat() if hasattr(value, "date") else (str(value)[:10] if value else None)
+
+
+@router.get("/tree", response_model=dict)
+async def leaders_tree(group_id: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    """Pastora y coordinación: todos los grupos frontales; cada líder: su rama. Se baja hasta la célula."""
+    from cap_forms_schedule import person_names, viewer_scope
+    from front_group_tree import co_led_subtree_group_ids, led_subtree_group_ids
+    whole = await viewer_scope(current_user) is None
+    allowed = None if whole else set(await led_subtree_group_ids(db, current_user) or set()) | set(await co_led_subtree_group_ids(db, current_user) or set())
+    if allowed is not None and not allowed:
+        raise HTTPException(status_code=403, detail="Esto lo ven la pastora, la coordinación general y los líderes de grupo frontal")
+    progress = (await church_progress())["people"]
+    live = {"status": {"$ne": "archived"}}
+    if group_id:
+        if allowed is not None and group_id not in allowed:
+            raise HTTPException(status_code=403, detail="Ese grupo no está en tu rama")
+        group = await db.front_groups.find_one({"front_group_id": group_id}, {"_id": 0})
+        if not group:
+            raise HTTPException(status_code=404, detail="Grupo no encontrado")
+        children = await db.front_groups.find({**live, "parent_group_id": group_id}, {"_id": 0}).sort("name", 1).to_list(200)
+        members = [m for m in await db.front_group_assignments.distinct("person_id", {"front_group_id": group_id, "active": True}) if m]
+        names = await person_names(set(members))
+        member_rows = sorted([{**(progress.get(pid) or {"person_id": pid, "overall": None, "band": None, "color": "green"}), "name": names.get(pid) or "Persona"} for pid in members],
+                             key=lambda x: ({"red": 0, "yellow": 1, "green": 2}[x["color"]], x["overall"] if x["overall"] is not None else 101))
+        cells = await db.cells.find({"front_group_id": group_id, "status": {"$in": ["planned", "active", "paused"]}}, {"_id": 0}).to_list(100)
+        parent = group.get("parent_group_id")
+        return {"group": await group_summary(group, progress), "parent_group_id": parent if (allowed is None or parent in (allowed or set())) else None,
+                "groups": [await group_summary(c, progress) for c in children], "members": member_rows,
+                "cells": [await cell_summary(c, progress) for c in cells], "whole_church": whole}
+    if whole:
+        roots = await db.front_groups.find({**live, "$or": [{"parent_group_id": None}, {"parent_group_id": {"$exists": False}}]}, {"_id": 0}).sort("name", 1).to_list(200)
+        if len(roots) == 1:  # el árbol empieza en el grupo de la pastora: se muestran sus ramas directas
+            roots = roots + await db.front_groups.find({**live, "parent_group_id": roots[0]["front_group_id"]}, {"_id": 0}).sort("name", 1).to_list(200)
+    else:
+        person_id = current_user.get("person_id")
+        roots = await db.front_groups.find({**live, "$or": [{"primary_leader_person_id": person_id}, {"co_leader_person_id": person_id}]}, {"_id": 0}).to_list(50)
+    summaries = [await group_summary(g, progress) for g in roots]
+    all_people = list(progress)
+    return {"group": None, "groups": summaries, "members": [], "cells": [], "whole_church": whole,
+            "church": summarize(all_people, progress) if whole else None}

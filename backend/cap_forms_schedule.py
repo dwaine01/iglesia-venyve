@@ -252,8 +252,10 @@ async def viewer_scope(user: dict) -> Optional[set[str]]:
     """None = toda la iglesia. Conjunto = personas de los grupos frontales que lidera."""
     if is_global_pastoral_authority(user) or is_general_coordinator(user) or has_capability(user, CONSOLIDATION_ASSIGN):
         return None
-    from front_group_visitor_duty import scope_group_ids
-    groups = await scope_group_ids(user) or set()
+    # Solo su rama de grupos frontales (líder o colíder). Ojo: la Puerta 2 ve todas las VISITAS
+    # para entregarlas, pero eso no le da acceso al cumplimiento de toda la iglesia.
+    from front_group_tree import co_led_subtree_group_ids, led_subtree_group_ids
+    groups = set(await led_subtree_group_ids(db, user) or set()) | set(await co_led_subtree_group_ids(db, user) or set())
     if not groups:
         return set()
     return set(await db.front_group_assignments.distinct("person_id", {"front_group_id": {"$in": list(groups)}, "active": True}))

@@ -362,8 +362,13 @@ async def report(payload: ReportInput, current_user: dict = Depends(get_current_
 
 
 async def scope_allows(group_id: str, current_user: dict) -> bool:
-    allowed = await scope_group_ids(current_user)
-    return allowed is None or group_id in allowed
+    """Mensajes y reportes del grupo: solo su líder/colíder (o autoridad global), no la Puerta 2."""
+    from front_group_tree import co_led_subtree_group_ids, led_subtree_group_ids
+    from front_group_visitor_duty import is_global
+    if is_global(current_user):
+        return True
+    led = set(await led_subtree_group_ids(db, current_user) or set()) | set(await co_led_subtree_group_ids(db, current_user) or set())
+    return group_id in led
 
 
 async def ensure_front_group_home_indexes() -> None:
