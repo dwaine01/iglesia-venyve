@@ -445,6 +445,8 @@ def session_payload(db_user: dict, payload: dict) -> dict:
     payload["capabilities"] = normalized_capabilities(db_user)
     payload["access_scope"] = normalized_access_scope(db_user)
     payload["person_id"] = db_user.get("person_id")
+    # El nombre de quien actúa (firma de formularios, solicitudes, revisiones…).
+    payload["nombre"] = db_user.get("nombre") or db_user.get("name") or payload.get("nombre") or db_user.get("email")
     payload["rol"] = db_user.get("rol")
     payload["access_level"] = resolved_access_level({**db_user, "capabilities": payload["capabilities"]})
     payload["must_change_password"] = db_user.get("must_change_password", False) is True

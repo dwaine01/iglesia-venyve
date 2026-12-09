@@ -304,9 +304,14 @@ async def add_context(views: list[dict], docs: list[dict]) -> list[dict]:
             cell_ids.add(m["cell_id"])
     cnames = {c["cell_id"]: c.get("name") async for c in db.cells.find({"cell_id": {"$in": list(cell_ids)}}, {"_id": 0, "cell_id": 1, "name": 1})} if cell_ids else {}
     by_id = {d["submission_id"]: d for d in docs}
+    missing = {d.get("author_person_id") for d in docs if not d.get("author_name") and d.get("author_person_id")}
+    from front_groups import person_names as _names
+    author_names = await _names(missing) if missing else {}
     for view in views:
         d = by_id.get(view["submission_id"]) or {}
         pid = d.get("author_person_id")
+        if not view.get("author_name") and pid:
+            view["author_name"] = author_names.get(pid)
         cell = (d.get("answers") or {}).get("celula") or cells_by_person.get(pid)
         view["context"] = {"groups": groups_by_person.get(pid, []), "cell_id": cell, "cell_name": cnames.get(cell) if cell else None}
     return views

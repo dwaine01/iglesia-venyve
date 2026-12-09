@@ -49,6 +49,50 @@ async def recipients(target: str) -> list[str]:
     return [str(u["_id"]) for u in users if check({**u, "user_id": str(u["_id"])})]
 
 
+async def sender_profile(user_id: Optional[str], person_id: Optional[str]) -> dict:
+    """Nombre y desde qué función pide (su perfil): líder de grupo frontal, Puerta, célula, etc."""
+    from bson import ObjectId
+    name = None
+    user = await db.users.find_one({"_id": ObjectId(user_id)}, {"nombre": 1, "name": 1, "email": 1, "access_level": 1, "rol": 1, "person_id": 1}) if user_id and ObjectId.is_valid(user_id) else None
+    person_id = person_id or (user or {}).get("person_id")
+    if person_id and ObjectId.is_valid(person_id):
+        person = await db.persons.find_one({"_id": ObjectId(person_id)}, {"nombre": 1, "apellido": 1})
+        if person:
+            name = " ".join(filter(None, [person.get("nombre"), person.get("apellido")]))
+    name = name or (user or {}).get("nombre") or (user or {}).get("name") or (user or {}).get("email")
+    roles = []
+    if person_id:
+        led = await db.front_groups.find_one({"$or": [{"primary_leader_person_id": person_id}, {"co_leader_person_id": person_id}], "status": {"$ne": "archived"}}, {"_id": 0, "name": 1})
+        if led:
+            roles.append(f"Líder de {led.get('name') or 'un grupo frontal'}")
+        door = await db.door_assignments.find_one({"person_id": person_id, "active": True}, {"_id": 0, "door_key": 1})
+        if door:
+            d = await db.door_catalog.find_one({"door_key": door["door_key"]}, {"_id": 0, "number": 1})
+            roles.append(f"Puerta {(d or {}).get('number') or ''}".strip())
+        cell = await db.cell_role_assignments.find_one({"person_id": person_id, "active": True, "role": "cell_leader"}, {"_id": 0, "cell_id": 1})
+        if cell:
+            c = await db.cells.find_one({"cell_id": cell["cell_id"]}, {"_id": 0, "name": 1})
+            roles.append(f"Líder de célula {(c or {}).get('name') or ''}".strip())
+    if (user or {}).get("access_level") == "coordinador_general":
+        roles.insert(0, "Coordinación general")
+    return {"name": name, "role": " · ".join(roles) or None, "person_id": person_id}
+
+
+async def enrich(items: list[dict], docs: list[dict]) -> list[dict]:
+    by_id = {d["request_id"]: d for d in docs}
+    cache: dict = {}
+    for item in items:
+        d = by_id.get(item["request_id"]) or {}
+        if not item.get("from_name") or not item.get("from_role"):
+            key = (d.get("from_user_id"), d.get("from_person_id"))
+            if key not in cache:
+                cache[key] = await sender_profile(*key)
+            item["from_name"] = item.get("from_name") or cache[key]["name"]
+            item["from_role"] = item.get("from_role") or cache[key]["role"]
+            item["from_person_id"] = item.get("from_person_id") or cache[key]["person_id"]
+    return items
+
+
 def view(doc: dict) -> dict:
     today = date.today().isoformat()
     return {
@@ -56,7 +100,7 @@ def view(doc: dict) -> dict:
         "title": doc["title"], "detail": doc.get("detail"), "priority": doc.get("priority", "normal"), "priority_label": PRIORITY.get(doc.get("priority", "normal")),
         "due_date": doc.get("due_date"), "overdue": bool(doc.get("due_date") and doc["due_date"] < today and doc["status"] in ("open", "in_progress")),
         "status": doc["status"], "status_label": STATUS.get(doc["status"]), "answer": doc.get("answer"),
-        "from_name": doc.get("from_name"), "from_person_id": doc.get("from_person_id"), "person": doc.get("person"),
+        "from_name": doc.get("from_name"), "from_role": doc.get("from_role"), "from_person_id": doc.get("from_person_id"), "person": doc.get("person"),
         "created_at": iso(doc.get("created_at")), "answered_at": iso(doc.get("answered_at")), "answered_by_name": doc.get("answered_by_name"),
     }
 
@@ -83,16 +127,17 @@ async def person_card(person_id: Optional[str]) -> Optional[dict]:
 
 @router.post("", response_model=dict)
 async def create_request(payload: RequestInput, current_user: dict = Depends(get_current_user)):
+    sender = await sender_profile(current_user.get("user_id"), current_user.get("person_id"))
     doc = {"request_id": str(uuid.uuid4()), "target": payload.target, "title": payload.title.strip(), "detail": (payload.detail or "").strip() or None,
            "priority": payload.priority, "due_date": payload.due_date, "status": "open", "answer": None,
            "person": await person_card(payload.person_id),
-           "from_user_id": current_user["user_id"], "from_person_id": current_user.get("person_id"), "from_name": current_user.get("nombre"),
+           "from_user_id": current_user["user_id"], "from_person_id": sender["person_id"], "from_name": sender["name"], "from_role": sender["role"],
            "created_at": now_utc(), "updated_at": now_utc()}
     await db.leadership_requests.insert_one(dict(doc))
     try:
         from portal_notifications import notify_users
         urgent = "URGENTE · " if payload.priority == "alta" else ""
-        await notify_users(await recipients(payload.target), "leadership_request", f"{urgent}Nueva solicitud de {current_user.get('nombre') or 'un líder'}",
+        await notify_users(await recipients(payload.target), "leadership_request", f"{urgent}Nueva solicitud de {sender['name'] or 'un líder'}",
                            payload.title.strip(), "/mi-dia", {"request_id": doc["request_id"]})
     except Exception:  # noqa: BLE001
         logger.exception("No se pudo avisar la solicitud")
@@ -114,7 +159,7 @@ async def inbox(include_closed: bool = False, current_user: dict = Depends(get_c
     if not include_closed:
         query["status"] = {"$in": ["open", "in_progress"]}
     docs = await db.leadership_requests.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
-    items = [view(d) for d in docs]
+    items = await enrich([view(d) for d in docs], docs)
     items.sort(key=lambda x: (not x["overdue"], x["priority"] != "alta", x["due_date"] or "9999", x["created_at"] or ""))
     return {"items": items}
 
@@ -154,7 +199,8 @@ async def my_day(current_user: dict = Depends(get_current_user)):
     if not mine:
         raise HTTPException(status_code=403, detail="Solo la pastora y la coordinación general")
     today = date.today().isoformat()
-    open_requests = [view(d) for d in await db.leadership_requests.find({"target": {"$in": mine}, "status": {"$in": ["open", "in_progress"]}}, {"_id": 0}).to_list(300)]
+    open_docs = await db.leadership_requests.find({"target": {"$in": mine}, "status": {"$in": ["open", "in_progress"]}}, {"_id": 0}).to_list(300)
+    open_requests = await enrich([view(d) for d in open_docs], open_docs)
     blocks = []
 
     def block(key, label, count, link, detail=None, urgent=0):

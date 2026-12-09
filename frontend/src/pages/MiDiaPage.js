@@ -16,7 +16,7 @@ function RequestDetail({ r, onAnswered, onClose }) {
   const send = async (status) => {
     if (status === 'declined' && !note.trim()) { toast.error('Escribe por qué no procede'); return; }
     setBusy(status);
-    try { await axios.post(`${API}/api/leadership-requests/${r.request_id}/answer`, { status, answer: note.trim() || null }, getAuthHeaders()); toast.success(`Respondida. ${r.from_name || 'El líder'} recibe el aviso.`); onAnswered(); }
+    try { await axios.post(`${API}/api/leadership-requests/${r.request_id}/answer`, { status, answer: note.trim() || null }, getAuthHeaders()); toast.success(`Respondida. ${r.from_name || 'Quien la envió'} recibe el aviso.`); onAnswered(); }
     catch (e) { toast.error(apiErrorMessage(e, 'No se pudo responder')); } finally { setBusy(''); }
   };
   return (
@@ -24,7 +24,8 @@ function RequestDetail({ r, onAnswered, onClose }) {
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-xs font-semibold uppercase text-[#9A7A2F]">Solicitud de</p>
-          <p className="text-lg font-bold text-[#101D36]">{r.from_name || 'Un líder'}</p>
+          <p className="text-lg font-bold text-[#101D36]">{r.from_person_id ? <Link to={`/personas/${r.from_person_id}`} className="underline decoration-[#C8A951] underline-offset-4">{r.from_name || 'Ver perfil'}</Link> : (r.from_name || 'Nombre no disponible')}</p>
+          {r.from_role && <p className="text-sm text-[#9A7A2F]">{r.from_role}</p>}
         </div>
         <button type="button" onClick={onClose} className="min-h-10 rounded-lg border px-3 text-sm">Cerrar</button>
       </div>
@@ -48,7 +49,8 @@ function RequestTile({ r, onOpen }) {
   return (
     <button type="button" onClick={onOpen} className={`block w-full rounded-xl border-l-4 bg-white p-3 text-left shadow-sm transition hover:shadow-md ${r.overdue ? 'border-[#dc3c3d]' : r.priority === 'alta' ? 'border-[#fbb315]' : 'border-[#D9D4C7]'}`} data-testid={`request-${r.request_id}`}>
       <p className="text-xs text-slate-500">Solicitud de</p>
-      <p className="truncate text-[15px] font-bold text-[#101D36]">{r.from_name || 'Un líder'}</p>
+      <p className="truncate text-[15px] font-bold text-[#101D36]">{r.from_name || 'Nombre no disponible'}</p>
+      {r.from_role && <p className="truncate text-xs text-[#9A7A2F]">{r.from_role}</p>}
       <p className="mt-1 line-clamp-2 text-sm text-slate-800">{r.title}</p>
       <div className="mt-1.5 flex flex-wrap gap-1">
         {r.overdue && <span className="inline-flex items-center gap-1 rounded-full bg-[#fdecec] px-2 py-0.5 text-[11px] font-bold text-[#b42324]"><AlertOctagon className="h-3 w-3" />Vencida</span>}
