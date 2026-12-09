@@ -124,11 +124,22 @@ async def overview(current_user: dict = Depends(get_current_user)):
         from accountability import SYSTEM_VIEWER, build
         acc = await build(None, SYSTEM_VIEWER)
         rows, tot = acc["people"], acc["totals"]
-        c_total = sum(r["consolidation"]["total"] for r in rows)
-        c_red = sum(r["consolidation"]["overdue"] + r["consolidation"]["stalled"] for r in rows)
-        c_yellow = sum(r["consolidation"]["no_next"] for r in rows)
-        S["consolidation"] = measured("Consolidación", "/procesos/consolidacion", "Personas en consolidación con su próximo paso al día.",
-                                      {"green": max(0, c_total - c_red - c_yellow), "yellow": c_yellow, "red": c_red}, ("al día", "sin próximo paso", "atrasadas"), [], "personas")
+        # Mismas personas y reglas que el Panorama de Consolidación (para que los números coincidan).
+        from consolidation_panorama import is_unattended, load_population
+        from count_rules import CONSOLIDATION_OPEN, is_stalled
+        _, c_items, c_activity = await load_population(current_user, None, None, None, None)
+        c_open = [i for i in c_items if i.get("status") in CONSOLIDATION_OPEN]
+        c_red = c_yellow = 0
+        for i in c_open:
+            if is_unattended(i, c_activity, now) or is_stalled(i, (c_activity.get(i["enrollment_id"]) or {}).get("last"), now):
+                c_red += 1
+            elif i.get("status") == "active" and not i.get("next_action_at"):
+                c_yellow += 1
+        c_no_mentor = sum(1 for i in c_open if not i.get("mentor_person_id"))
+        S["consolidation"] = measured("Consolidación", "/procesos/consolidacion",
+                                      "Personas en Consolidación: con actividad al día, sin próximo paso, o paradas (sin atender o 7 días sin actividad).",
+                                      {"green": max(0, len(c_open) - c_red - c_yellow), "yellow": c_yellow, "red": c_red}, ("al día", "sin próximo paso", "paradas o sin atender"),
+                                      [f"{c_no_mentor} sin mentor"], "personas")
         from accountability import church_progress as _cp, person_state
         states = [person_state(p) for p in (await _cp())["people"].values()]
         no_tasks = states.count("none")

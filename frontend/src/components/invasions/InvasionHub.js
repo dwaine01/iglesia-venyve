@@ -258,7 +258,7 @@ export function InvasionHub({ showAction = false }) {
         {showAction && <InvasionHeaderActions />}
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className={`grid gap-3 ${(open.length > 0 || closed.length > 0) && upcoming.length > 0 ? 'lg:grid-cols-2' : ''}`}>
         {(open.length > 0 || closed.length > 0) && <section className="min-w-0 rounded-xl border border-[#E8E5DE] bg-white p-4" data-testid="invasion-requests">
           <h3 className="text-base font-semibold text-[#101D36]">{canCreate ? 'Solicitudes de invasión' : 'Mis solicitudes'}</h3>
           <ul className="mt-2 space-y-2">{[...open, ...closed].map((item) => {
@@ -282,9 +282,9 @@ export function InvasionHub({ showAction = false }) {
         {upcoming.length > 0 && <section className="min-w-0 rounded-xl border border-[#E8E5DE] bg-white p-4" data-testid="invasion-list">
           <h3 className="text-base font-semibold text-[#101D36]">Invasiones activas</h3>
           <ul className="mt-2 space-y-2">{upcoming.map((item) => (
-            <li key={item.campaign_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#EEECE6] p-3">
-              <button type="button" onClick={() => setSummaryId(item.campaign_id)} className="min-w-0 flex-1 text-left"><p className="truncate text-sm font-semibold text-[#101D36]">{item.name}</p><p className="text-xs text-slate-500">{item.location} · {formatDate(item.start_date)} → {formatDate(item.end_date)}</p>{counts[item.campaign_id] && <p className="mt-1 text-xs font-medium text-[#101D36]" data-testid={`invasion-counts-${item.campaign_id}`}>{counts[item.campaign_id].total} invitados · {counts[item.campaign_id].confirmed} confirmados · {counts[item.campaign_id].no_response} sin responder · {counts[item.campaign_id].attended} asistieron</p>}</button>
-              <div className="flex flex-wrap gap-2">
+            <li key={item.campaign_id} className="flex flex-col gap-3 rounded-lg border border-[#EEECE6] p-3 xl:flex-row xl:items-center xl:justify-between">
+              <button type="button" onClick={() => setSummaryId(item.campaign_id)} className="w-full min-w-0 text-left xl:w-auto xl:flex-1"><p className="truncate text-sm font-semibold text-[#101D36]">{item.name}</p><p className="text-xs text-slate-500">{item.location} · {formatDate(item.start_date)} → {formatDate(item.end_date)}</p>{counts[item.campaign_id] && <p className="mt-1 text-xs font-medium text-[#101D36]" data-testid={`invasion-counts-${item.campaign_id}`}>{counts[item.campaign_id].total} invitados · {counts[item.campaign_id].confirmed} confirmados · {counts[item.campaign_id].no_response} sin responder · {counts[item.campaign_id].attended} asistieron</p>}</button>
+              <div className="flex shrink-0 flex-wrap gap-2">
                 <Link to={`/invasiones/${item.campaign_id}/programa`} className="inline-flex min-h-11 items-center rounded-md border border-[#D9D4C7] px-4 text-sm font-semibold text-[#101D36]" data-testid={`invasion-program-${item.campaign_id}`}>Programa</Link>
                 {counts[item.campaign_id] && <Link to={`/invasiones/${item.campaign_id}/asistencia`} className="inline-flex min-h-11 items-center rounded-md border border-[#D9D4C7] px-4 text-sm font-semibold text-[#101D36]" data-testid={`invasion-attendance-${item.campaign_id}`}>Asistencia</Link>}
                 <Link to={`/invasiones/${item.campaign_id}/reporte`} className="inline-flex min-h-11 items-center rounded-md border border-[#D9D4C7] px-4 text-sm font-semibold text-[#101D36]" data-testid={`invasion-report-${item.campaign_id}`}>Reporte</Link>
