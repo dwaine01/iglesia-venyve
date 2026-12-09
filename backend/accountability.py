@@ -439,17 +439,22 @@ def health_of(overall: Optional[float], counts: dict, total: int) -> str:
     return "green"
 
 
+def person_state(p: Optional[dict]) -> str:
+    """green/yellow/red; «none» = todavía no tiene tareas que medir (no cuenta como «bien»)."""
+    if not p or (p.get("color", "green") == "green" and p.get("overall") is None):
+        return "none"
+    return p.get("color", "green")
+
+
 def summarize(person_ids: list[str], progress: dict) -> dict:
-    """Salud de un grupo = cuánta de su gente está al día: verdes cuentan completo, amarillos la mitad.
-    (Antes era el promedio del avance, y quien aún no tiene tareas no contaba: 8 al día y 2 con
-    tareas vencidas salía 0%.)"""
-    counts = {"red": 0, "yellow": 0, "green": 0}
+    """Salud de un grupo = cuánta de su gente CON TAREAS está al día: verdes cuentan completo,
+    amarillos la mitad, rojos nada. Quien aún no tiene tareas va aparte («sin tareas aún»)."""
+    counts = {"red": 0, "yellow": 0, "green": 0, "none": 0}
     for pid in person_ids:
-        p = progress.get(pid)
-        counts[(p or {}).get("color", "green")] += 1
-    total = sum(counts.values())
-    overall = round(100 * (counts["green"] + 0.5 * counts["yellow"]) / total, 1) if total else None
-    return {"overall": overall, "counts": counts, "total": len(person_ids), "health": health_of(overall, counts, len(person_ids))}
+        counts[person_state(progress.get(pid))] += 1
+    measured = counts["green"] + counts["yellow"] + counts["red"]
+    overall = round(100 * (counts["green"] + 0.5 * counts["yellow"]) / measured, 1) if measured else None
+    return {"overall": overall, "counts": counts, "total": len(person_ids), "measured": measured, "health": health_of(overall, counts, measured)}
 
 
 async def group_summary(group: dict, progress: dict, with_branch: bool = True) -> dict:
@@ -535,8 +540,8 @@ async def leaders_tree(group_id: Optional[str] = None, current_user: dict = Depe
         children = await db.front_groups.find({**live, "parent_group_id": group_id}, {"_id": 0}).sort("name", 1).to_list(200)
         members = [m for m in await db.front_group_assignments.distinct("person_id", {"front_group_id": group_id, "active": True}) if m]
         names = await person_names(set(members))
-        member_rows = sorted([{**(progress.get(pid) or {"person_id": pid, "overall": None, "band": None, "color": "green"}), "name": names.get(pid) or "Persona"} for pid in members],
-                             key=lambda x: ({"red": 0, "yellow": 1, "green": 2}[x["color"]], x["overall"] if x["overall"] is not None else 101))
+        member_rows = sorted([{**(progress.get(pid) or {"person_id": pid, "overall": None, "band": None}), "color": person_state(progress.get(pid)), "name": names.get(pid) or "Persona"} for pid in members],
+                             key=lambda x: ({"red": 0, "yellow": 1, "green": 2, "none": 3}[x["color"]], x["overall"] if x["overall"] is not None else 101))
         cells = await db.cells.find({"front_group_id": group_id, "status": {"$in": ["planned", "active", "paused"]}}, {"_id": 0}).to_list(100)
         parent = group.get("parent_group_id")
         if parent and whole:

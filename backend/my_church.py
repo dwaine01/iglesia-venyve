@@ -80,7 +80,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
                                ("van bien", "vigilar", "necesitan ayuda"),
                                ["Más atrasado: equipo de " + (worst[0].get("leaders") or worst[0].get("name") or "—")] if worst else [], "equipos")
         for g in worst[:3]:
-            alert("red", "Grupos frontales", f"Equipo de {g.get('leaders') or g.get('name') or '—'}: {g['overall'] if g['overall'] is not None else '—'}% de avance, {g['counts']['red']} personas atrasadas",
+            alert("red", "Grupos frontales", f"Equipo de {g.get('leaders') or g.get('name') or '—'}: {g['overall'] if g['overall'] is not None else '—'}% de su gente al día, {g['counts']['red']} con tareas vencidas",
                   f"/como-van-mis-lideres?grupo={g['front_group_id']}")
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: grupos")

@@ -12,9 +12,9 @@ const HEALTH = {
   green: { label: 'Va bien', icon: CheckCircle2, cls: 'bg-[#e8f8eb] text-[#067a19]', border: 'border-[#0aac23]' },
   yellow: { label: 'Atención', icon: TriangleAlert, cls: 'bg-[#fff6dd] text-[#8a5a00]', border: 'border-[#fbb315]' },
   red: { label: 'Necesita ayuda', icon: AlertOctagon, cls: 'bg-[#fdecec] text-[#b42324]', border: 'border-[#dc3c3d]' },
-  none: { label: 'Sin datos', icon: CircleDashed, cls: 'bg-slate-100 text-slate-600', border: 'border-slate-300' },
+  none: { label: 'Sin tareas aún', icon: CircleDashed, cls: 'bg-slate-100 text-slate-600', border: 'border-slate-300' },
 };
-const SEG = { green: '#0aac23', yellow: '#fbb315', red: '#dc3c3d' };
+const SEG = { green: '#0aac23', yellow: '#fbb315', red: '#dc3c3d', none: '#cbd5e1' };
 
 function HealthBadge({ health }) {
   const h = HEALTH[health] || HEALTH.none; const Icon = h.icon;
@@ -24,16 +24,17 @@ function HealthBadge({ health }) {
 // Barra apilada: cuántas personas van bien / atención / necesitan ayuda (con números visibles).
 function PeopleBar({ counts, total }) {
   if (!total) return <p className="text-xs text-slate-500">Sin integrantes todavía</p>;
-  const parts = ['green', 'yellow', 'red'].filter((k) => counts[k] > 0);
+  const parts = ['green', 'yellow', 'red', 'none'].filter((k) => counts[k] > 0);
   return (
     <div>
-      <div className="flex h-3 gap-[2px] overflow-hidden rounded-full" role="img" aria-label={`${counts.green} van bien, ${counts.yellow} en atención, ${counts.red} necesitan ayuda`}>
+      <div className="flex h-3 gap-[2px] overflow-hidden rounded-full" role="img" aria-label={`${counts.green} van bien, ${counts.yellow} en atención, ${counts.red} necesitan ayuda, ${counts.none || 0} sin tareas aún`}>
         {parts.map((k) => <div key={k} style={{ width: `${(100 * counts[k]) / total}%`, background: SEG[k] }} className="h-3 first:rounded-l-full last:rounded-r-full" />)}
       </div>
       <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-600">
         <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3 text-[#067a19]" />{counts.green} bien</span>
         <span className="inline-flex items-center gap-1"><TriangleAlert className="h-3 w-3 text-[#8a5a00]" />{counts.yellow} atención</span>
         <span className="inline-flex items-center gap-1"><AlertOctagon className="h-3 w-3 text-[#b42324]" />{counts.red} necesitan ayuda</span>
+        {counts.none > 0 && <span className="inline-flex items-center gap-1"><CircleDashed className="h-3 w-3 text-slate-500" />{counts.none} sin tareas aún</span>}
       </p>
     </div>
   );
@@ -166,7 +167,7 @@ export default function LideresPage() {
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
         {data && !data.group && data.church && <section className="rounded-2xl bg-white p-4 shadow-sm">
           <p className="text-sm font-semibold text-slate-600">Toda la iglesia · responsables al día ({data.church.total} en total)</p>
-          <p className="text-xs text-slate-500">Responsables = quienes tienen tareas en la plataforma (integrantes de grupos frontales, mentores, encargados). «Bien» = no tiene nada vencido ni tarde; «necesitan ayuda» = tiene algo vencido (reporte, seguimiento, consolidación, trabajo o examen).</p>
+          <p className="text-xs text-slate-500">«Bien» = tiene tareas y no tiene nada vencido ni tarde; «necesitan ayuda» = tiene algo vencido (reporte, seguimiento, consolidación, trabajo o examen); «sin tareas aún» = todavía no se le ha asignado nada que medir.</p>
           <div className="mt-1 flex items-center gap-2"><span className="text-3xl font-extrabold text-[#101D36]">{data.church.overall ?? '—'}{data.church.overall !== null ? '%' : ''}</span><HealthBadge health={data.church.health} /></div>
           <div className="mt-2"><PeopleBar counts={data.church.counts} total={data.church.total} /></div>
         </section>}
@@ -194,7 +195,7 @@ export default function LideresPage() {
         </section>}
         {data?.whole_church && !groupId && <OtherLeaders />}
         {data && !data.groups.length && !data.members.length && !(data.cells || []).length && <p className="rounded-2xl bg-white p-4 text-slate-600">No hay equipos para mostrar.</p>}
-        <p className="text-xs text-slate-500">El porcentaje de cada equipo es cuánta de su gente está al día: quien no tiene nada vencido cuenta completo, quien tiene algo tarde cuenta la mitad y quien tiene algo vencido no cuenta. Rojo: menos de 70% o un tercio del equipo necesita ayuda. Amarillo: menos de 80% o alguien necesita ayuda. Al tocar una persona ves su avance completo (exámenes, formularios, seguimiento, Consolidación y trabajos). Una célula activa sin reporte B-02 en 14 días sale en rojo. En ministerios y departamentos, la salud sale del avance de sus líderes; si no tiene líder asignado, sale en amarillo.</p>
+        <p className="text-xs text-slate-500">El porcentaje de cada equipo es cuánta de su gente con tareas está al día: quien no tiene nada vencido cuenta completo, quien tiene algo tarde cuenta la mitad y quien tiene algo vencido no cuenta. Quien todavía no tiene tareas sale en gris («sin tareas aún») y no cuenta ni a favor ni en contra. Rojo: menos de 70% o un tercio del equipo necesita ayuda. Amarillo: menos de 80% o alguien necesita ayuda. Al tocar una persona ves su avance completo (exámenes, formularios, seguimiento, Consolidación y trabajos). Una célula activa sin reporte B-02 en 14 días sale en rojo. En ministerios y departamentos, la salud sale del avance de sus líderes; si no tiene líder asignado, sale en amarillo.</p>
       </main>
     </div>
   );
