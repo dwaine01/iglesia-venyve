@@ -28,7 +28,7 @@ import { ContextGuideButton } from './guides/ContextGuideButton';
 import { FloatingLibraryScanButton } from './library/FloatingLibraryScanButton';
 import { resolveRouteGuide } from './guides/guideRouteMap';
 import { BRAND } from '../config/brand';
-import { canManageBaptismEvents, canManageDedicationEvents, canViewCare, canViewFinanceModule, canViewFormation, canViewFrontGroups, canViewGeo, canViewLeadership, canViewLibraryModule, canViewOperations, canAccessCampaignOperator, canAccessOutreach, canCreateOutreachCampaign, canViewPastoralFrontGroup, canViewProcesses, canViewCellular, canViewDoors, canViewDirectory, canManageInvitationCodes, canWriteEvangelismLog, canViewPresentationManual, hasAnyCapability, hasCapability, isGeneralCoordinator, isPastoralAuthority } from '../lib/accessControl';
+import { canManageBaptismEvents, canManageDedicationEvents, canViewCare, canViewFinanceModule, canViewFormation, canViewFrontGroups, canViewGeo, canViewLeadership, canViewLibraryModule, canViewOperations, canAccessCampaignOperator, canAccessOutreach, canCreateOutreachCampaign, canViewPastoralFrontGroup, canViewProcesses, canViewCellular, canViewDoors, canViewDirectory, canWriteEvangelismLog, canViewPresentationManual, hasAnyCapability, hasCapability, isGeneralCoordinator, isPastoralAuthority } from '../lib/accessControl';
 import { useBoardAccess } from '../hooks/useBoardAccess';
 import { useMentorAccess } from '../hooks/useMentorAccess';
 const LOGO_URL = LOGO_IGLESIA;
@@ -205,7 +205,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
   ) && (
     !['/personas', '/directorio', '/ministerios'].includes(item.to) || canViewDirectory(user)
   ) && (
-    item.to !== '/codigos' || canManageInvitationCodes(user)
+    item.to !== '/codigos' // los códigos de invitación ya no se usan: las cuentas las crea la administración
   ) && (
     item.to !== '/bitacora' || canWriteEvangelismLog(user)
   ) && (

@@ -16,7 +16,8 @@ import { BRAND, SPIRITUAL_QUOTES } from '../config/brand';
 const LOGO_URL = LOGO_IGLESIA;
 
 export default function LoginPage() {
-  const [isRegister, setIsRegister] = useState(false);
+  // Nadie se registra solo: las cuentas las crea la administración.
+  const [isRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [nombre, setNombre] = useState('');
@@ -334,15 +335,9 @@ export default function LoginPage() {
                     </div>
                   )}
 
-                  <div className="mt-4 text-center">
-                    <button
-                      onClick={() => setIsRegister(!isRegister)}
-                      className="text-xs md:text-sm text-white/45 hover:text-[#C8A951] transition-colors"
-                      data-testid="toggle-auth-mode"
-                    >
-                      {isRegister ? 'Ya tengo cuenta. Iniciar sesión' : 'No tengo cuenta. Registrarme'}
-                    </button>
-                  </div>
+                  <p className="mt-4 text-center text-xs md:text-sm text-white/45" data-testid="no-account-help">
+                    ¿No tienes cuenta? Pídela a la coordinación de la iglesia: ellos te crean el acceso y te envían un enlace para tu contraseña.
+                  </p>
                 </div>
               </aside>
             </div>

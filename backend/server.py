@@ -1131,7 +1131,10 @@ async def compute_leader_aggregate_status(personas: list) -> dict:
 # --- Auth Routes ---
 @app.post("/api/auth/register")
 async def register(user: UserRegister):
-    """Registro público.
+    # CERRADO: nadie se crea su propia cuenta. Las cuentas las crea la administración (pastora,
+    # coordinación general o quien tenga Gestión de accesos) y la persona recibe un enlace para su contraseña.
+    raise HTTPException(status_code=403, detail="Las cuentas las crea la administración de la iglesia (pastora o coordinación general). Pide tu acceso y te enviarán un enlace para crear tu contraseña.")
+    """Registro público (ya no se usa).
     - Si se provee invite_code: el codigo determina rol y leader_id
         (pastor master -> pastor; pastor -> lider; lider -> persona).
     - Sin invite_code: solo se permite Persona; roles institucionales requieren asignación.
@@ -1257,6 +1260,7 @@ async def _create_unique_code(length: int = 8, max_attempts: int = 10) -> str:
 
 @app.post("/api/invite-codes")
 async def create_invite_code(body: InviteCodeCreate, authorization: Optional[str] = Header(None)):
+    raise HTTPException(status_code=410, detail="Los códigos de invitación ya no se usan: las cuentas las crea la administración en «Activar líderes» o «Gestión de accesos».")
     """Genera un codigo de invitacion.
     - Pastor master / pastor  -> genera codigos para LIDER (nuevo lider no queda vinculado a nadie)
     - Lider                   -> genera codigos para PERSONA (queda vinculada a este lider)
