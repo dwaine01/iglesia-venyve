@@ -66,7 +66,9 @@ function ExamResults({ examId }) {
   const fold = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const test = { all: () => true, pending: (p) => p.best_pct === null, reinforce: (p) => p.best_pct !== null && p.best_pct < 70, passed: (p) => p.best_pct !== null && p.best_pct >= 70 };
   const count = (key) => data.people.filter(test[key]).length;
-  const shown = data.people.filter(test[filter]).filter((p) => !query.trim() || fold(p.name).includes(fold(query.trim())));
+  // De la mejor nota a la más baja (verdes primero); quienes no lo han hecho van al final.
+  const shown = data.people.filter(test[filter]).filter((p) => !query.trim() || fold(p.name).includes(fold(query.trim())))
+    .sort((a, b) => (b.best_pct ?? -1) - (a.best_pct ?? -1) || (a.name || '').localeCompare(b.name || ''));
   return (
     <div className="space-y-4" data-testid="exam-results">
       <div className="rounded-2xl bg-white p-4 shadow-sm">
