@@ -1,7 +1,7 @@
 import {
   Activity, Award, Baby, BarChart3, BookHeart, BookMarked, BookOpen, Bus, Calendar, Church, CircleHelp,
   ClipboardCheck, ClipboardList, Compass, Crown, DatabaseBackup, DatabaseZap, DoorOpen, Droplets, FlaskConical, Footprints, Gauge, Gavel, GitMerge,
-  GraduationCap, HeartHandshake, IdCard, Landmark, MapPinned, Network, Presentation, RadioTower, Search, ShieldCheck, Home, Trash2, UserPlus, Users,
+  GraduationCap, Heart, HeartHandshake, IdCard, Landmark, MapPinned, Network, Presentation, RadioTower, Search, ShieldCheck, Home, Trash2, UserPlus, Users,
 } from 'lucide-react';
 
 // Centros de la pastora: en vez de 47 botones, 8 puertas de entrada. Nada se pierde:
@@ -30,6 +30,7 @@ export const HUBS = {
       ['/liderazgo', Award, 'Liderazgo', 'Desarrollo de líderes'],
       ['/directorio', Search, 'Directorio de talentos', 'Dones y habilidades de la gente'],
       ['/ministerios', Church, 'Ministerios', 'Ministerios y sus integrantes'],
+      ['/parejas', Heart, 'Ministerio de Parejas', 'Todas las parejas y unir esposo con esposa'],
     ],
   },
   ruta: {
