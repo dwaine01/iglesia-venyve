@@ -1,0 +1,68 @@
+import React, { useEffect, useState } from 'react';
+import axios from 'axios';
+import { Link } from 'react-router-dom';
+import { Activity, AlertOctagon, CheckCircle2, Clock, TriangleAlert } from 'lucide-react';
+
+import { useAuth } from '../../context/AuthContext';
+import { BandBadge } from '../exams/examUi';
+
+// «¿Cómo voy?»: qué tanto aprende la persona y qué tanto responde a lo que se le asigna.
+// Barras de magnitud en un solo tono; el estado general lleva ícono y texto.
+function Bar({ label, value }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2 text-sm"><span className="text-slate-700">{label}</span><b className="text-[#101D36]">{value === null || value === undefined ? 'Sin datos' : `${value}%`}</b></div>
+      <div className="mt-1 h-2.5 rounded-full bg-[#EEECE6]" role="img" aria-label={`${label}: ${value ?? 'sin datos'}%`}>
+        {value !== null && value !== undefined && <div className="h-2.5 rounded-full bg-[#101D36]" style={{ width: `${Math.max(2, Math.min(100, value))}%` }} />}
+      </div>
+    </div>
+  );
+}
+
+export function ProgressCard({ personId, title }) {
+  const { API, getAuthHeaders, user } = useAuth();
+  const [data, setData] = useState(null);
+  const [hidden, setHidden] = useState(false);
+  const own = user?.person_id === personId;
+  useEffect(() => {
+    if (!personId) return;
+    axios.get(`${API}/api/accountability/person/${personId}`, getAuthHeaders()).then((res) => setData(res.data)).catch(() => setHidden(true));
+  }, [API, getAuthHeaders, personId]);
+  if (hidden || !data || !data.has_data) return null;
+  const row = data.row;
+  const pending = row ? [
+    [row.forms.overdue + row.requests.overdue, 'formularios vencidos'],
+    [row.visits.red, 'personas sin seguimiento'],
+    [row.consolidation.overdue + row.consolidation.stalled, 'atrasos en Consolidación'],
+    [row.work.overdue + row.work.not_done, 'trabajos sin hacer'],
+    [row.exams.overdue, 'exámenes sin presentar'],
+  ].filter(([n]) => n > 0) : [];
+  return (
+    <section className="rounded-2xl border border-[#E8E5DE] bg-white p-4 shadow-sm" data-testid="progress-card">
+      <h2 className="flex items-center gap-2 text-base font-bold text-[#101D36]"><Activity className="h-5 w-5 text-[#9A7A2F]" />{title || (own ? '¿Cómo voy?' : 'Avance de la persona')}</h2>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <span className="text-4xl font-extrabold text-[#101D36]">{data.overall ?? '—'}{data.overall !== null && data.overall !== undefined ? '%' : ''}</span>
+        <BandBadge band={data.band} />
+      </div>
+      <p className="text-xs text-slate-500">Promedio de lo que aplica: exámenes, formularios, seguimiento, Consolidación y trabajos.</p>
+      <div className="mt-3 space-y-2.5">{Object.entries(data.parts).map(([key, part]) => <Bar key={key} label={part.label} value={part.pct} />)}</div>
+      {data.exam_points?.length > 0 && <div className="mt-3 border-t border-[#EEECE6] pt-2">
+        <p className="text-xs font-bold uppercase text-slate-500">Exámenes</p>
+        <ul className="mt-1 space-y-1 text-sm">{data.exam_points.map((e) => (
+          <li key={e.exam_id} className="flex flex-wrap items-center gap-x-2">
+            <span className="min-w-0 flex-1 truncate">{e.title}</span>
+            {e.presented ? <span className="inline-flex items-center gap-1 text-[#067a19]"><CheckCircle2 className="h-3.5 w-3.5" />Presentó</span> : <span className="inline-flex items-center gap-1 text-[#b42324]"><AlertOctagon className="h-3.5 w-3.5" />No presentó</span>}
+            {e.presented && (e.on_time ? <span className="inline-flex items-center gap-1 text-[#067a19]"><Clock className="h-3.5 w-3.5" />A tiempo</span> : <span className="inline-flex items-center gap-1 text-[#8a5a00]"><Clock className="h-3.5 w-3.5" />Tarde</span>)}
+            <b>{e.points} pts</b>
+          </li>
+        ))}</ul>
+        <p className="mt-1 text-[11px] text-slate-500">Cada examen: 20 por presentarlo + 20 por hacerlo a tiempo + 60 × la nota.</p>
+      </div>}
+      {pending.length > 0 && <div className="mt-3 rounded-xl bg-[#fff6dd] p-3 text-sm text-[#8a5a00]">
+        <p className="flex items-center gap-1 font-semibold"><TriangleAlert className="h-4 w-4" />{own ? 'Te falta' : 'Le falta'}</p>
+        <ul className="mt-1 list-disc pl-5">{pending.map(([n, label]) => <li key={label}>{n} {label}</li>)}</ul>
+        {own && <Link to="/mi-inicio" className="mt-1 inline-block font-semibold underline">Ir a Mi inicio</Link>}
+      </div>}
+    </section>
+  );
+}

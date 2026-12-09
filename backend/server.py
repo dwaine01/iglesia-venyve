@@ -672,6 +672,8 @@ from accountability import router as accountability_router
 app.include_router(accountability_router)
 from exams import router as exams_router, ensure_indexes as exams_ensure
 app.include_router(exams_router)
+from front_group_cells import router as front_group_cells_router
+app.include_router(front_group_cells_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog

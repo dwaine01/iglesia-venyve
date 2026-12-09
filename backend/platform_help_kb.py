@@ -410,6 +410,31 @@ ARTICLES = [
         "answer": "En «Mi Célula» ves tu célula, sus integrantes y reuniones. El reporte semanal es el B-02 en Formularios CAP: la asistencia y los datos de la célula ya vienen llenos.",
         "link": {"to": "/celulas/dashboard", "label": "Abrir Mi Célula"},
     },
+    {
+        "id": "crear-celula", "category": "celulas", "audience": ["lider_grupo", "coordinacion"],
+        "title": "¿Cómo creo una célula desde mi grupo frontal?",
+        "keywords": ["crear celula", "crear célula", "abrir celula", "nueva celula", "anfitrion", "anfitrión", "casa", "integrantes de la celula"],
+        "answer": "Abre «Mis células» (o el botón en tu grupo en Mi inicio) y toca «Crear célula». Llena nombre, día y hora, cuántos caben, la dirección y referencia de la casa, el anfitrión, quién la dirige y los integrantes desde Persona 360.",
+        "steps": [
+            "La célula nace «En formación»: ya puedes agregar gente y reportar reuniones.",
+            "La pastora o la coordinación general la aprueban (B-01) y pasa a «Activa».",
+            "Cuando llega alguien nuevo, entra a la célula → «Nueva persona», llena sus datos y queda como integrante (si ya existe en Persona 360, te lo muestra para no duplicar).",
+            "Para reportar la reunión toca «B-02 · Reporte semanal de la reunión»: la célula ya viene escogida.",
+        ],
+        "link": {"to": "/mis-celulas", "label": "Abrir Mis células"},
+    },
+    {
+        "id": "como-voy", "category": "inicio", "audience": ["todos"],
+        "title": "¿Cómo sé si voy bien? (mi avance)",
+        "keywords": ["como voy", "mi avance", "estadisticas", "estadísticas", "progreso", "puntos", "puntuacion", "voy bien", "voy mal", "salud"],
+        "answer": "En Mi inicio y en tu perfil está «¿Cómo voy?»: un porcentaje general con su nivel (Excelente, Muy bien, Aprobado o Necesita reforzar) y una barra por cada cosa: exámenes, formularios entregados, seguimiento a personas, Consolidación y trabajos.",
+        "steps": [
+            "Exámenes: 20 puntos por presentarlo, 20 por hacerlo a tiempo y 60 según tu nota.",
+            "Abajo te dice qué te falta para mejorar.",
+            "La pastora, la coordinación y tu líder de rama ven el mismo avance en tu perfil.",
+        ],
+        "link": {"to": "/mi-inicio", "label": "Ver mi avance"},
+    },
     # ------------------------------------------------------------------ coordinación
     {
         "id": "crear-usuario", "category": "coordinacion", "audience": ["coordinacion"],

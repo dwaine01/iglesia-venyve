@@ -56,12 +56,16 @@ def classify_person(row: dict) -> tuple[str, int]:
 
 @router.get("", response_model=dict)
 async def accountability(current_user: dict = Depends(get_current_user)):
-    from cap_forms_schedule import iso_dt, obligations, person_names, viewer_scope, today
-    from cap_forms_catalog import FORMS_BY_CODE
-
+    from cap_forms_schedule import viewer_scope
     scope = await viewer_scope(current_user)
     if scope is not None and not scope:
         raise HTTPException(status_code=403, detail="Esto lo ven la pastora, la coordinación general, Consolidación y los líderes de grupo frontal")
+    return await build(scope, current_user)
+
+
+async def build(scope: Optional[set], current_user: dict) -> dict:
+    from cap_forms_schedule import iso_dt, obligations, person_names, today
+    from cap_forms_catalog import FORMS_BY_CODE
 
     people: dict[str, dict] = {}
     counted_people: dict[str, set] = defaultdict(set)  # mentor → personas/expedientes ya contados (no repetir)
@@ -273,3 +277,83 @@ async def accountability(current_user: dict = Depends(get_current_user)):
         "consolidation_behind": sum(r["consolidation"]["overdue"] + r["consolidation"]["stalled"] for r in rows),
     }
     return {"scope": "iglesia" if scope is None else "mi_rama", "totals": totals, "people": rows[:500]}
+
+
+# ------------------------------------------------------------------ avance personal
+SYSTEM_VIEWER = {"user_id": "system", "rol": "pastor", "person_id": None, "nombre": "Sistema"}
+
+
+def pct(part: float, whole: float) -> Optional[float]:
+    return round(100 * part / whole, 1) if whole else None
+
+
+def progress_scores(r: dict, exam_avg: Optional[float]) -> dict:
+    """Cuánto aprende y cuánto responde a lo que se le asigna, en porcentajes (0–100)."""
+    f, v, w, c = r["forms"], r["visits"], r["work"], r["consolidation"]
+    parts = {
+        "aprendizaje": {"label": "Aprendizaje (exámenes: presentó, a tiempo y nota)", "pct": exam_avg},
+        "formularios": {"label": "Formularios entregados", "pct": pct(f["delivered"], f["expected"] + r["requests"]["overdue"])},
+        "seguimiento": {"label": "Seguimiento a personas al día", "pct": pct(v["green"], v["total"])},
+        "consolidacion": {"label": "Consolidación al día", "pct": pct(c["total"] - c["overdue"] - c["stalled"], c["total"])},
+        "trabajos": {"label": "Trabajos hechos", "pct": pct(w["done"], w["done"] + w["not_done"] + w["overdue"] + w["excused"])},
+    }
+    values = [p["pct"] for p in parts.values() if p["pct"] is not None]
+    overall = round(sum(values) / len(values), 1) if values else None
+    from exams_catalog import band
+    return {"overall": overall, "band": band(overall) if overall is not None else None, "parts": parts}
+
+
+async def exam_learning(person_id: str, exams: list[dict]) -> tuple[list[dict], Optional[float]]:
+    """Puntos de aprendizaje por examen (0–100):
+    20 por presentarlo + 20 por hacerlo a tiempo (antes de la fecha límite) + 60 × su nota.
+    Un examen vencido y no presentado vale 0; uno sin vencer y sin presentar todavía no cuenta."""
+    from cap_forms_schedule import today
+    from exams import EXAMS, audience_people, exam_settings
+    by_exam: dict[str, dict] = {}
+    for e in exams:
+        cur = by_exam.get(e["exam_id"])
+        if not cur or e["pct"] > cur["pct"]:
+            by_exam[e["exam_id"]] = e
+    first_at = {}
+    for e in exams:
+        first_at.setdefault(e["exam_id"], e.get("created_at"))
+    out = []
+    for exam in EXAMS:
+        settings = await exam_settings(exam["exam_id"])
+        due = settings.get("due_date")
+        taken = by_exam.get(exam["exam_id"])
+        in_audience = person_id in await audience_people(exam)
+        if not taken:
+            if in_audience and due and due < today().isoformat():
+                out.append({"exam_id": exam["exam_id"], "title": exam["title"], "presented": False, "on_time": False, "grade": 0, "points": 0})
+            continue
+        at = first_at.get(exam["exam_id"])
+        day = at.date().isoformat() if hasattr(at, "date") else str(at or "")[:10]
+        on_time = not due or (bool(day) and day <= due)
+        points = round(20 + (20 if on_time else 0) + 0.6 * taken["pct"], 1)
+        out.append({"exam_id": exam["exam_id"], "title": exam["title"], "presented": True, "on_time": on_time, "grade": taken["pct"], "points": points})
+    avg = round(sum(x["points"] for x in out) / len(out), 1) if out else None
+    return out, avg
+
+
+@router.get("/person/{person_id}", response_model=dict)
+async def person_progress(person_id: str, current_user: dict = Depends(get_current_user)):
+    """Avance de una persona: la propia persona, la pastora, la coordinación o su líder de rama."""
+    from cap_forms_schedule import viewer_scope
+    if person_id != current_user.get("person_id"):
+        scope = await viewer_scope(current_user)
+        if scope is not None and person_id not in scope:
+            raise HTTPException(status_code=403, detail="Sin acceso al avance de esta persona")
+    data = await build({person_id}, SYSTEM_VIEWER)
+    row = next((r for r in data["people"] if r["person_id"] == person_id), None)
+    exams = await db.exam_results.find({"person_id": person_id, "superseded": {"$ne": True}}, {"_id": 0, "exam_id": 1, "pct": 1, "created_at": 1}).sort("created_at", 1).to_list(200)
+    exam_points, exam_avg = await exam_learning(person_id, exams)
+    best = {e["exam_id"] for e in exams}
+    if not row:
+        from exams_catalog import band
+        return {"person_id": person_id, "has_data": bool(best) or bool(exam_points), "exam_points": exam_points, "overall": exam_avg, "band": band(exam_avg) if exam_avg is not None else None,
+                "parts": {"aprendizaje": {"label": "Aprendizaje (exámenes)", "pct": exam_avg}}, "color": "green", "row": None,
+                "exam_history": [{"pct": e["pct"], "at": e["created_at"].isoformat() if hasattr(e.get("created_at"), "isoformat") else e.get("created_at")} for e in exams]}
+    scores = progress_scores(row, exam_avg)
+    return {"person_id": person_id, "has_data": True, "exam_points": exam_points, **scores, "color": row["color"], "row": row,
+            "exam_history": [{"pct": e["pct"], "at": e["created_at"].isoformat() if hasattr(e.get("created_at"), "isoformat") else e.get("created_at")} for e in exams]}

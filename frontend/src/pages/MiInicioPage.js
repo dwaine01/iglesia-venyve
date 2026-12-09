@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
 import {
-  Bell, BookMarked, Check, ChevronDown, ChevronRight, CircleHelp, DoorOpen, GraduationCap, ClipboardList, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, Phone, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
+  Bell, BookMarked, Check, ChevronDown, ChevronRight, CircleHelp, DoorOpen, GraduationCap, ClipboardList, Home as HomeIcon, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, Phone, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -12,6 +12,7 @@ import { canPromptInstall, isInstalled, isIOS, onInstallAvailability, promptInst
 import { enablePush, pushSupported } from '../lib/pushNotifications';
 import { MyFrontGroupsCard } from '../components/front-groups/MyFrontGroupsCard';
 import { VisitDutyPanel } from '../components/front-groups/VisitDutyPanel';
+import { ProgressCard } from '../components/progress/ProgressCard';
 import { FollowupHealthPanel } from '../components/front-groups/FollowupHealthPanel';
 import { ReportBox, ReportLine } from '../components/front-groups/ReportBox';
 import { CompliancePanel } from '../components/cap-forms/CompliancePanel';
@@ -252,6 +253,7 @@ function LedGroupCard({ group, onChanged }) {
         <button type="button" onClick={() => toggle('note')} aria-expanded={panel === 'note'} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold ${panel === 'note' ? 'bg-[#101D36] text-white' : 'border-2 border-[#D9CFB4] text-[#7A5F22]'}`} data-testid={`home-led-note-${group.front_group_id}`}><MessageCircle className="h-5 w-5" />Mandar mensaje al grupo</button>
         <button type="button" onClick={() => toggle('reports')} aria-expanded={panel === 'reports'} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold ${panel === 'reports' ? 'bg-[#101D36] text-white' : 'border-2 border-[#D9CFB4] text-[#7A5F22]'}`} data-testid={`home-led-reports-${group.front_group_id}`}><ClipboardList className="h-5 w-5" />¿Quién entregó sus reportes?</button>
         <button type="button" onClick={() => toggle('health')} aria-expanded={panel === 'health'} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold ${panel === 'health' ? 'bg-[#101D36] text-white' : 'border-2 border-[#D9CFB4] text-[#7A5F22]'}`} data-testid={`home-led-health-${group.front_group_id}`}><Gauge className="h-5 w-5" />¿Cómo va el seguimiento de mis mentores?</button>
+        <Link to="/mis-celulas" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-[#101D36] text-[15px] font-semibold text-[#101D36]" data-testid="home-cells"><HomeIcon className="h-5 w-5" />Mis células · Crear célula</Link>
         <Link to="/cumplimiento" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-[#D9CFB4] text-[15px] font-semibold text-[#7A5F22]" data-testid="home-accountability"><Users className="h-5 w-5" />¿Quién de mi gente está al día?</Link>
         <Link to={`/mi-grupo-frontal/${group.front_group_id}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-[#D9CFB4] text-[15px] font-semibold text-[#7A5F22]" data-testid={`home-led-manage-${group.front_group_id}`}><Network className="h-5 w-5" />Mi grupo: integrantes y casillas</Link>
       </div>
@@ -307,6 +309,7 @@ export default function MiInicioPage() {
 
         {data && <>
           {(data.due_reports?.overdue > 0 || data.due_reports?.pending > 0) && <Link to="/formularios?tab=mios" className={`flex min-h-16 items-center gap-3 rounded-2xl border-2 px-4 text-left shadow-sm ${data.due_reports.overdue ? 'border-rose-400 bg-rose-50' : 'border-amber-300 bg-amber-50'}`} data-testid="home-due-reports"><ClipboardList className={`h-7 w-7 shrink-0 ${data.due_reports.overdue ? 'text-rose-700' : 'text-amber-800'}`} /><span><b className="block text-[17px] text-[#101D36]">{data.due_reports.overdue ? `Tienes ${data.due_reports.overdue} ${data.due_reports.overdue === 1 ? 'reporte atrasado' : 'reportes atrasados'}` : `Te toca entregar ${data.due_reports.pending} ${data.due_reports.pending === 1 ? 'reporte' : 'reportes'}`}</b><span className="text-sm text-slate-700">{data.due_reports.overdue && data.due_reports.pending ? `Y ${data.due_reports.pending} más por entregar. ` : ''}Tócalo para llenarlos y enviarlos.</span></span></Link>}
+          {user?.person_id && <ProgressCard personId={user.person_id} />}
           {data.welcome_team && <section className="rounded-2xl border-2 border-[#C8A951] bg-white p-4 shadow-sm" data-testid="home-welcome-team">
             <h2 className="flex items-center gap-2 text-[18px] font-bold text-[#101D36]"><DoorOpen className="h-6 w-6 text-[#9A7A2F]" />Puerta 2 · Bienvenida: visitas para entregar</h2>
             <p className="mt-1 text-sm text-slate-600">Los visitantes del domingo y del miércoles llegan aquí. Entrégale cada uno a un integrante del grupo frontal de turno o a un mentor. Si lo dejas sin entregar, lo reparte el líder del grupo de turno.</p>

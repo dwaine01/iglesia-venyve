@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ExamResultsCard } from '../components/exams/ExamResultsCard';
+import { ProgressCard } from '../components/progress/ProgressCard';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import PersonAddressSection from '../components/PersonAddressSection';
@@ -227,6 +228,7 @@ export default function PersonaPerfilPage({ personId: personIdProp, ownProfileEx
         <PersonJourneyStatusStrip status={profile.journey_status} contact={origin} />
         <ContactOriginCard personId={personId} origin={origin} onAssigned={() => { refreshOrigin(); refreshProfile().catch(() => {}); }} />
         {ownProfileExtra}
+        <ProgressCard personId={personId} />
         <ExamResultsCard personId={personId} />
         {profile.profile_can_write && (
           <PersonProfileEditor
