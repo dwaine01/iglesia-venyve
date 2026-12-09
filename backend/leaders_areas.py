@@ -27,7 +27,7 @@ AREA_LINKS = {"direccion": "/liderazgo", "finanzas": "/finanzas", "consolidacion
 def area_health(leaders: list[dict]) -> tuple[str, Optional[float]]:
     if not leaders:
         return "yellow", None  # sin responsable asignado
-    values = [x["overall"] for x in leaders if x.get("overall") is not None]
+    values = [x["overall"] for x in leaders if x.get("overall") is not None and x.get("color") != "none"]
     if not values:
         return "none", None
     avg = round(sum(values) / len(values), 1)
@@ -43,7 +43,7 @@ def area_health(leaders: list[dict]) -> tuple[str, Optional[float]]:
 async def leader_areas(current_user: dict = Depends(get_current_user)):
     if not (is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
         raise HTTPException(status_code=403, detail="Esto lo ven la pastora y la coordinación general")
-    from accountability import church_progress
+    from accountability import church_progress, person_state
     from cap_forms_schedule import pastoral_person_ids, person_names
     progress = (await church_progress())["people"]
     pastoral = await pastoral_person_ids()
@@ -99,8 +99,9 @@ async def leader_areas(current_user: dict = Depends(get_current_user)):
                 continue
             seen.add(pid)
             p = progress.get(pid) or {}
+            state = person_state(progress.get(pid))
             leaders.append({"person_id": pid, "name": names.get(pid) or "Persona", "role": role,
-                            "overall": p.get("overall"), "band": p.get("band"), "color": p.get("color") if p else None})
+                            "overall": p.get("overall"), "band": p.get("band"), "color": state})
         leaders.sort(key=lambda x: ({"red": 0, "yellow": 1, "green": 2}.get(x["color"], 3), x["name"]))
         health, avg = area_health(leaders)
         out.append({"key": r["key"], "kind": r["kind"], "name": r["name"], "link": r["link"], "leaders": leaders, "overall": avg, "health": health,

@@ -127,10 +127,13 @@ async def overview(current_user: dict = Depends(get_current_user)):
         c_yellow = sum(r["consolidation"]["no_next"] for r in rows)
         S["consolidation"] = measured("Consolidación", "/procesos/consolidacion", "Personas en consolidación con su próximo paso al día.",
                                       {"green": max(0, c_total - c_red - c_yellow), "yellow": c_yellow, "red": c_red}, ("al día", "sin próximo paso", "atrasadas"), [], "personas")
+        from accountability import church_progress as _cp, person_state
+        states = [person_state(p) for p in (await _cp())["people"].values()]
+        no_tasks = states.count("none")
         S["leaders_on_time"] = measured("Líderes al día", "/cumplimiento",
-                                        "Responsables (líderes, mentores, encargados) que cumplen sus tareas: reportes, seguimiento, consolidación, trabajos y exámenes.",
-                                        {"green": tot["green"], "yellow": tot["yellow"], "red": tot["red"]}, ("al día", "algo tarde", "con tareas vencidas"),
-                                        [f"{tot['forms_overdue']} reportes vencidos", f"{tot['work_overdue']} trabajos sin hacer", f"{tot['exams_overdue']} exámenes sin presentar"], "responsables")
+                                        "Responsables con tareas (líderes, mentores, encargados) que las tienen al día: reportes, seguimiento, consolidación, trabajos y exámenes.",
+                                        {"green": states.count("green"), "yellow": states.count("yellow"), "red": states.count("red")}, ("al día", "algo tarde", "con tareas vencidas"),
+                                        [f"{tot['forms_overdue']} reportes vencidos", f"{tot['work_overdue']} trabajos sin hacer", f"{tot['exams_overdue']} exámenes sin presentar", f"{no_tasks} sin tareas aún"], "responsables")
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: cumplimiento")
 
