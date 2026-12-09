@@ -90,7 +90,7 @@ function CreateCell({ data, onCreated, onCancel }) {
           <p className="text-sm font-semibold">Integrantes ({members.length})</p>
           <div className="mt-1 flex flex-wrap gap-1.5">{members.map((m) => <Chip key={m.person_id} person={m} onRemove={() => setMembers((cur) => cur.filter((x) => x.person_id !== m.person_id))} />)}</div>
           <div className="mt-2"><PersonSearch onPick={(p) => setMembers((cur) => [...cur, p])} exclude={taken} placeholder="Agregar integrante desde Persona 360" testId="cell-member-search" blockOtherCell /></div>
-          <p className="mt-1 text-xs text-slate-500">Puedes buscar con o sin tilde (Josue o Josué). Quien ya pertenece a otra célula sale marcado y no se puede agregar. Si alguien no está en Persona 360, créala después con «Nueva persona» dentro de la célula.</p>
+          <p className="mt-1 text-xs text-slate-500">Si alguien no está en Persona 360, créala después con «Nueva persona» dentro de la célula.</p>
         </div>
       </section>
 
