@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Camera, ChevronRight, ClipboardCheck, GraduationCap, Loader2, PenLine, RotateCcw, TriangleAlert } from 'lucide-react';
+import { Camera, ChevronRight, ClipboardCheck, GraduationCap, Loader2, PenLine, RotateCcw, Search, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
@@ -37,10 +37,14 @@ function MyExams({ data }) {
   );
 }
 
+const FILTERS = [['all', 'Todos'], ['pending', 'No lo han hecho'], ['reinforce', 'Necesitan reforzar'], ['passed', 'Aprobados']];
+
 function ExamResults({ examId }) {
   const { API, getAuthHeaders } = useAuth();
   const [data, setData] = useState(null);
   const [due, setDue] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [query, setQuery] = useState('');
   const load = useCallback(async () => {
     try { const res = await axios.get(`${API}/api/exams/${examId}/results`, getAuthHeaders()); setData(res.data); setDue(res.data.settings.due_date || ''); }
     catch (error) { toast.error(apiErrorMessage(error, 'No se pudieron cargar los resultados')); }
@@ -59,6 +63,10 @@ function ExamResults({ examId }) {
 
   if (!data) return <div className="flex justify-center py-10"><Loader2 className="h-7 w-7 animate-spin text-[#9A7A2F]" /></div>;
   const s = data.summary;
+  const fold = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const test = { all: () => true, pending: (p) => p.best_pct === null, reinforce: (p) => p.best_pct !== null && p.best_pct < 70, passed: (p) => p.best_pct !== null && p.best_pct >= 70 };
+  const count = (key) => data.people.filter(test[key]).length;
+  const shown = data.people.filter(test[filter]).filter((p) => !query.trim() || fold(p.name).includes(fold(query.trim())));
   return (
     <div className="space-y-4" data-testid="exam-results">
       <div className="rounded-2xl bg-white p-4 shadow-sm">
@@ -82,20 +90,42 @@ function ExamResults({ examId }) {
         <ul className="mt-1 space-y-1 text-sm text-amber-900">{data.hardest.map((h) => <li key={h.n}><b>{h.n}.</b> {h.text} <span className="text-xs">({h.misses} · Manual: {h.manual})</span></li>)}</ul>
       </div>}
 
-      <div className="space-y-2">
-        {data.people.map((p) => (
-          <div key={p.person_id} className="rounded-2xl bg-white p-3 shadow-sm" data-testid={`exam-person-${p.person_id}`}>
-            <div className="flex flex-wrap items-center gap-2"><b className="text-[15px] text-[#101D36]">{p.name}</b>{p.best_pct === null ? <PendingBadge label="No lo ha hecho" /> : <BandBadge band={p.band} pct={p.best_pct} />}</div>
-            <div className="mt-1 flex flex-wrap gap-3 text-sm text-slate-600">
-              {['online', 'paper'].map((src) => p[src] && <Link key={src} to={`/examenes/resultado/${p[src].result_id}`} className="underline">{SOURCE_LABEL[src]}: {p[src].pct}%</Link>)}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Link to={`/examenes/${data.exam.exam_id}/papel?persona=${p.person_id}&nombre=${encodeURIComponent(p.name)}`} className="inline-flex min-h-10 items-center gap-1 rounded-lg border px-3 text-sm font-semibold"><Camera className="h-4 w-4" />{p.paper ? 'Volver a corregir papel' : 'Corregir papel'}</Link>
-              {p.online && <button type="button" onClick={() => reopen(p)} className="inline-flex min-h-10 items-center gap-1 rounded-lg border px-3 text-sm"><RotateCcw className="h-4 w-4" />Otro intento</button>}
-            </div>
-          </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {FILTERS.map(([key, label]) => (
+          <button key={key} type="button" onClick={() => setFilter(key)} className={`min-h-10 rounded-full px-3.5 text-sm font-semibold ${filter === key ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>
+            {label} <span className="opacity-70">({count(key)})</span>
+          </button>
         ))}
+        <div className="relative ml-auto min-w-[12rem] flex-1 sm:flex-none">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar persona" className="min-h-10 w-full rounded-full border border-slate-300 bg-white pl-9 pr-3 text-sm" />
+        </div>
       </div>
+
+      {shown.length === 0 ? <p className="rounded-2xl bg-white p-4 text-sm text-slate-600">No hay personas en esta lista.</p> : (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" data-testid="exam-people-grid">
+          {shown.map((p) => {
+            const color = p.best_pct === null ? '#cbd5e1' : p.best_pct >= 80 ? '#0aac23' : p.best_pct >= 70 ? '#0b5cad' : '#fbb315';
+            return (
+              <div key={p.person_id} className="flex flex-col overflow-hidden rounded-2xl border border-[#E8E5DE] bg-white shadow-sm" data-testid={`exam-person-${p.person_id}`}>
+                <span className="h-1.5 w-full" style={{ background: color }} aria-hidden />
+                <div className="flex flex-1 flex-col p-3">
+                  <b className="line-clamp-2 min-h-[2.5rem] text-[14px] leading-tight text-[#101D36]">{p.name}</b>
+                  <p className="mt-1 text-2xl font-extrabold text-[#101D36]">{p.best_pct === null ? '—' : `${p.best_pct}%`}</p>
+                  <div className="mt-1">{p.best_pct === null ? <PendingBadge label="No lo ha hecho" /> : <BandBadge band={p.band} />}</div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-2 text-xs text-slate-600">
+                    {['online', 'paper'].map((src) => p[src] && <Link key={src} to={`/examenes/resultado/${p[src].result_id}`} className="underline">{SOURCE_LABEL[src]}: {p[src].pct}%</Link>)}
+                  </div>
+                  <div className="mt-auto flex gap-1.5 pt-2">
+                    <Link to={`/examenes/${data.exam.exam_id}/papel?persona=${p.person_id}&nombre=${encodeURIComponent(p.name)}`} title={p.paper ? 'Volver a corregir papel' : 'Corregir papel'} className="inline-flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold"><Camera className="h-3.5 w-3.5" />Papel</Link>
+                    {p.online && <button type="button" onClick={() => reopen(p)} title="Abrir otro intento en línea" className="inline-flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border px-2 text-xs"><RotateCcw className="h-3.5 w-3.5" />Otro intento</button>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -112,13 +142,13 @@ export default function ExamenesPage() {
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="exams-page">
       <header className="bg-[#101D36] px-4 pb-5 pt-7 text-white">
-        <div className="mx-auto max-w-2xl lg:max-w-5xl">
+        <div className={`mx-auto max-w-2xl ${tab === 'resultados' ? 'lg:max-w-7xl' : 'lg:max-w-5xl'}`}>
           <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><GraduationCap className="h-4 w-4" />Formación</p>
           <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">Exámenes</h1>
           <p className="mt-1 text-sm text-white/70">Hazlos en línea y se califican solos. Los de papel los corrige la coordinación con una foto.</p>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl lg:max-w-5xl space-y-4 px-4 py-4">
+      <main className={`mx-auto max-w-2xl ${tab === 'resultados' ? 'sm:max-w-none lg:max-w-7xl' : 'lg:max-w-5xl'} space-y-4 px-4 py-4`}>
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
         {data?.is_manager && <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white p-1 shadow-sm" role="tablist">
