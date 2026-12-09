@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { AlertOctagon, ArrowLeft, CheckCircle2, ChevronRight, CircleDashed, Home, Loader2, Network, TriangleAlert, Users } from 'lucide-react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { AlertOctagon, ArrowLeft, Briefcase, CheckCircle2, ChevronRight, CircleDashed, HeartHandshake, Home, Loader2, Network, TriangleAlert, Users } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
@@ -84,6 +84,60 @@ export function PersonAvancePage() {
   );
 }
 
+// Un ministerio o departamento: sus líderes con su avance; tocar un líder abre su avance.
+function AreaCard({ a }) {
+  const h = HEALTH[a.health] || HEALTH.none;
+  return (
+    <div className={`rounded-2xl border-l-4 bg-white p-4 shadow-sm ${h.border}`} data-testid={`leader-area-${a.key}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <Link to={a.link} className="text-[17px] font-bold leading-snug text-[#101D36] hover:underline">{a.name}</Link>
+          {a.extra && <p className="text-xs text-slate-500">{a.extra}</p>}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">{a.overall != null && <span className="text-xl font-extrabold text-[#101D36]">{a.overall}%</span>}<HealthBadge health={a.health} /></div>
+      </div>
+      {a.leaders.length === 0 ? (
+        <p className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#fff6dd] px-2 py-1 text-sm font-semibold text-[#8a5a00]"><TriangleAlert className="h-4 w-4" />{a.note || 'Sin responsable asignado'}</p>
+      ) : (
+        <ul className="mt-2 divide-y rounded-xl border border-[#EFECE4]">{a.leaders.map((l) => (
+          <li key={l.person_id}><Link to={`/avance/${l.person_id}`} className="flex min-h-12 items-center gap-2 px-3 py-1.5">
+            <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#101D36]">{l.name}</span><span className="block truncate text-xs text-[#9A7A2F]">{l.role}</span></span>
+            <span className="text-sm font-bold text-[#101D36]">{l.overall != null ? `${l.overall}%` : '—'}</span>
+            <HealthBadge health={l.color || 'none'} /><ChevronRight className="h-4 w-4 text-slate-400" />
+          </Link></li>
+        ))}</ul>
+      )}
+    </div>
+  );
+}
+
+function OtherLeaders() {
+  const { API, getAuthHeaders } = useAuth();
+  const { hash } = useLocation();
+  const [areas, setAreas] = useState(null);
+  useEffect(() => {
+    axios.get(`${API}/api/leaders/areas`, getAuthHeaders()).then((r) => setAreas(r.data)).catch(() => setAreas(false));
+  }, [API, getAuthHeaders]);
+  useEffect(() => {
+    if (areas && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [areas, hash]);
+  if (areas === false) return null;
+  if (!areas) return <div className="flex items-center gap-2 p-4 text-slate-600"><Loader2 className="h-5 w-5 animate-spin" />Cargando ministerios y departamentos…</div>;
+  return (
+    <>
+      <section id="ministerios" className="scroll-mt-4 space-y-2">
+        <h2 className="flex items-center gap-2 text-lg font-bold text-[#101D36]"><HeartHandshake className="h-5 w-5 text-[#9A7A2F]" />Ministerios</h2>
+        {areas.ministries.length ? <div className="grid gap-2 lg:grid-cols-2">{areas.ministries.map((a) => <AreaCard key={a.key} a={a} />)}</div>
+          : <p className="rounded-2xl bg-white p-4 text-sm text-slate-600">No hay ministerios activos registrados.</p>}
+      </section>
+      <section id="departamentos" className="scroll-mt-4 space-y-2">
+        <h2 className="flex items-center gap-2 text-lg font-bold text-[#101D36]"><Briefcase className="h-5 w-5 text-[#9A7A2F]" />Departamentos</h2>
+        <div className="grid gap-2 lg:grid-cols-2">{areas.departments.map((a) => <AreaCard key={a.key} a={a} />)}</div>
+      </section>
+    </>
+  );
+}
+
 export default function LideresPage() {
   const { API, getAuthHeaders } = useAuth();
   const [params] = useSearchParams();
@@ -101,7 +155,7 @@ export default function LideresPage() {
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="leaders-tree-page">
       <header className="bg-[#101D36] px-4 pb-5 pt-7 text-white">
         <div className="mx-auto max-w-2xl lg:max-w-5xl">
-          <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><Network className="h-4 w-4" />Grupos frontales</p>
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><Network className="h-4 w-4" />{data?.whole_church && !groupId ? 'Todos los líderes de la iglesia' : 'Grupos frontales'}</p>
           <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">{data?.group ? data.group.name : title}</h1>
           <p className="mt-1 text-sm text-white/70">{data?.group ? (data.group.leaders || '') : 'Si un equipo está en verde, va bien. Entra a los que estén en amarillo o rojo para ver qué lo afecta.'}</p>
         </div>
@@ -120,7 +174,7 @@ export default function LideresPage() {
           <div className="mt-2"><PeopleBar counts={data.group.counts} total={data.group.total} /></div>
         </section>}
         {data && data.groups.length > 0 && <section className="space-y-2">
-          <h2 className="text-lg font-bold text-[#101D36]">{data.group ? 'Ramas de este grupo' : 'Equipos frontales'}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-[#101D36]"><Network className="h-5 w-5 text-[#9A7A2F]" />{data.group ? 'Ramas de este grupo' : 'Grupos frontales'}</h2>
           <div className="grid gap-2 lg:grid-cols-2">{data.groups.map((g) => <GroupCard key={g.front_group_id} g={g} />)}</div>
         </section>}
         {data?.cells?.length > 0 && <section className="space-y-2">
@@ -137,8 +191,9 @@ export default function LideresPage() {
             </Link></li>
           ))}</ul>
         </section>}
+        {data?.whole_church && !groupId && <OtherLeaders />}
         {data && !data.groups.length && !data.members.length && !(data.cells || []).length && <p className="rounded-2xl bg-white p-4 text-slate-600">No hay equipos para mostrar.</p>}
-        <p className="text-xs text-slate-500">La salud sale del avance de cada persona (exámenes, formularios, seguimiento, Consolidación y trabajos). Rojo: promedio menor de 70% o un tercio del equipo necesita ayuda. Amarillo: menor de 80% o alguien necesita ayuda. Una célula activa sin reporte B-02 en 14 días sale en rojo.</p>
+        <p className="text-xs text-slate-500">La salud sale del avance de cada persona (exámenes, formularios, seguimiento, Consolidación y trabajos). Rojo: promedio menor de 70% o un tercio del equipo necesita ayuda. Amarillo: menor de 80% o alguien necesita ayuda. Una célula activa sin reporte B-02 en 14 días sale en rojo. En ministerios y departamentos, la salud sale del avance de sus líderes; si no tiene líder asignado, sale en amarillo.</p>
       </main>
     </div>
   );

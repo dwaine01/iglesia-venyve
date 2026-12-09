@@ -680,6 +680,8 @@ from leadership_requests import router as leadership_requests_router, ensure_ind
 app.include_router(leadership_requests_router)
 from my_church import router as my_church_router
 app.include_router(my_church_router)
+from leaders_areas import router as leaders_areas_router
+app.include_router(leaders_areas_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog

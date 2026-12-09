@@ -194,7 +194,101 @@ async def overview(current_user: dict = Depends(get_current_user)):
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: solicitudes")
 
-    order = ["visits", "consolidation", "groups", "cells", "doors", "care", "reports", "people_behind", "exams", "requests", "members"]
+    # --- ministerios y departamentos (sus líderes)
+    try:
+        from leaders_areas import leader_areas
+        la = await leader_areas(current_user=current_user)
+        mins = la["ministries"]
+        no_leader = [m for m in mins if not m["leaders"]]
+        red_m = [m for m in mins if m["health"] == "red"]
+        sections["ministries"] = {"title": "Ministerios", "link": "/como-van-mis-lideres#ministerios", "main": len(mins), "main_label": "activos",
+                                  "facts": [f"{len(no_leader)} sin líder asignado", f"{len(red_m)} con líderes atrasados"],
+                                  "level": "red" if red_m else "yellow" if no_leader else "green"}
+        deps = la["departments"]
+        sections["departments"] = {"title": "Departamentos", "link": "/como-van-mis-lideres#departamentos", "main": len(deps), "main_label": "áreas",
+                                   "facts": [d["name"] + ": " + ("sin responsable" if not d["leaders"] else {"red": "necesita ayuda", "yellow": "vigilar", "green": "va bien", "none": "sin datos"}[d["health"]]) for d in deps[:6]],
+                                   "level": "red" if any(d["health"] == "red" for d in deps) else "yellow" if any(d["health"] == "yellow" for d in deps) else "green"}
+    except Exception:  # noqa: BLE001
+        logger.exception("Mi iglesia: ministerios")
+
+    today_s = date.today().isoformat()
+    # --- finanzas (solo la pastora: la coordinación no ve Finanzas)
+    if is_global_pastoral_authority(current_user):
+        try:
+            month_start = date.today().replace(day=1).isoformat()
+            cols = await db.finance_collections.find({"service_date": {"$gte": month_start}, "is_test": {"$ne": True}}, {"_id": 0, "collection_id": 1, "status": 1}).to_list(500)
+            ids = [c["collection_id"] for c in cols]
+            total = 0
+            async for it in db.finance_collection_items.find({"collection_id": {"$in": ids}, "status": "active"}, {"_id": 0, "amount_cents": 1}):
+                total += it.get("amount_cents") or 0
+            open_cols = sum(1 for c in cols if c.get("status") in ("registering", "registered"))
+            sections["finance"] = {"title": "Finanzas", "link": "/finanzas", "main": f"${total / 100:,.0f}", "main_label": "recibido este mes",
+                                   "facts": [f"{len(cols)} colectas este mes", f"{open_cols} sin cerrar"], "level": "yellow" if open_cols else "green"}
+        except Exception:  # noqa: BLE001
+            logger.exception("Mi iglesia: finanzas")
+    # --- formación / discipulado
+    try:
+        active_enr = await db.formation_enrollments.count_documents({"status": {"$in": ["enrolled", "in_progress"]}})
+        done = await db.formation_achievements.count_documents({"active": True, "status": "completed", "created_at": {"$gte": now - timedelta(days=90)}})
+        sections["formation"] = {"title": "Formación y discipulado", "link": "/formacion", "main": active_enr, "main_label": "estudiando ahora",
+                                 "facts": [f"{done} módulos terminados en 90 días"], "level": "green" if active_enr else "yellow"}
+    except Exception:  # noqa: BLE001
+        logger.exception("Mi iglesia: formación")
+    # --- mentoría
+    try:
+        mentors = await db.mentor_badges.count_documents({"active": True})
+        mentees = await db.mentor_assignments.count_documents({"active": True})
+        sections["mentorship"] = {"title": "Mentoría", "link": "/procesos/mentoria", "main": mentors, "main_label": "mentores activos",
+                                  "facts": [f"{mentees} personas acompañadas", f"{round(mentees / mentors, 1) if mentors else 0} por mentor"], "level": "green" if mentors else "yellow"}
+    except Exception:  # noqa: BLE001
+        logger.exception("Mi iglesia: mentoría")
+    # --- evangelismo / invasiones
+    try:
+        campaigns = await db.outreach_campaigns.count_documents({"status": {"$nin": ["closed", "cancelled", "archived"]}})
+        wants = await db.outreach_visits.count_documents({"status": "wants_followup"})
+        sections["outreach"] = {"title": "Evangelismo e invasiones", "link": "/invasiones/reporte-pastora", "main": campaigns, "main_label": "invasiones abiertas",
+                                "facts": [f"{wants} casas quieren seguimiento"], "level": "green"}
+    except Exception:  # noqa: BLE001
+        logger.exception("Mi iglesia: evangelismo")
+    # --- bautismos y presentación de niños
+    try:
+        nb = await db.baptism_events.find({"status": "scheduled", "event_date": {"$gte": today_s}}, {"_id": 0, "event_id": 1, "event_date": 1}).sort("event_date", 1).to_list(1)
+        cand = await db.person_baptisms.count_documents({"event_id": nb[0]["event_id"]}) if nb else 0
+        year = await db.baptism_events.count_documents({"status": "completed", "event_date": {"$gte": f"{date.today().year}-01-01"}})
+        sections["baptisms"] = {"title": "Bautismos", "link": "/bautismos", "main": cand if nb else "—", "main_label": f"para el {nb[0]['event_date']}" if nb else "sin fecha programada",
+                                "facts": [f"{year} bautismos realizados este año"], "level": "green"}
+        nd = await db.dedication_events.find({"status": "scheduled", "event_date": {"$gte": today_s}}, {"_id": 0, "event_id": 1, "event_date": 1}).sort("event_date", 1).to_list(1)
+        kids = await db.person_dedications.count_documents({"event_id": nd[0]["event_id"]}) if nd else 0
+        sections["dedications"] = {"title": "Presentación de niños", "link": "/presentaciones", "main": kids if nd else "—", "main_label": f"niños para el {nd[0]['event_date']}" if nd else "sin fecha programada",
+                                   "facts": [], "level": "green"}
+    except Exception:  # noqa: BLE001
+        logger.exception("Mi iglesia: bautismos")
+    # --- operaciones y eventos
+    try:
+        occ = await db.operation_event_occurrences.find({"starts_at": {"$gte": now, "$lte": now + timedelta(days=7)}}, {"_id": 0, "occurrence_id": 1}).to_list(200)
+        shifts = await db.operation_shifts.find({"occurrence_id": {"$in": [o["occurrence_id"] for o in occ]}, "status": "open"}, {"_id": 0, "shift_id": 1, "required_volunteers": 1}).to_list(2000)
+        need = sum(x.get("required_volunteers") or 0 for x in shifts)
+        have = await db.operation_volunteer_assignments.count_documents({"shift_id": {"$in": [x["shift_id"] for x in shifts]}, "status": {"$in": ["confirmed", "checked_in"]}})
+        missing = max(0, need - have)
+        sections["operations"] = {"title": "Operaciones y eventos", "link": "/operaciones", "main": len(occ), "main_label": "eventos esta semana",
+                                  "facts": [f"{missing} turnos de voluntarios sin cubrir" if need else "Sin turnos programados"], "level": "yellow" if missing else "green"}
+    except Exception:  # noqa: BLE001
+        logger.exception("Mi iglesia: operaciones")
+    # --- librería
+    try:
+        pending_lib = await db.library_requests.count_documents({"status": "pending"})
+        sections["library"] = {"title": "Librería", "link": "/libreria", "main": pending_lib, "main_label": "solicitudes pendientes", "facts": [], "level": "yellow" if pending_lib else "green"}
+    except Exception:  # noqa: BLE001
+        logger.exception("Mi iglesia: librería")
+    # --- liderazgo
+    try:
+        leaders_n = await db.person_leadership_status.count_documents({"status": "leader", "archived": {"$ne": True}})
+        sections["leadership"] = {"title": "Liderazgo", "link": "/liderazgo", "main": leaders_n, "main_label": "líderes reconocidos", "facts": [], "level": "green"}
+    except Exception:  # noqa: BLE001
+        logger.exception("Mi iglesia: liderazgo")
+
+    order = ["groups", "ministries", "departments", "visits", "consolidation", "cells", "doors", "care", "mentorship", "formation", "outreach",
+             "baptisms", "dedications", "operations", "finance", "library", "reports", "people_behind", "exams", "requests", "leadership", "members"]
     pastoral_view = is_global_pastoral_authority(current_user)
     if pastoral_view:
         alerts = [a for a in alerts if a["sensitive"]]
