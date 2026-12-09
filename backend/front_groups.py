@@ -215,7 +215,8 @@ async def ensure_front_group_capability(person_id: Optional[str]) -> None:
     nunca quita capacidades existentes."""
     if not person_id:
         return
-    if await db.front_group_assignments.find_one({"person_id": person_id, "role": {"$in": ["leader", "co_leader"]}, "active": True}, {"_id": 1}):
+    if await db.front_group_assignments.find_one({"person_id": person_id, "role": {"$in": ["leader", "co_leader"]}, "active": True}, {"_id": 1}) \
+            or await db.front_groups.find_one({"status": {"$ne": "archived"}, "$or": [{"primary_leader_person_id": person_id}, {"co_leader_person_id": person_id}]}, {"_id": 1}):
         await db.users.update_many({"person_id": person_id}, {"$addToSet": {"capabilities": FRONT_GROUPS_VIEW}})
 
 

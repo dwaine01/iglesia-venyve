@@ -56,6 +56,16 @@ async def led_groups(user: dict) -> list[dict]:
     ).to_list(50)
 
 
+async def primary_led_groups(user: dict) -> list[dict]:
+    """Grupos donde la persona es el LÍDER (no colíder): solo el líder abre células; el colíder las ve y ayuda."""
+    person_id = user.get("person_id")
+    if not person_id:
+        return []
+    assigned = await db.front_group_assignments.distinct("front_group_id", {"person_id": person_id, "active": True, "role": "leader"})
+    return await db.front_groups.find({"status": {"$ne": "archived"}, "$or": [{"primary_leader_person_id": person_id}, {"front_group_id": {"$in": assigned}}]},
+                                      {"_id": 0, "front_group_id": 1, "name": 1}).to_list(50)
+
+
 async def person_name(person_id: Optional[str]) -> Optional[str]:
     if not person_id or not ObjectId.is_valid(person_id):
         return None
@@ -214,7 +224,8 @@ async def my_cells(current_user: dict = Depends(get_current_user)):
         led = await db.cell_role_assignments.distinct("cell_id", {"person_id": person_id, "active": True, "role": {"$in": ["cell_leader", "assistant"]}})
         query["$or"].append({"cell_id": {"$in": led}})
     cells = await db.cells.find(query, {"_id": 0}).sort("created_at", -1).to_list(100)
-    return {"can_create": bool(groups) or is_manager(current_user), "groups": groups, "days": DAYS,
+    creatable = await primary_led_groups(current_user)
+    return {"can_create": bool(creatable) or is_manager(current_user), "groups": creatable if not is_manager(current_user) else groups, "days": DAYS,
             "cells": [await cell_view(c) for c in cells if c.get("status") != "closed"], "is_manager": is_manager(current_user)}
 
 
@@ -236,9 +247,9 @@ class CellCreateInput(BaseModel):
 async def create_cell(payload: CellCreateInput, background_tasks: BackgroundTasks, current_user: dict = Depends(get_current_user)):
     from cellular_engine import record_cell_event
     from geo_service import enqueue_geo_job, pending_geo_fields, process_geo_job
-    groups = {g["front_group_id"]: g for g in await led_groups(current_user)}
+    groups = {g["front_group_id"]: g for g in await primary_led_groups(current_user)}
     if payload.front_group_id not in groups and not is_manager(current_user):
-        raise HTTPException(status_code=403, detail="Solo el líder o colíder del grupo frontal puede abrir una célula")
+        raise HTTPException(status_code=403, detail="La célula la abre el líder del grupo frontal; el colíder la ve y ayuda a dirigirla")
     group = groups.get(payload.front_group_id) or await db.front_groups.find_one({"front_group_id": payload.front_group_id}, {"_id": 0, "front_group_id": 1, "name": 1})
     if not group:
         raise HTTPException(status_code=404, detail="Grupo frontal no encontrado")

@@ -181,11 +181,26 @@ async def grant_front_group_capability_if_leader(person_id: str, user_doc: dict)
     """Aditivo: si la Persona ya es Líder/Colíder de un Grupo Frontal, su
     cuenta nueva/reactivada ve el menú de Grupos Frontales de inmediato."""
     from access_control import FRONT_GROUPS_VIEW
-    if await db.front_group_assignments.find_one({"person_id": person_id, "role": {"$in": ["leader", "co_leader"]}, "active": True}, {"_id": 1}):
+    leads = await db.front_group_assignments.find_one({"person_id": person_id, "role": {"$in": ["leader", "co_leader"]}, "active": True}, {"_id": 1}) \
+        or await db.front_groups.find_one({"status": {"$ne": "archived"}, "$or": [{"primary_leader_person_id": person_id}, {"co_leader_person_id": person_id}]}, {"_id": 1})
+    if leads:
         user_doc.setdefault("capabilities", [])
         if FRONT_GROUPS_VIEW not in user_doc["capabilities"]:
             user_doc["capabilities"].append(FRONT_GROUPS_VIEW)
         await db.users.update_one({"_id": user_doc["_id"]}, {"$addToSet": {"capabilities": FRONT_GROUPS_VIEW}})
+
+
+async def backfill_front_group_capabilities() -> int:
+    """Al arrancar: todo líder o colíder de un grupo frontal (en asignaciones o en la ficha del grupo) ve su grupo."""
+    from access_control import FRONT_GROUPS_VIEW
+    people = set(await db.front_group_assignments.distinct("person_id", {"role": {"$in": ["leader", "co_leader"]}, "active": True}))
+    async for g in db.front_groups.find({"status": {"$ne": "archived"}}, {"_id": 0, "primary_leader_person_id": 1, "co_leader_person_id": 1}):
+        people.update(x for x in (g.get("primary_leader_person_id"), g.get("co_leader_person_id")) if x)
+    people.discard(None)
+    if not people:
+        return 0
+    result = await db.users.update_many({"person_id": {"$in": list(people)}, "capabilities": {"$ne": FRONT_GROUPS_VIEW}}, {"$addToSet": {"capabilities": FRONT_GROUPS_VIEW}})
+    return result.modified_count
 
 
 def require_governance(current_user: dict = Depends(get_current_user)) -> dict:
@@ -641,6 +656,9 @@ async def update_user_access(
     if changed:
         update["token_version"] = target.get("token_version", 1) + 1
     await db.users.update_one({"_id": target["_id"]}, {"$set": update})
+    if target.get("person_id"):
+        # Si es líder o colíder de un grupo frontal, guardar permisos a mano no le quita ver su grupo.
+        await grant_front_group_capability_if_leader(target["person_id"], {"_id": target["_id"]})
     try:
         await ensure_user_person_link(db, user_id, current_user["user_id"])
     except IdentityConflictError as exc:
