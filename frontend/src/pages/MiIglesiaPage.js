@@ -99,12 +99,24 @@ function HealthPanel({ health, compact }) {
         {!compact && ranking.length > 0 && (
           <div>
             <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">Cada área, de la que más necesita a la que mejor va</p>
+            <p className="mb-2 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-3 rounded-sm" style={{ background: SEG.green }} />va bien</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-3 rounded-sm" style={{ background: SEG.yellow }} />a medias</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-3 rounded-sm" style={{ background: SEG.red }} />falta o atrasado</span>
+            </p>
             <ul className="space-y-1">
               {ranking.map((a) => (
                 <li key={a.key}>
                   <Link to={a.link} state={{ fromChurch: true }} className="grid grid-cols-[minmax(6.5rem,11rem)_1fr_2.75rem] items-center gap-2 rounded-lg px-1 py-1 hover:bg-[#F8F6F0]">
                     <span className="truncate text-[13px] font-semibold text-[#101D36]">{a.title}</span>
-                    <span className="h-3 overflow-hidden rounded-full bg-[#EFECE4]"><span className="block h-3 rounded-full" style={{ width: `${Math.max(2, a.score)}%`, background: (LEVEL[a.level] || LEVEL.none).bar }} /></span>
+                    {a.total > 0 && a.segments ? (
+                      // Barra por partes: lo verde, lo amarillo y lo rojo de cada área, para que se note la diferencia.
+                      <span className="flex h-3 gap-[2px] overflow-hidden rounded-full bg-[#EFECE4]" role="img" aria-label={a.segments.filter((x) => x.label !== '—').map((x) => `${x.count} ${x.label}`).join(', ')}>
+                        {a.segments.filter((x) => x.count > 0).map((x) => <span key={x.color} className="block h-3 first:rounded-l-full last:rounded-r-full" style={{ width: `${(100 * x.count) / a.total}%`, background: SEG[x.color] }} />)}
+                      </span>
+                    ) : (
+                      <span className="h-3 overflow-hidden rounded-full bg-[#EFECE4]"><span className="block h-3 rounded-full" style={{ width: `${Math.max(2, a.score)}%`, background: (LEVEL[a.level] || LEVEL.none).bar }} /></span>
+                    )}
                     <span className="text-right text-[13px] font-bold text-[#101D36]">{pct(a.score)}</span>
                   </Link>
                 </li>

@@ -404,7 +404,8 @@ async def overview(current_user: dict = Depends(get_current_user)):
     sections.sort(key=lambda s: (rank[s["level"]], s["score"] if s.get("score") is not None else 101))
     health = {"score": index, "level": level_of(index), "areas": len(scored),
               "counts": {c: sum(1 for s in scored if s["level"] == c) for c in ("green", "yellow", "red")},
-              "ranking": [{"key": s["key"], "title": s["title"], "score": s["score"], "level": s["level"], "link": s["link"]} for s in sorted(scored, key=lambda s: s["score"])]}
+              "ranking": [{"key": s["key"], "title": s["title"], "score": s["score"], "level": s["level"], "link": s["link"],
+                           "total": s.get("total"), "segments": s.get("segments")} for s in sorted(scored, key=lambda s: s["score"])]}
     if pastoral_view:
         alerts = [a for a in alerts if a["sensitive"]]
     alerts.sort(key=lambda a: (0 if a["level"] == "red" else 1, 0 if a["sensitive"] else 1))
