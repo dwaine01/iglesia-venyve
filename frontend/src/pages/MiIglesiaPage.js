@@ -237,9 +237,9 @@ export default function MiIglesiaPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     setLoading(true);
-    try { setData((await axios.get(`${API}/api/my-church/overview`, getAuthHeaders())).data); setError(''); }
+    try { setData((await axios.get(`${API}/api/my-church/overview`, { ...getAuthHeaders(), params: force ? { refresh: 1 } : {} })).data); setError(''); }
     catch (e) { setError(apiErrorMessage(e, 'No se pudo cargar «Mi iglesia»')); }
     finally { setLoading(false); }
   }, [API, getAuthHeaders]);
@@ -258,7 +258,7 @@ export default function MiIglesiaPage() {
             <h1 className="mt-1 flex items-center gap-2 font-['Spectral'] text-3xl font-bold lg:text-4xl"><Church className="h-7 w-7 text-[#D4B871]" />Mi iglesia</h1>
             <p className="mt-1 text-[15px] text-white/80">{summary}</p>
           </div>
-          <button type="button" onClick={load} disabled={loading} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/30 px-3 text-sm font-semibold">
+          <button type="button" onClick={() => load(true)} disabled={loading} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/30 px-3 text-sm font-semibold">
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}Actualizar
           </button>
         </div>

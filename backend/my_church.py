@@ -9,7 +9,9 @@ Cómo se calcula (igual para todas las áreas, para que se entienda):
 Además: «Asuntos delicados» (necesidades urgentes de células con su rama, casos urgentes de Puertas y
 cuidado pastoral, solicitudes de líderes). Cada sección se calcula aparte: si una falla, las demás salen.
 """
+import asyncio
 import logging
+import time as _time
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -53,18 +55,73 @@ def info(title: str, link: str, main, main_label: str, facts: list, measure: str
     return {"title": title, "link": link, "measure": measure, "score": None, "level": "info", "main": main, "main_label": main_label, "facts": facts}
 
 
+# ------------------------------------------------------------------ rapidez: se calcula una vez y se reutiliza
+# El panorama junta muchos módulos; se guarda en memoria y se refresca en segundo plano, así la pantalla
+# abre al instante. Nunca se muestra algo de más de CACHE_MAX_AGE segundos sin refrescar.
+CACHE_FRESH = 60       # segundos: se entrega tal cual
+CACHE_MAX_AGE = 900    # pasado esto, se recalcula antes de responder
+_cache: dict = {"at": 0.0, "data": None, "task": None}
+
+
+async def _refresh() -> dict:
+    data = await compute_raw()
+    _cache.update(at=_time.monotonic(), data=data)
+    return data
+
+
+def _refresh_in_background() -> None:
+    task = _cache.get("task")
+    if task and not task.done():
+        return
+    _cache["task"] = asyncio.create_task(_refresh())
+
+
+async def warm_loop() -> None:
+    """Mantiene el panorama caliente (se llama al arrancar el servidor)."""
+    while True:
+        try:
+            await _refresh()
+        except Exception:  # noqa: BLE001
+            logger.exception("Mi iglesia: no se pudo precalcular")
+        await asyncio.sleep(CACHE_FRESH * 2)
+
+
 @router.get("/overview", response_model=dict)
-async def overview(current_user: dict = Depends(get_current_user)):
+async def overview(current_user: dict = Depends(get_current_user), refresh: bool = False):
     if not (is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
         raise HTTPException(status_code=403, detail="«Mi iglesia» lo ven la pastora y la coordinación general")
+    age = _time.monotonic() - _cache["at"]
+    if _cache["data"] is None or age > CACHE_MAX_AGE or refresh:
+        raw = await _refresh()
+    else:
+        raw = _cache["data"]
+        if age > CACHE_FRESH:
+            _refresh_in_background()
+    return view_for(raw, is_global_pastoral_authority(current_user))
+
+
+def view_for(raw: dict, pastoral_view: bool) -> dict:
+    """La pastora: solo asuntos delicados (y solicitudes dirigidas a ella). La coordinación: todas las alertas, sin Finanzas."""
+    alerts = raw["alerts"]
+    sections = raw["sections"]
+    if pastoral_view:
+        alerts = [a for a in alerts if a["sensitive"] and a.get("target") in (None, "pastora")]
+    else:
+        sections = [s_ for s_ in sections if s_["key"] != "finance"]
+    return {"generated_at": raw["generated_at"], "pastoral_view": pastoral_view, "health": raw["health"], "alerts": alerts[:12], "sections": sections}
+
+
+async def compute_raw() -> dict:
+    from accountability import SYSTEM_VIEWER
+    current_user = SYSTEM_VIEWER
     now = now_utc()
     today_s = date.today().isoformat()
-    pastoral_view = is_global_pastoral_authority(current_user)
+    pastoral_view = True  # se calcula todo (incluida Finanzas); cada quien ve lo suyo en view_for
     alerts: list[dict] = []
     S: dict[str, dict] = {}
 
-    def alert(level: str, area: str, text: str, link: str, sensitive: bool = False):
-        alerts.append({"level": level, "area": area, "text": text, "link": link, "sensitive": sensitive})
+    def alert(level: str, area: str, text: str, link: str, sensitive: bool = False, target: Optional[str] = None):
+        alerts.append({"level": level, "area": area, "text": text, "link": link, "sensitive": sensitive, "target": target})
 
     # ---------------------------------------------------------------- grupos frontales
     try:
@@ -308,8 +365,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
         overdue = [x for x in pend if is_over(x)]
         S["requests"] = measured("Solicitudes de líderes", "/mi-dia#solicitudes", "Pedidos de los líderes: respondidos en 30 días, pendientes, y vencidos sin responder.",
                                  {"green": answered, "yellow": len(pend) - len(overdue), "red": len(overdue)}, ("respondidas", "pendientes", "vencidas"), [], "solicitudes")
-        mine = [x for x in pend if not pastoral_view or x.get("target") == "pastora"]
-        ordered = sorted(mine, key=lambda x: (0 if is_over(x) else 1 if x.get("priority") == "alta" else 2))[:4]
+        ordered = sorted(pend, key=lambda x: (0 if is_over(x) else 1 if x.get("priority") == "alta" else 2))[:8]
         try:
             from leadership_requests import enrich, view
             shown = await enrich([view(x) for x in ordered], ordered)
@@ -317,7 +373,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
             shown = ordered
         for x in shown:
             state = "vencida" if is_over(x) else "urgente" if x.get("priority") == "alta" else "pendiente"
-            alert("red" if state != "pendiente" else "yellow", "Solicitudes", f"Solicitud {state} de {x.get('from_name') or 'un líder'}: {(x.get('title') or '')[:80]}", "/mi-dia#solicitudes", sensitive=True)
+            alert("red" if state != "pendiente" else "yellow", "Solicitudes", f"Solicitud {state} de {x.get('from_name') or 'un líder'}: {(x.get('title') or '')[:80]}", "/mi-dia#solicitudes", sensitive=True, target=x.get("target") or "pastora")
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: solicitudes")
 
@@ -406,7 +462,5 @@ async def overview(current_user: dict = Depends(get_current_user)):
               "counts": {c: sum(1 for s in scored if s["level"] == c) for c in ("green", "yellow", "red")},
               "ranking": [{"key": s["key"], "title": s["title"], "score": s["score"], "level": s["level"], "link": s["link"],
                            "total": s.get("total"), "segments": s.get("segments")} for s in sorted(scored, key=lambda s: s["score"])]}
-    if pastoral_view:
-        alerts = [a for a in alerts if a["sensitive"]]
     alerts.sort(key=lambda a: (0 if a["level"] == "red" else 1, 0 if a["sensitive"] else 1))
-    return {"generated_at": now.isoformat(), "pastoral_view": pastoral_view, "health": health, "alerts": alerts[:12], "sections": sections}
+    return {"generated_at": now.isoformat(), "health": health, "alerts": alerts[:40], "sections": sections}

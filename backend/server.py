@@ -860,6 +860,12 @@ async def startup():
     await exams_ensure()
     await leadership_requests_ensure()
     try:
+        import asyncio as _asyncio
+        from my_church import warm_loop
+        app.state.my_church_warm = _asyncio.create_task(warm_loop())  # «Mi iglesia» abre al instante
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("No se pudo precalentar Mi iglesia")
+    try:
         from cell_deletion import purge_soft_deleted
         await purge_soft_deleted()
     except Exception:  # noqa: BLE001
