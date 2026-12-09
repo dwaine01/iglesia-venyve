@@ -413,16 +413,28 @@ async def option_accounts(q: str = Query("", max_length=80), current_user: dict 
     return {"items": [{"user_id": u["user_id"], "person_id": u["person_id"], "name": u.get("nombre") or "Cuenta", "role": u.get("rol")} for u in users]}
 
 
+ACCENTS = {"a": "aáàäAÁÀÄ", "e": "eéèëEÉÈË", "i": "iíìïIÍÌÏ", "o": "oóòöOÓÒÖ", "u": "uúùüUÚÙÜ", "n": "nñNÑ"}
+
+
+def accent_pattern(word: str) -> str:
+    import unicodedata
+    base = "".join(c for c in unicodedata.normalize("NFD", word.lower()) if unicodedata.category(c) != "Mn")
+    return "".join(f"[{ACCENTS[c]}]" if c in ACCENTS else re.escape(c) for c in base)
+
+
 @router.get("/options/persons", response_model=dict)
 async def option_persons(q: str = Query(..., min_length=2, max_length=80), current_user: dict = Depends(get_current_user)):
     """Buscar en Persona 360 por nombre o apellido (solo nombre y número; nada sensible)."""
     if not current_user.get("person_id") and not is_manager(current_user):
         raise HTTPException(status_code=403, detail="Tu cuenta no está vinculada a un Perfil 360")
-    words = [re.escape(word) for word in q.strip().split()[:3]]
-    query = {"$and": [{"$or": [{"nombre": {"$regex": word, "$options": "i"}}, {"apellido": {"$regex": word, "$options": "i"}}]} for word in words]}
+    # Sin importar tildes ni mayúsculas: «Josue» encuentra «Josué»; busca en nombre y apellido(s).
+    words = [accent_pattern(word) for word in q.strip().split()[:3]]
+    fields = ("nombre", "apellido", "apellidos", "segundo_apellido")
+    query = {"$and": [{"$or": [{f: {"$regex": word, "$options": "i"}} for f in fields]} for word in words],
+             "merged_into_person_id": {"$exists": False}, "is_archived": {"$ne": True}}
     items = []
-    async for person in db.persons.find(query, {"nombre": 1, "apellido": 1, "person_number": 1}).limit(20):
-        items.append({"person_id": str(person["_id"]), "name": " ".join(part for part in [person.get("nombre"), person.get("apellido")] if part) or "Persona",
+    async for person in db.persons.find(query, {"nombre": 1, "apellido": 1, "apellidos": 1, "person_number": 1}).limit(20):
+        items.append({"person_id": str(person["_id"]), "name": " ".join(part for part in [person.get("nombre"), person.get("apellido") or person.get("apellidos")] if part) or "Persona",
                       "person_number": person.get("person_number")})
     return {"items": items}
 

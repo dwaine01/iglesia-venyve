@@ -9,7 +9,7 @@ import { apiErrorMessage } from '../lib/apiErrors';
 import { PersonSearch } from '../components/cells/PersonSearch';
 import { CellStatus } from './MisCelulasPage';
 
-const ROLE = { leader: 'Líder', host: 'Anfitrión', member: 'Integrante', assistant: 'Asistente' };
+const ROLE = { leader: 'Líder', host: 'Anfitrión', member: 'Integrante', assistant: 'Colíder' };
 const newKey = () => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 function NewPerson({ cellId, onDone }) {
@@ -118,7 +118,7 @@ export default function MiCelulaDetallePage() {
             <div className="flex gap-2"><CalendarClock className="mt-0.5 h-5 w-5 shrink-0 text-[#9A7A2F]" /><div><dt className="text-xs text-slate-500">Día y hora</dt><dd className="font-semibold">{cell.meeting_day} · {cell.meeting_time}</dd></div></div>
             <div className="flex gap-2"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-[#9A7A2F]" /><div><dt className="text-xs text-slate-500">Lugar</dt><dd className="font-semibold">{cell.address}</dd>{cell.place_reference && <dd className="text-sm text-slate-600">{cell.place_reference}</dd>}<dd><a href={`https://maps.google.com/?q=${encodeURIComponent(cell.address)}`} target="_blank" rel="noreferrer" className="text-sm font-semibold text-[#0879BE] underline">Ver en el mapa</a></dd></div></div>
             <div className="flex gap-2"><Home className="mt-0.5 h-5 w-5 shrink-0 text-[#9A7A2F]" /><div><dt className="text-xs text-slate-500">Anfitrión</dt><dd className="font-semibold">{cell.host?.name || 'Sin anfitrión'}</dd></div></div>
-            <div className="flex gap-2"><Users className="mt-0.5 h-5 w-5 shrink-0 text-[#9A7A2F]" /><div><dt className="text-xs text-slate-500">Líder · integrantes</dt><dd className="font-semibold">{cell.leader?.name || 'Sin líder'} · {cell.member_count} de {cell.capacity}</dd></div></div>
+            <div className="flex gap-2"><Users className="mt-0.5 h-5 w-5 shrink-0 text-[#9A7A2F]" /><div><dt className="text-xs text-slate-500">Quienes la dirigen · integrantes</dt><dd className="font-semibold">{cell.leader?.name || 'Sin líder'}{cell.co_leader ? ` y ${cell.co_leader.name}` : ''} · {cell.member_count} de {cell.capacity}</dd></div></div>
           </dl>
           {!editing ? <button type="button" onClick={() => setEditing(true)} className="mt-3 inline-flex min-h-10 items-center gap-1 rounded-lg border px-3 text-sm font-semibold"><Pencil className="h-4 w-4" />Cambiar datos</button> : (
             <div className="mt-3 space-y-2 border-t pt-3">
@@ -127,6 +127,7 @@ export default function MiCelulaDetallePage() {
               <label className="block text-sm font-semibold">Capacidad<input type="number" min={3} max={60} defaultValue={cell.capacity} onChange={(e) => setEdit((x) => ({ ...x, capacity: Number(e.target.value) }))} className={field} /></label>
               <label className="block text-sm font-semibold">Referencia del lugar<input defaultValue={cell.place_reference || ''} onChange={(e) => setEdit((x) => ({ ...x, place_reference: e.target.value }))} className={field} /></label>
               <p className="text-sm font-semibold">Cambiar anfitrión</p><PersonSearch onPick={(p) => setEdit((x) => ({ ...x, host_person_id: p.person_id, _host: p.name }))} />{edit._host && <p className="text-sm">Nuevo anfitrión: <b>{edit._host}</b></p>}
+              <p className="text-sm font-semibold">{cell.co_leader ? 'Cambiar colíder' : 'Agregar colíder'}</p><PersonSearch onPick={(p) => setEdit((x) => ({ ...x, co_leader_person_id: p.person_id, _co: p.name }))} placeholder="Buscar al colíder" />{edit._co && <p className="text-sm">Nuevo colíder: <b>{edit._co}</b></p>}
               <div className="flex gap-2"><button type="button" onClick={() => { setEditing(false); setEdit({}); }} className="min-h-11 flex-1 rounded-xl border">Cancelar</button><button type="button" onClick={saveEdit} className="min-h-11 flex-1 rounded-xl bg-[#101D36] font-semibold text-white">Guardar</button></div>
             </div>
           )}
@@ -152,7 +153,7 @@ export default function MiCelulaDetallePage() {
 
         <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
           <h2 className="flex items-center gap-2 text-lg font-bold text-[#101D36]"><Users className="h-5 w-5 text-[#9A7A2F]" />Integrantes ({cell.member_count})</h2>
-          <ul className="divide-y">{cell.members.map((m) => <li key={m.person_id} className="flex min-h-12 items-center gap-2 py-1.5"><span className="min-w-0 flex-1"><b className="text-[15px]">{m.name}</b><span className="block text-xs text-slate-500">{ROLE[m.role] || 'Integrante'} · desde {m.joined_at}</span></span>{!['leader', 'host'].includes(m.role) && <button type="button" onClick={() => remove(m)} className="flex h-10 w-10 items-center justify-center rounded-lg border" aria-label={`Sacar a ${m.name}`}><UserMinus className="h-4 w-4 text-slate-500" /></button>}</li>)}</ul>
+          <ul className="divide-y">{cell.members.map((m) => <li key={m.person_id} className="flex min-h-12 items-center gap-2 py-1.5"><span className="min-w-0 flex-1"><b className="text-[15px]">{m.name}</b><span className="block text-xs text-slate-500">{ROLE[m.role] || 'Integrante'} · desde {m.joined_at}</span></span>{!['leader', 'host', 'assistant'].includes(m.role) && <button type="button" onClick={() => remove(m)} className="flex h-10 w-10 items-center justify-center rounded-lg border" aria-label={`Sacar a ${m.name}`}><UserMinus className="h-4 w-4 text-slate-500" /></button>}</li>)}</ul>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => setAdding(adding === 'existing' ? null : 'existing')} className={`min-h-12 rounded-xl border-2 font-semibold ${adding === 'existing' ? 'border-[#101D36] bg-[#101D36] text-white' : 'border-[#101D36] text-[#101D36]'}`}>Ya está en Persona 360</button>
             <button type="button" onClick={() => setAdding(adding === 'new' ? null : 'new')} className={`min-h-12 rounded-xl border-2 font-semibold ${adding === 'new' ? 'border-[#101D36] bg-[#101D36] text-white' : 'border-[#101D36] text-[#101D36]'}`} data-testid="cell-new-person-open">Nueva persona</button>

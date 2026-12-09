@@ -135,6 +135,7 @@ async def cell_view(cell: dict) -> dict:
         "status": cell.get("status"), "status_label": {"planned": "En formación (falta aprobar)", "active": "Activa", "paused": "En pausa", "closed": "Cerrada"}.get(cell.get("status"), cell.get("status")),
         "front_group_id": cell.get("front_group_id"), "front_group_name": (group or {}).get("name"), "opened_at": cell.get("opened_at"),
         "leader": {"person_id": role_of.get("cell_leader"), "name": names.get(role_of.get("cell_leader"))} if role_of.get("cell_leader") else None,
+        "co_leader": {"person_id": role_of.get("assistant"), "name": names.get(role_of.get("assistant"))} if role_of.get("assistant") else None,
         "host": {"person_id": role_of.get("host"), "name": names.get(role_of.get("host"))} if role_of.get("host") else None,
         "members": [{"person_id": m["person_id"], "name": names.get(m["person_id"]) or "Persona", "role": m.get("role"), "joined_at": m.get("joined_at")} for m in members],
         "approval": {k: iso(v) for k, v in (cell.get("approval") or {}).items()},
@@ -185,7 +186,8 @@ class CellCreateInput(BaseModel):
     meeting_day: Literal["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
     meeting_time: str = Field(pattern=r"^\d{2}:\d{2}$")
     leader_person_id: Optional[str] = Field(default=None, max_length=64)
-    host_person_id: str = Field(min_length=3, max_length=64)  # anfitrión: obligatorio
+    co_leader_person_id: Optional[str] = Field(default=None, max_length=64)  # colíder (p. ej. la esposa que la dirige con él)
+    host_person_id: str = Field(min_length=3, max_length=64)  # anfitrión: obligatorio (puede ser el mismo líder)
     place_reference: Optional[str] = Field(default=None, max_length=300)  # «casa de la familia…, apto 2B, portón azul»
     member_person_ids: list[str] = Field(default=[], max_length=60)
     capacity: int = Field(default=15, ge=3, le=60)
@@ -204,7 +206,8 @@ async def create_cell(payload: CellCreateInput, background_tasks: BackgroundTask
     leader = payload.leader_person_id or current_user.get("person_id")
     if not leader:
         raise HTTPException(status_code=422, detail="Escoge quién va a dirigir la célula")
-    for pid in {leader, payload.host_person_id, *payload.member_person_ids} - {None}:
+    co_leader = payload.co_leader_person_id if payload.co_leader_person_id != leader else None
+    for pid in {leader, co_leader, payload.host_person_id, *payload.member_person_ids} - {None}:
         await ensure_person(pid)
     network_id = await default_network_id(current_user["user_id"])
     code = None
@@ -223,10 +226,14 @@ async def create_cell(payload: CellCreateInput, background_tasks: BackgroundTask
     await db.cells.insert_one(doc)
     await record_cell_event(db, cell_id, current_user["user_id"], "cell_created", "Célula creada desde grupo frontal", payload.name)
     await set_role(cell_id, leader, "cell_leader", current_user["user_id"])
+    if co_leader:
+        await set_role(cell_id, co_leader, "assistant", current_user["user_id"])
     if payload.host_person_id:
         await set_role(cell_id, payload.host_person_id, "host", current_user["user_id"])
     cell = {k: v for k, v in doc.items() if k != "_id"}
     await add_member(cell, leader, current_user["user_id"], "leader")
+    if co_leader:
+        await add_member(cell, co_leader, current_user["user_id"], "assistant")
     if payload.host_person_id:
         await add_member(cell, payload.host_person_id, current_user["user_id"], "host")
     for pid in payload.member_person_ids:
@@ -241,8 +248,9 @@ async def create_cell(payload: CellCreateInput, background_tasks: BackgroundTask
         from portal_notifications import notify_persons, notify_users
         await notify_users(await access_admin_user_ids(), "cell_opening_request", "Nueva célula para aprobar",
                            f"«{payload.name}» del grupo frontal {group.get('name')}. Revísala y apruébala (B-01).", "/mis-celulas", {"cell_id": cell_id})
-        if leader != current_user.get("person_id"):
-            await notify_persons([leader], "cell_leader_assigned", "Vas a dirigir una célula", f"«{payload.name}». Ábrela en «Mis células».", "/mis-celulas", {"cell_id": cell_id})
+        others = [p for p in (leader, co_leader) if p and p != current_user.get("person_id")]
+        if others:
+            await notify_persons(others, "cell_leader_assigned", "Vas a dirigir una célula", f"«{payload.name}». Ábrela en «Mis células».", "/mis-celulas", {"cell_id": cell_id})
     except Exception:  # noqa: BLE001
         logger.exception("No se pudo avisar la célula nueva")
     return await cell_view(cell)
@@ -261,6 +269,7 @@ class CellEdit(BaseModel):
     meeting_time: Optional[str] = Field(default=None, pattern=r"^\d{2}:\d{2}$")
     host_person_id: Optional[str] = Field(default=None, max_length=64)
     leader_person_id: Optional[str] = Field(default=None, max_length=64)
+    co_leader_person_id: Optional[str] = Field(default=None, max_length=64)
 
 
 @router.put("/{cell_id}", response_model=dict)
@@ -269,7 +278,7 @@ async def edit_cell(cell_id: str, payload: CellEdit, current_user: dict = Depend
     update = {k: v for k, v in payload.model_dump(exclude_none=True).items() if k in ("name", "meeting_day", "meeting_time", "place_reference", "capacity")}
     if update:
         await db.cells.update_one({"cell_id": cell_id}, {"$set": {**update, "updated_at": now_utc()}})
-    for field, role, member_role in (("host_person_id", "host", "host"), ("leader_person_id", "cell_leader", "leader")):
+    for field, role, member_role in (("host_person_id", "host", "host"), ("leader_person_id", "cell_leader", "leader"), ("co_leader_person_id", "assistant", "assistant")):
         pid = getattr(payload, field)
         if pid:
             await ensure_person(pid)

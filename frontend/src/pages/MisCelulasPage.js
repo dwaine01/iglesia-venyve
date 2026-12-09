@@ -22,6 +22,7 @@ function CreateCell({ data, onCreated, onCancel }) {
   const { API, getAuthHeaders, user } = useAuth();
   const [form, setForm] = useState({ front_group_id: data.groups[0]?.front_group_id || '', name: '', address: '', place_reference: '', meeting_day: '', meeting_time: '19:30', capacity: 12 });
   const [leader, setLeader] = useState(user?.person_id ? { person_id: user.person_id, name: `${user.nombre || 'Yo'} (yo)` } : null);
+  const [coLeader, setCoLeader] = useState(null);
   const [host, setHost] = useState(null);
   const [members, setMembers] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -35,7 +36,7 @@ function CreateCell({ data, onCreated, onCancel }) {
     try {
       const res = await axios.post(`${API}/api/front-group-cells`, {
         ...form, capacity: Number(form.capacity), place_reference: form.place_reference || null,
-        leader_person_id: leader?.person_id || null, host_person_id: host.person_id, member_person_ids: members.map((m) => m.person_id),
+        leader_person_id: leader?.person_id || null, co_leader_person_id: coLeader?.person_id || null, host_person_id: host.person_id, member_person_ids: members.map((m) => m.person_id),
       }, getAuthHeaders());
       toast.success('Célula creada. Coordinación la va a aprobar.');
       onCreated(res.data);
@@ -43,7 +44,10 @@ function CreateCell({ data, onCreated, onCancel }) {
   };
 
   const field = 'mt-1 block min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base';
-  const taken = [leader?.person_id, host?.person_id, ...members.map((m) => m.person_id)].filter(Boolean);
+  const taken = [leader?.person_id, coLeader?.person_id, host?.person_id, ...members.map((m) => m.person_id)].filter(Boolean);
+  // El anfitrión puede ser el mismo líder o su colíder (la célula en su casa).
+  const hostTaken = members.map((m) => m.person_id);
+  const me = user?.person_id ? { person_id: user.person_id, name: `${user.nombre || 'Yo'} (yo)` } : null;
   return (
     <form onSubmit={submit} className="space-y-4" data-testid="cell-create-form">
       <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
@@ -63,7 +67,12 @@ function CreateCell({ data, onCreated, onCancel }) {
         <label className="block text-sm font-semibold">Referencia del lugar (opcional)<input value={form.place_reference} onChange={(e) => set('place_reference', e.target.value)} placeholder="Ej.: apto 2B, portón azul, al lado del colmado" className={field} /></label>
         <div>
           <p className="text-sm font-semibold">Anfitrión (dueño de la casa) <span className="text-rose-600">*</span></p>
-          {host ? <div className="mt-1"><Chip person={host} onRemove={() => setHost(null)} /></div> : <div className="mt-1"><PersonSearch onPick={setHost} exclude={taken} testId="cell-host-search" /></div>}
+          {host ? <div className="mt-1"><Chip person={host} onRemove={() => setHost(null)} /></div> : (
+            <div className="mt-1 space-y-2">
+              {me && <button type="button" onClick={() => setHost(me)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border-2 border-[#C8A951] bg-[#FFFDF7] px-3 text-[15px] font-semibold text-[#101D36]" data-testid="cell-host-me"><Home className="h-4 w-4 text-[#9A7A2F]" />Es en mi casa (yo soy el anfitrión)</button>}
+              <PersonSearch onPick={setHost} exclude={hostTaken} placeholder="O busca al dueño de la casa en Persona 360" testId="cell-host-search" />
+            </div>
+          )}
         </div>
       </section>
 
@@ -71,13 +80,17 @@ function CreateCell({ data, onCreated, onCancel }) {
         <h2 className="text-lg font-bold text-[#101D36]">3. Las personas</h2>
         <div>
           <p className="text-sm font-semibold">Quién la dirige (líder de la célula)</p>
-          {leader ? <div className="mt-1"><Chip person={leader} onRemove={() => setLeader(null)} /></div> : <div className="mt-1"><PersonSearch onPick={setLeader} exclude={taken} /></div>}
+          {leader ? <div className="mt-1"><Chip person={leader} onRemove={() => setLeader(null)} /></div> : <div className="mt-1"><PersonSearch onPick={setLeader} exclude={taken.filter((x) => x !== host?.person_id)} /></div>}
+        </div>
+        <div>
+          <p className="text-sm font-semibold">Colíder (quien la dirige contigo, por ejemplo tu esposa) <span className="font-normal text-slate-500">— opcional</span></p>
+          {coLeader ? <div className="mt-1"><Chip person={coLeader} onRemove={() => setCoLeader(null)} /></div> : <div className="mt-1"><PersonSearch onPick={setCoLeader} exclude={taken.filter((x) => x !== host?.person_id)} placeholder="Buscar al colíder en Persona 360" testId="cell-coleader-search" /></div>}
         </div>
         <div>
           <p className="text-sm font-semibold">Integrantes ({members.length})</p>
           <div className="mt-1 flex flex-wrap gap-1.5">{members.map((m) => <Chip key={m.person_id} person={m} onRemove={() => setMembers((cur) => cur.filter((x) => x.person_id !== m.person_id))} />)}</div>
           <div className="mt-2"><PersonSearch onPick={(p) => setMembers((cur) => [...cur, p])} exclude={taken} placeholder="Agregar integrante desde Persona 360" testId="cell-member-search" /></div>
-          <p className="mt-1 text-xs text-slate-500">Si alguien no está en Persona 360, créala después con «Nueva persona» dentro de la célula.</p>
+          <p className="mt-1 text-xs text-slate-500">Puedes buscar con o sin tilde (Josue o Josué). Si alguien no está en Persona 360, créala después con «Nueva persona» dentro de la célula.</p>
         </div>
       </section>
 
