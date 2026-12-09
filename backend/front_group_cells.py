@@ -48,8 +48,10 @@ async def led_groups(user: dict) -> list[dict]:
     person_id = user.get("person_id")
     if not person_id:
         return []
+    # Líder o colíder en la ficha del grupo, o con esa función en sus asignaciones (las dos fuentes valen).
+    assigned = await db.front_group_assignments.distinct("front_group_id", {"person_id": person_id, "active": True, "role": {"$in": ["leader", "co_leader"]}})
     return await db.front_groups.find(
-        {"status": {"$ne": "archived"}, "$or": [{"primary_leader_person_id": person_id}, {"co_leader_person_id": person_id}]},
+        {"status": {"$ne": "archived"}, "$or": [{"primary_leader_person_id": person_id}, {"co_leader_person_id": person_id}, {"front_group_id": {"$in": assigned}}]},
         {"_id": 0, "front_group_id": 1, "name": 1},
     ).to_list(50)
 
