@@ -875,6 +875,11 @@ async def startup():
         await purge_soft_deleted()
     except Exception:  # noqa: BLE001
         logging.getLogger(__name__).exception("No se pudieron borrar las células marcadas como eliminadas")
+    try:
+        from person_merge import fix_double_principal_contacts
+        await fix_double_principal_contacts()
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("No se pudo arreglar contactos principales dobles")
     await ensure_front_group_work_indexes()
     await ensure_front_group_routing_indexes()
     await ensure_front_group_duty_indexes()

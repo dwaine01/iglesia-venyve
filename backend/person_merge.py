@@ -264,6 +264,7 @@ async def merge(payload: MergeInput, current_user: dict = Depends(get_current_us
     # Respaldo completo ANTES de tocar nada.
     await db.person_merges.insert_one({"merge_id": merge_id, "keep_person_id": keep_id, "merged_person_id": merged_id, "keep_snapshot": keep, "merged_snapshot": merged,
                                        "filled_fields": filled, "reason": payload.reason.strip(), "by_user_id": current_user["user_id"], "at": now, "status": "in_progress"})
+    keep_principal = {c["_id"] async for c in db.person_contacts.find({"person_id": keep_id, "es_principal": True}, {"_id": 1})}
     moved, conflict_rows = 0, []
     for name, rows in (await scan(merged_id)).items():
         for doc_id, fields in rows:
@@ -278,6 +279,8 @@ async def merge(payload: MergeInput, current_user: dict = Depends(get_current_us
                 if result.modified_count:
                     moved += 1
                     await db.person_merge_changes.insert_one({"merge_id": merge_id, "collection": name, "doc_id": doc_id, "field": field, "array": is_array})
+    if keep_principal:  # los contactos que llegan de la ficha fusionada no compiten con el principal de la que se queda
+        await db.person_contacts.update_many({"person_id": keep_id, "es_principal": True, "_id": {"$nin": list(keep_principal)}}, {"$set": {"es_principal": False}})
     if filled:
         await db.persons.update_one({"_id": keep["_id"]}, {"$set": {**filled, "updated_at": now}})
     await db.persons.update_one({"_id": merged["_id"]}, {"$set": {"is_archived": True, "archived_at": now, "archived_reason": "Fusionada con otra persona",
@@ -330,3 +333,14 @@ async def history(current_user: dict = Depends(get_current_user)):
             if isinstance(row.get(key), datetime):
                 row[key] = row[key].isoformat()
     return {"items": items}
+
+
+async def fix_double_principal_contacts() -> int:
+    """Arreglo único: fichas con más de un contacto «principal» (venían de fusiones). Queda el más antiguo."""
+    fixed = 0
+    async for row in db.person_contacts.aggregate([{"$match": {"es_principal": True}}, {"$group": {"_id": "$person_id", "n": {"$sum": 1}}}, {"$match": {"n": {"$gt": 1}}}]):
+        docs = await db.person_contacts.find({"person_id": row["_id"], "es_principal": True}, {"_id": 1, "created_at": 1}).to_list(50)
+        docs.sort(key=lambda d: str(d.get("created_at") or ""))
+        await db.person_contacts.update_many({"_id": {"$in": [d["_id"] for d in docs[1:]]}}, {"$set": {"es_principal": False}})
+        fixed += 1
+    return fixed
