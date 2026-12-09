@@ -71,7 +71,8 @@ function LeaderRow({ r, onDone }) {
         </div>
         <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${s.cls}`}><s.Icon className="h-3 w-3" />{s.label}</span>
       </div>
-      {!link && (needsCreate || canResend) && (
+      {r.duplicate_hint && <p className="mt-2 rounded-lg bg-[#fff6dd] p-2 text-sm text-[#5c3d00]" data-testid="duplicate-hint">⚠ {r.duplicate_hint} <a href="/admin/duplicados" className="font-semibold underline">Abrir Duplicados</a></p>}
+      {!link && (needsCreate || canResend) && !r.duplicate_hint && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {needsCreate && <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Correo para su usuario" className="min-h-10 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-[15px]" aria-label={`Correo de ${r.name}`} />}
           <button type="button" onClick={act} disabled={busy} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#101D36] px-3 text-sm font-semibold text-white">

@@ -122,6 +122,20 @@ async def build_list() -> dict:
                      "user_id": str(u["_id"]) if u else None, "account_email": (u or {}).get("email"),
                      "email": (contacts.get(pid) or {}).get("email"), "phone": (contacts.get(pid) or {}).get("telefono"),
                      "suggested_level": "persona" if only_mentor else "lider", "mentor_access": only_mentor})
+    # Pista: si un líder «sin cuenta» tiene una cuenta con su mismo nombre conectada a OTRA ficha de Persona 360,
+    # es una ficha repetida (por eso no ve su grupo ni su célula). Se arregla uniendo las fichas en Duplicados.
+    import unicodedata
+    fold = lambda t: "".join(c for c in unicodedata.normalize("NFD", (t or "").lower()) if unicodedata.category(c) != "Mn").split()  # noqa: E731
+    lonely = [r for r in rows if r["status"] == "none"]
+    if lonely:
+        accounts = await db.users.find({"is_active": {"$ne": False}}, {"_id": 1, "nombre": 1, "email": 1, "person_id": 1}).to_list(5000)
+        for r in lonely:
+            words = fold(r["name"])[:2]
+            if len(words) < 2:
+                continue
+            match = next((u for u in accounts if u.get("person_id") != r["person_id"] and all(w in fold(u.get("nombre")) for w in words)), None)
+            if match:
+                r["duplicate_hint"] = f"Hay una cuenta «{match.get('nombre')}» ({match.get('email')}) conectada a otra ficha de Persona 360. Es la misma persona: une las dos fichas en «Duplicados» para que vea su grupo y su célula."
     rows.sort(key=lambda r: (STATUS_ORDER[r["status"]], r["name"]))
     counts = {k: sum(1 for r in rows if r["status"] == k) for k in STATUS_ORDER}
     return {"total": len(rows), "counts": counts, "items": rows}
