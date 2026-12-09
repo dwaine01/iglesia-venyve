@@ -95,6 +95,12 @@ async def announce_visit(registration_id: str) -> None:
             await notify_persons(leaders, "front_duty_new_visit", "Llegó una visita para tu grupo",
                                  f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip() + f" ({service}). Entra a repartirla a un mentor de tu grupo.",
                                  link="/mi-inicio", ref={"registration_id": registration_id})
+        welcome = [pid for pid in await db.door_assignments.distinct("person_id", {"door_key": WELCOME_DOOR_KEY, "active": True}) if pid and pid not in leaders]
+        if welcome:
+            from portal_notifications import notify_persons
+            await notify_persons(welcome, "welcome_new_visit", "Nueva visita para recibir (Puerta 2)",
+                                 f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip() + ". Entra a Mi inicio para entregarla a un mentor o al grupo de turno.",
+                                 link="/mi-inicio", ref={"registration_id": registration_id})
     except Exception:  # noqa: BLE001 — avisar nunca hace fallar el registro
         logger.exception("No se pudo avisar la visita %s al grupo de turno", registration_id)
 
@@ -121,9 +127,24 @@ def is_global(current_user: dict) -> bool:
     return is_global_pastoral_authority(current_user) or is_general_coordinator(current_user) or has_capability(current_user, VISITORS_FOLLOWUP_MANAGE)
 
 
+WELCOME_DOOR_KEY = "door_2"  # Puerta 2 · Fiesta de Bienvenida al Reino y Consolidación
+
+
+async def is_welcome_team(current_user: dict) -> bool:
+    """Quien sirve en la Puerta 2 recibe las visitas y las reparte (manual CAP: registra a la
+    persona al inicio, inicia el contacto y confirma quién continuará acompañándola)."""
+    person_id = current_user.get("person_id")
+    return bool(person_id) and bool(await db.door_assignments.find_one(
+        {"person_id": person_id, "door_key": WELCOME_DOOR_KEY, "active": True}, {"_id": 1}))
+
+
+async def can_distribute_all(current_user: dict) -> bool:
+    return is_global(current_user) or await is_welcome_team(current_user)
+
+
 async def scope_group_ids(current_user: dict) -> Optional[set[str]]:
     """None = todo. Conjunto = grupos (y ramas) que la persona lidera o colidera."""
-    if is_global(current_user):
+    if await can_distribute_all(current_user):
         return None
     led = await led_subtree_group_ids(db, current_user) or set()
     co_led = await co_led_subtree_group_ids(db, current_user) or set()
@@ -133,7 +154,7 @@ async def scope_group_ids(current_user: dict) -> Optional[set[str]]:
 async def assert_in_scope(group_id: str, current_user: dict) -> None:
     allowed = await scope_group_ids(current_user)
     if allowed is not None and group_id not in allowed:
-        raise HTTPException(status_code=403, detail="Solo el líder o colíder del grupo de turno (o la pastora) reparte estas visitas")
+        raise HTTPException(status_code=403, detail="Solo el líder o colíder del grupo de turno, la Puerta 2 o la pastora reparten estas visitas")
 
 
 # ------------------------------------------------------------------ vistas
@@ -240,7 +261,7 @@ async def duty_inbox(group_id: Optional[str] = None, include_delivered: bool = F
     totals = {"total": len(items), "unassigned": sum(1 for item in items if not item["assigned_person_id"]),
               "at_welcome_party": sum(1 for item in items if item["stage"]["at_welcome_party"])}
     return {"items": items, "totals": totals, "groups": sorted([item for item in groups.values() if item], key=lambda item: item["name"]),
-            "can_see_all": allowed is None}
+            "can_see_all": allowed is None, "welcome_team": await is_welcome_team(current_user)}
 
 
 @router.get("/groups/{group_id}/members", response_model=dict)
@@ -259,6 +280,13 @@ async def duty_members(group_id: str, current_user: dict = Depends(get_current_u
     order = {"leader": 0, "co_leader": 1}
     items = [{"person_id": pid, "name": names.get(pid) or "Persona", "role": role, "has_account": pid in with_account, "is_mentor": pid in mentors} for pid, role in roles.items()]
     items.sort(key=lambda item: (order.get(item["role"], 2), item["name"].lower()))
+    if await can_distribute_all(current_user):
+        # Puerta 2 y la pastora también pueden entregar la visita a cualquier mentor activo.
+        others = [pid for pid in await db.mentor_badges.distinct("person_id", {"active": True}) if pid and pid not in roles]
+        other_accounts = set(await db.users.distinct("person_id", {"person_id": {"$in": others}, "is_active": {"$ne": False}}))
+        other_names = await names_by_person(others)
+        extra = [{"person_id": pid, "name": other_names.get(pid) or "Persona", "role": "mentor_outside", "has_account": pid in other_accounts, "is_mentor": True} for pid in others]
+        items += sorted(extra, key=lambda item: item["name"].lower())
     return {"items": items}
 
 
@@ -278,8 +306,10 @@ async def duty_assign(registration_id: str, payload: DutyAssign, current_user: d
         raise HTTPException(status_code=409, detail="Esta visita no está a cargo de ningún grupo de turno")
     await assert_in_scope(group_id, current_user)
     if payload.person_id:
-        if not await db.front_group_assignments.find_one({"front_group_id": group_id, "person_id": payload.person_id, "active": True}, {"_id": 1}):
-            raise HTTPException(status_code=422, detail="Solo se reparte a integrantes del grupo de turno")
+        in_group = await db.front_group_assignments.find_one({"front_group_id": group_id, "person_id": payload.person_id, "active": True}, {"_id": 1})
+        any_mentor = await can_distribute_all(current_user) and await db.mentor_badges.find_one({"person_id": payload.person_id, "active": True}, {"_id": 1})
+        if not in_group and not any_mentor:
+            raise HTTPException(status_code=422, detail="Solo se reparte a integrantes del grupo de turno o a un mentor activo")
         if not await db.users.find_one({"person_id": payload.person_id, "is_active": {"$ne": False}}, {"_id": 1}):
             raise HTTPException(status_code=422, detail="Esa persona necesita una cuenta activa en la plataforma para ver la visita")
     status = (doc.get("followup") or {}).get("status", "pending")

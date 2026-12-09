@@ -156,7 +156,16 @@ async def home(current_user: dict = Depends(get_current_user)):
         "can_fill_forms": True,
         "doors": my_doors,
         "exams_pending": exams_pending,
+        "welcome_team": await welcome_team(current_user),
     }
+
+
+async def welcome_team(current_user: dict) -> bool:
+    from front_group_visitor_duty import is_welcome_team
+    try:
+        return await is_welcome_team(current_user)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 DOOR_ROLE_LABELS = {

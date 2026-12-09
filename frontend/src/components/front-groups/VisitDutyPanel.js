@@ -49,10 +49,10 @@ function AssignSelect({ item, onAssigned }) {
       <span className="sr-only">Repartir a</span>
       <select value={item.assigned_person_id || ''} disabled={saving} onChange={(event) => assign(event.target.value)}
         className="h-11 w-full rounded-lg border border-[#D9D4C7] bg-white px-3 text-[15px]" data-testid={`duty-assign-${item.registration_id}`}>
-        <option value="">{item.assigned_person_id ? 'Quitar asignación' : 'Repartir a un integrante…'}</option>
+        <option value="">{item.assigned_person_id ? 'Quitar asignación' : 'Entregar a un integrante o mentor…'}</option>
         {members.map((member) => (
           <option key={member.person_id} value={member.person_id} disabled={!member.has_account}>
-            {member.name}{ROLE_LABELS[member.role] ? ` (${ROLE_LABELS[member.role]})` : ''}{member.is_mentor ? ' · mentor' : ''}{member.has_account ? '' : ' · sin cuenta'}
+            {member.name}{ROLE_LABELS[member.role] ? ` (${ROLE_LABELS[member.role]})` : ''}{member.role === 'mentor_outside' ? ' · mentor (otro grupo)' : member.is_mentor ? ' · mentor' : ''}{member.has_account ? '' : ' · sin cuenta'}
           </option>
         ))}
       </select>

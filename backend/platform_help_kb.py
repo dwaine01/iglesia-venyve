@@ -362,6 +362,20 @@ ARTICLES = [
         "link": {"to": "/puertas/dashboard", "label": "Abrir mis Puertas"},
     },
     {
+        "id": "puerta-2-visitas", "category": "puertas", "audience": ["puerta", "coordinacion"],
+        "title": "Soy de la Puerta 2 (Bienvenida), ¿cómo entrego las visitas del domingo?",
+        "keywords": ["puerta 2", "bienvenida", "fiesta de bienvenida", "visitas del domingo", "entregar visita", "asignar mentor", "repartir", "recibir visitantes"],
+        "answer": "En «Mi inicio» tienes «Puerta 2 · Bienvenida: visitas para entregar». Ahí salen los visitantes del domingo y del miércoles. En cada uno escoge a quién se lo entregas: un integrante del grupo frontal de turno o cualquier mentor activo.",
+        "steps": [
+            "Cuando se registra una visita te llega un aviso «Nueva visita para recibir».",
+            "Abre Mi inicio y busca la visita (agrupadas por día de servicio).",
+            "En «Entregar a un integrante o mentor…» escoge la persona. A ella le llega «Te asignaron darle seguimiento».",
+            "Si no la entregas, la reparte el líder del grupo frontal de turno.",
+        ],
+        "notes": "Solo aparecen personas con cuenta activa. El seguimiento (llamada, MCD, NPT, Fiesta de Bienvenida) lo ves avanzar en la misma lista.",
+        "link": {"to": "/mi-inicio", "label": "Ir a Mi inicio"},
+    },
+    {
         "id": "casos-puerta", "category": "puertas", "audience": ["puerta", "coordinacion"],
         "title": "¿Cómo atiendo y cierro un caso de mi Puerta?",
         "keywords": ["caso", "casos", "atender", "cerrar caso", "responsable", "necesidad", "urgente"],
