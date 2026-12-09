@@ -270,6 +270,7 @@ const breadcrumbMap = {
   '/mis-celulas': 'Mis células',
   '/mi-dia': 'Mi día',
   '/centro/supervision': 'Supervisión',
+  '/visitantes-por-dia': 'Visitantes por día',
   '/centro/estructura': 'Personas y estructura',
   '/centro/ruta': 'Ruta del discípulo',
   '/centro/evangelismo': 'Evangelismo',

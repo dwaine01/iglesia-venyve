@@ -66,6 +66,8 @@ const MiCelulaDetallePage = lazyPage(() => import('./pages/MiCelulaDetallePage')
 const LideresPage = lazyPage(() => import('./pages/LideresPage'));
 const MiDiaPage = lazyPage(() => import('./pages/MiDiaPage'));
 const HubPage = lazyPage(() => import('./pages/HubPage'));
+const VisitantesPorDiaPage = lazyPage(() => import('./pages/VisitantesPorDiaPage'));
+const VisitanteDetallePage = lazyPage(() => import('./pages/VisitantesPorDiaPage').then((m) => ({ default: m.VisitanteDetallePage })));
 const SolicitudesPage = lazyPage(() => import('./pages/SolicitudesPage'));
 const PersonAvancePage = lazyPage(() => import('./pages/LideresPage').then((m) => ({ default: m.PersonAvancePage })));
 const FormationAdminPage = lazyPage(() => import('./pages/formation/FormationAdminPage'));
@@ -435,6 +437,8 @@ function App() {
             <Route path="como-van-mis-lideres" element={<LideresPage />} />
             <Route path="mi-dia" element={<MiDiaPage />} />
             <Route path="centro/:hubKey" element={<HubPage />} />
+            <Route path="visitantes-por-dia" element={<VisitantesPorDiaPage />} />
+            <Route path="visitantes-por-dia/:registrationId" element={<VisitanteDetallePage />} />
             <Route path="solicitudes" element={<SolicitudesPage />} />
             <Route path="avance/:personId" element={<PersonAvancePage />} />
             <Route path="mi-grupo-frontal/:groupId" element={<MiGrupoFrontalPage />} />

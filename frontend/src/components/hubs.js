@@ -1,7 +1,7 @@
 import {
   Activity, Award, Baby, BarChart3, BookHeart, BookMarked, BookOpen, Bus, Calendar, Church, CircleHelp,
   ClipboardCheck, ClipboardList, Compass, Crown, DatabaseBackup, DatabaseZap, DoorOpen, Droplets, FlaskConical, Footprints, Gauge, Gavel, GitMerge,
-  GraduationCap, HeartHandshake, IdCard, KeyRound, Landmark, MapPinned, Network, Presentation, RadioTower, Search, ShieldCheck, Home, Trash2, UserPlus,
+  GraduationCap, HeartHandshake, IdCard, KeyRound, Landmark, MapPinned, Network, Presentation, RadioTower, Search, ShieldCheck, Home, Trash2, UserPlus, Users,
 } from 'lucide-react';
 
 // Centros de la pastora: en vez de 47 botones, 8 puertas de entrada. Nada se pierde:
@@ -12,7 +12,8 @@ export const HUBS = {
     items: [
       ['/como-van-mis-lideres', Network, '¿Cómo van mis líderes?', 'Salud de cada equipo frontal, sus ramas, células e integrantes'],
       ['/cumplimiento', ClipboardCheck, '¿Quién está al día?', 'Por persona: formularios, seguimiento, Consolidación, exámenes y trabajos'],
-      ['/seguimiento-visitas', Gauge, 'Semáforo de visitas', 'Cada visitante en verde, amarillo o rojo', 'visits'],
+      ['/visitantes-por-dia', Users, 'Visitantes por día', 'Quién vino el domingo o el miércoles, quién lo atiende y cómo va', 'visits'],
+      ['/seguimiento-visitas', Gauge, 'Semáforo por mentor y grupo', 'El seguimiento agrupado por mentor, grupo e iglesia'],
       ['/dashboard-general', Crown, 'Panel General', 'Los números grandes de toda la iglesia'],
       ['/procesos/dashboard', Activity, 'Panel de Procesos', 'Consolidación, discipulado y mentoría en conjunto'],
       ['/estadisticas', BarChart3, 'Estadísticas globales', 'Tendencias y comparaciones'],

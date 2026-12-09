@@ -183,3 +183,80 @@ async def followup_health(group_id: Optional[str] = None, days: int = Query(60, 
         "scope": {"whole_church": whole_church and not group_id, "group": cards.get(group_id) if group_id else None},
         "totals": finish(totals), "groups": groups, "mentors": mentors, "trend": trend, "visits": rows[:400],
     }
+
+
+# ------------------------------------------------------------------ visitantes por día (pastora)
+@router.get("/by-day", response_model=dict)
+async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"), date_to: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                          current_user: dict = Depends(get_current_user)):
+    """Visitantes nuevos por día de servicio, cada uno con su color y quién le da seguimiento.
+
+    Sin fechas: el último día de servicio con visitas. `services` trae los días recientes
+    (para los botones «Este domingo», «Domingo pasado», etc.).
+    """
+    if not health_viewer(current_user):
+        raise HTTPException(status_code=403, detail="Esto lo ven la pastora, la coordinación general y Consolidación")
+    base = {"status": {"$nin": HIDDEN_STATUSES}, "test_data": {"$ne": True}}
+    recent = await db.visitor_registrations.aggregate([
+        {"$match": base}, {"$group": {"_id": "$service.date", "count": {"$sum": 1}, "label": {"$first": "$service.label"}}},
+        {"$sort": {"_id": -1}}, {"$limit": 16},
+    ]).to_list(16)
+    services = [{"date": r["_id"], "label": r.get("label"), "count": r["count"]} for r in recent if r.get("_id")]
+    if not date_from:
+        date_from = date_to = services[0]["date"] if services else None
+    date_to = date_to or date_from
+    if not date_from:
+        return {"services": services, "date_from": None, "date_to": None, "items": [], "counts": finish(empty_counts())}
+    docs = await db.visitor_registrations.find({**base, "service.date": {"$gte": date_from, "$lte": date_to}}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    names = await names_by_person({(d.get("followup") or {}).get("assigned_person_id") for d in docs})
+    groups = {}
+    now = now_utc()
+    counts = empty_counts()
+    items = []
+    for doc in docs:
+        followup = doc.get("followup") or {}
+        stage = await stage_with_steps(doc)
+        color, reason = classify(doc, stage.get("delivered"), now)
+        gid = (doc.get("front_duty") or {}).get("group_id")
+        if gid and gid not in groups:
+            groups[gid] = await group_card(gid)
+        steps = (doc.get("front_duty") or {}).get("steps") or {}
+        row = {"registration_id": doc["registration_id"], "name": f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip(),
+               "service": doc.get("service"), "phone": (doc.get("contact") or {}).get("phone"), "first_visit": (doc.get("visit") or {}).get("first_visit"),
+               "color": color, "reason": reason, "contacted": was_contacted(doc), "delivered": bool(stage.get("delivered")),
+               "mentor_person_id": followup.get("assigned_person_id"), "mentor_name": names.get(followup.get("assigned_person_id")),
+               "group_name": (groups.get(gid) or {}).get("name") if gid else None, "status_label": followup.get("status", "pending"),
+               "steps": {k: bool((steps.get(k) or {}).get("done")) for k in ("called", "mcd", "npt", "welcome_party")},
+               "prayer": bool(set(doc.get("requests") or []) & {"prayer_me", "prayer_family", "call_prayer"}) or bool(doc.get("has_restricted")),
+               "paused": followup.get("status") in ("paused", "not_requested", "closed")}
+        add(counts, row)
+        items.append(row)
+    order = {"red": 0, "yellow": 1, "green": 2}
+    items.sort(key=lambda r: (r["service"].get("date") if r.get("service") else "", order[r["color"]]))
+    return {"services": services, "date_from": date_from, "date_to": date_to, "items": items, "counts": finish(counts)}
+
+
+@router.get("/visitor/{registration_id}", response_model=dict)
+async def visitor_detail(registration_id: str, current_user: dict = Depends(get_current_user)):
+    """Todo lo de un visitante: qué pidió (oración…), quién lo atiende, llamadas, pasos y reportes."""
+    if not health_viewer(current_user):
+        raise HTTPException(status_code=403, detail="Esto lo ven la pastora, la coordinación general y Consolidación")
+    from front_group_home import report_view, steps_view
+    from visitor_registry import VISITORS_RESTRICTED_READ, can, followup_view, names_for
+    doc = await db.visitor_registrations.find_one({"registration_id": registration_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Visitante no encontrado")
+    names = await names_for([doc])
+    item = followup_view(doc, current_user, names)
+    stage = await stage_with_steps(doc)
+    color, reason = classify(doc, stage.get("delivered"), now_utc())
+    duty = doc.get("front_duty") or {}
+    group = await group_card(duty["group_id"]) if duty.get("group_id") else None
+    restricted = None
+    if can(current_user, VISITORS_RESTRICTED_READ):
+        restricted = await db.visitor_restricted.find_one({"registration_id": registration_id}, {"_id": 0, "prayer_request": 1, "counseling_note": 1, "needs_note": 1})
+    prayer_text = (restricted or {}).get("prayer_request") or doc.get("prayer_request")
+    return {**item, "color": color, "reason": reason, "stage": stage, "steps": steps_view(doc), "group_name": (group or {}).get("name"),
+            "reports": [report_view(r) for r in duty.get("reports") or []][::-1],
+            "prayer_request": prayer_text, "counseling_note": (restricted or {}).get("counseling_note"), "needs_note": (restricted or {}).get("needs_note"),
+            "assigned_at": iso((doc.get("followup") or {}).get("assigned_at")), "delivered_by": None}
