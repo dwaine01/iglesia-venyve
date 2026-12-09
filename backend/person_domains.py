@@ -183,7 +183,44 @@ async def contact_items(person_id: str) -> list[dict]:
     cursor = db.person_contacts.find({"person_id": person_id}).sort(
         [("es_principal", -1), ("created_at", 1)]
     )
-    return [serialize_contact(doc) async for doc in cursor]
+    items = [serialize_contact(doc) async for doc in cursor]
+    await _attach_shared_with(person_id, items)
+    return items
+
+
+async def _attach_shared_with(person_id: str, items: list[dict]) -> None:
+    """«Comparte este número con…»: otras fichas activas con el mismo teléfono o correo
+    (p. ej. una familia que dio un solo número en la visita)."""
+    for item in items:
+        if item["tipo"] == "telefono":
+            norm = _norm_phone(item["valor"])
+            if len(norm) < 7:
+                continue
+            query = {"tipo": "telefono", "valor_normalizado": norm}
+        elif item["tipo"] == "email" and item.get("valor"):
+            query = {"tipo": "email", "valor": {"$regex": f"^{re.escape(item['valor'].strip())}$", "$options": "i"}}
+        else:
+            continue
+        others = {c["person_id"] async for c in db.person_contacts.find({**query, "person_id": {"$ne": person_id}}, {"_id": 0, "person_id": 1}).limit(10)}
+        oids = [ObjectId(pid) for pid in others if ObjectId.is_valid(pid)]
+        if not oids:
+            continue
+        rels = {}
+        async for r in db.person_relationships.find({"$or": [{"person_a_id": person_id, "person_b_id": {"$in": list(others)}}, {"person_b_id": person_id, "person_a_id": {"$in": list(others)}}]}, {"_id": 0}):
+            rels[r["person_b_id"] if r["person_a_id"] == person_id else r["person_a_id"]] = (r.get("relation_type") or "familia").replace("_", " ")
+        item["shared_with"] = [{"person_id": str(doc["_id"]), "name": " ".join(filter(None, [doc.get("nombre"), doc.get("apellido")])) or "Persona", "relation": rels.get(str(doc["_id"]))}
+                               async for doc in db.persons.find({"_id": {"$in": oids}, "is_archived": {"$ne": True}}, {"nombre": 1, "apellido": 1})]
+
+
+async def backfill_phone_normalized() -> int:
+    """Arreglo único: el número de búsqueda quedaba viejo cuando se editaba un teléfono."""
+    fixed = 0
+    async for c in db.person_contacts.find({"tipo": "telefono"}, {"_id": 1, "valor": 1, "valor_normalizado": 1}):
+        norm = _norm_phone(c.get("valor"))
+        if c.get("valor_normalizado") != norm:
+            await db.person_contacts.update_one({"_id": c["_id"]}, {"$set": {"valor_normalizado": norm}})
+            fixed += 1
+    return fixed
 
 
 async def address_items(person_id: str) -> list[dict]:

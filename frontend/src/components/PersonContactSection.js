@@ -139,6 +139,15 @@ export default function PersonContactSection({ personId, domain, API, getAuthHea
                     {TYPE_LABELS[item.tipo]}{item.etiqueta ? ` · ${item.etiqueta}` : ''}
                   </p>
                   {item.notas && <p className="mt-2 text-sm text-gray-600">{item.notas}</p>}
+                  {item.shared_with?.length > 0 && (
+                    <p className="mt-2 text-xs text-gray-600" data-testid="contact-shared-with">
+                      {item.tipo === 'email' ? 'Comparte este correo con ' : 'Comparte este número con '}
+                      {item.shared_with.map((other, index) => (
+                        <span key={other.person_id}>{index > 0 && (index === item.shared_with.length - 1 ? ' y ' : ', ')}
+                          <a href={`/personas/${other.person_id}`} className="font-semibold text-[#101D36] underline">{other.name}</a>{other.relation ? ` (${other.relation})` : ''}</span>
+                      ))}
+                    </p>
+                  )}
                 </div>
                 {canWrite && (
                   <div className="flex shrink-0 gap-1">
