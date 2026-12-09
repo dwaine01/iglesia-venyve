@@ -26,7 +26,7 @@ AREA_LINKS = {"direccion": "/liderazgo", "finanzas": "/finanzas", "consolidacion
 
 def area_health(leaders: list[dict]) -> tuple[str, Optional[float]]:
     if not leaders:
-        return "yellow", None  # sin responsable asignado
+        return "red", None  # sin responsable asignado (falta la estructura, como una Puerta sin encargado)
     values = [x["overall"] for x in leaders if x.get("overall") is not None and x.get("color") != "none"]
     if not values:
         return "none", None

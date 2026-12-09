@@ -92,12 +92,16 @@ async def overview(current_user: dict = Depends(get_current_user)):
         for key, items, title, link, unit in (("ministries", la["ministries"], "Ministerios", "/como-van-mis-lideres#ministerios", "ministerios"),
                                               ("departments", la["departments"], "Departamentos", "/como-van-mis-lideres#departamentos", "áreas")):
             # Con líder pero sin tareas medibles: no cuenta ni a favor ni en contra (como en ¿Cómo van mis líderes?).
-            seg = {"green": sum(1 for a in items if a["health"] == "green"), "yellow": sum(1 for a in items if a["health"] == "yellow"),
-                   "red": sum(1 for a in items if a["health"] == "red")}
+            # Meta: cada uno con su líder. Verde: tiene líder y no está atrasado. A medias: su líder tiene tareas
+            # tarde o vencidas. Rojo: no tiene líder (lo mismo que una Puerta sin encargado o un equipo sin célula).
+            seg = {"green": sum(1 for a in items if a["leaders"] and a["health"] in ("green", "none")),
+                   "yellow": sum(1 for a in items if a["leaders"] and a["health"] in ("yellow", "red")),
+                   "red": sum(1 for a in items if not a["leaders"])}
             no_leader = [a["name"] for a in items if not a["leaders"]]
-            no_tasks = sum(1 for a in items if a["health"] == "none")
-            S[key] = measured(title, link, "Cómo van sus líderes. Si no tiene líder asignado, cuenta como «vigilar».", seg, ("van bien", "vigilar", "necesitan ayuda"),
-                              [f"{len(items)} {unit} en total"] + ([f"Sin líder: {', '.join(no_leader[:3])}{'…' if len(no_leader) > 3 else ''}"] if no_leader else []) + ([f"{no_tasks} con líderes sin tareas aún (no cuentan)"] if no_tasks else []), unit)
+            no_tasks = 0
+            S[key] = measured(title, link, "Meta: cada uno con su líder. Verde: tiene líder al día (o aún sin tareas). A medias: su líder tiene tareas atrasadas. Rojo: no tiene líder asignado.",
+                              seg, ("con líder al día", "líder con tareas atrasadas", "sin líder"),
+                              [f"{len(items)} {unit} en total"] + ([f"Sin líder: {', '.join(no_leader[:3])}{'…' if len(no_leader) > 3 else ''}"] if no_leader else []) , unit)
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: ministerios")
 
@@ -172,14 +176,13 @@ async def overview(current_user: dict = Depends(get_current_user)):
         for g in fgroups:
             cs = by_group.get(g["front_group_id"], [])
             active = [c for c in cs if c["status"] == "active"]
-            if any(c["cell_id"] in r7 for c in active):
-                gseg["green"] += 1
-            elif any(c["cell_id"] in r14 for c in active) or any(c["status"] == "planned" for c in cs):
-                gseg["yellow"] += 1
+            if any(c["cell_id"] in r14 for c in active):
+                gseg["green"] += 1          # tiene su célula funcionando y reportando
+            elif cs:
+                gseg["yellow"] += 1         # tiene célula (activa sin reporte reciente, o por aprobar): cuenta a medias
             else:
-                gseg["red"] += 1
-                if not cs:
-                    without_cell.append(g)
+                gseg["red"] += 1            # todavía no tiene célula
+                without_cell.append(g)
         lnames = await person_names({pid for g in without_cell for pid in (g.get("primary_leader_person_id"), g.get("co_leader_person_id")) if pid})
         label = lambda g: " y ".join(filter(None, [lnames.get(g.get("primary_leader_person_id")), lnames.get(g.get("co_leader_person_id"))])) or g.get("name") or "—"  # noqa: E731
         active_cells = [c for c in all_cells if c["status"] == "active"]
@@ -187,8 +190,8 @@ async def overview(current_user: dict = Depends(get_current_user)):
         silent = [c for c in active_cells if c["cell_id"] not in r14]
         with_cell = len(fgroups) - len(without_cell)
         S["cells"] = measured("Células", "/celulas/dashboard",
-                              "Cada equipo frontal debe tener su célula funcionando: verde si su célula reportó la reunión esta semana; a medias si la célula está por aprobar o su reporte es de hace 8 a 14 días; rojo si no tiene célula o no reporta hace 14 días.",
-                              gseg, ("con célula que reportó esta semana", "célula por aprobar o reporte viejo", "sin célula o sin reporte"),
+                              "Meta: una célula por cada equipo frontal. Verde: tiene su célula activa y reportó la reunión (B-02) en los últimos 14 días. A medias: ya tiene célula pero falta el reporte o la aprobación. Rojo: todavía no tiene célula.",
+                              gseg, ("célula funcionando y reportando", "con célula, falta reporte o aprobación", "sin célula"),
                               [f"{with_cell} de {len(fgroups)} equipos tienen célula", f"{len(active_cells)} activas · {planned} por aprobar · {members} integrantes"]
                               + ([f"Sin célula: {', '.join(label(g) for g in without_cell[:3])}{'…' if len(without_cell) > 3 else ''}"] if without_cell else []), "equipos")
         if silent:
