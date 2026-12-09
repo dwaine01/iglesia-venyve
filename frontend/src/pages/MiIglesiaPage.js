@@ -97,6 +97,29 @@ function ModuleCard({ s }) {
   );
 }
 
+// Resumen corto para el inicio de la pastora: la salud y lo más sensible, antes de «Mi día».
+export function ChurchSnapshot() {
+  const { API, getAuthHeaders } = useAuth();
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    axios.get(`${API}/api/my-church/overview`, getAuthHeaders()).then((r) => setData(r.data)).catch(() => setData(false));
+  }, [API, getAuthHeaders]);
+  if (data === false) return null;
+  if (!data) return <div className="flex items-center gap-2 rounded-2xl border border-[#E8E5DE] bg-white p-4 text-slate-600"><Loader2 className="h-5 w-5 animate-spin" />Revisando cómo está la iglesia…</div>;
+  const alerts = data.alerts || [];
+  return (
+    <section className="space-y-3" aria-label="Mi iglesia" data-testid="church-snapshot">
+      <div className="flex items-center justify-between px-1">
+        <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500"><Church className="h-4 w-4" />Mi iglesia hoy</h2>
+        <Link to="/mi-iglesia" className="inline-flex items-center gap-1 text-sm font-semibold text-[#0879BE]">Ver todo<ChevronRight className="h-4 w-4" /></Link>
+      </div>
+      <HealthBanner health={data.health} />
+      <Alerts alerts={alerts.slice(0, 4)} />
+      {alerts.length > 4 && <Link to="/mi-iglesia" className="block px-1 text-sm font-semibold text-[#0879BE]">Ver las otras {alerts.length - 4} alertas y cada área de la iglesia</Link>}
+    </section>
+  );
+}
+
 export default function MiIglesiaPage() {
   const { API, getAuthHeaders } = useAuth();
   const [data, setData] = useState(null);

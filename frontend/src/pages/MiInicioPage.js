@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { ChurchSnapshot } from './MiIglesiaPage';
 import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
 import { canPromptInstall, isInstalled, isIOS, onInstallAvailability, promptInstall } from '../lib/installPrompt';
@@ -305,6 +306,8 @@ function PastoraHome({ user }) {
             ))}
           </div>
         </nav>
+        <ChurchSnapshot />
+        <h2 className="px-1 pt-2 text-xs font-bold uppercase tracking-wider text-slate-500">Mi día: lo que tienes que resolver</h2>
         <MyDayBoard onTotal={setTotal} />
       </main>
     </div>

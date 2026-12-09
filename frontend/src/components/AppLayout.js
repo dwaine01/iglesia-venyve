@@ -65,8 +65,8 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     // (no se pierde ningún dato) y resalta lo que necesita atención.
     const hub = (key, icon, label) => ({ to: `/centro/${key}`, icon, label, testId: `nav-hub-${key}`, extraActiveMatch: (pathname) => inHub(key, pathname) });
     return [
-      { to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', testId: 'nav-mi-inicio' },
       { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia' },
+      { to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', testId: 'nav-mi-inicio' },
       hub('supervision', Gauge, 'Supervisión'),
       hub('estructura', IdCard, 'Personas y estructura'),
       hub('ruta', BookHeart, 'Ruta del discípulo'),
