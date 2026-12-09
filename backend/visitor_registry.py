@@ -1100,7 +1100,9 @@ async def mark_test(registration_id: str, current_user: dict = Depends(get_curre
     seguimiento (no se borra, queda auditado); su perfil de Persona 360 se retira si lo creó este
     registro y nada más lo usa. Así las pruebas nunca se mezclan con los registros reales."""
     require(current_user, VISITORS_FOLLOWUP_MANAGE)
-    doc = await load_registration(registration_id)
+    # Ya terminó la etapa de pruebas en las tabletas: nadie puede quitar un registro de visitante.
+    raise HTTPException(status_code=410, detail="Los registros de visitantes ya no se pueden quitar como prueba")
+    doc = await load_registration(registration_id)  # noqa: F841 (se conserva el código por si vuelve una etapa de pruebas)
     person_id = doc.get("person_id")
     await db.visitor_registrations.update_one({"registration_id": registration_id}, {"$set": {"status": "discarded", "test_data": True, "welcome.hidden": True, "person_id": None,
                                                                                             "test_marked_by": current_user["user_id"], "updated_at": now_utc()}})
