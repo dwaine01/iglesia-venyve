@@ -6,7 +6,7 @@ import { prefetchPages } from '../lib/lazyPage';
 import PageSkeleton from './PageSkeleton';
 import { Button } from './ui/button';
 import { activeSection, groupNav, matchesQuery } from './navSections';
-import { inHub } from './hubs';
+import { HUBS, inHub } from './hubs';
 import {
   FlaskConical, GitMerge, LayoutDashboard, BookOpen, Map, Calendar, Users, BarChart3, LogOut, Menu, ChevronRight,
   ArrowLeft, Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
@@ -36,30 +36,65 @@ const LOGO_URL = LOGO_IGLESIA;
 // Menu items by role
 const consolidationDetailMatch = (pathname) => /^\/procesos\/consolidacion\/(?!mi-panel$)[^/]+$/.test(pathname);
 
+
+// ¿Puede abrir esta ruta? (misma regla para el menú y para los centros). Los permisos los vuelve a validar el servidor.
+export function navAllowed(user, to, boardAllowed = false, isActiveMentor = false) {
+  const item = { to: (to || '').split('?')[0] };
+  if (item.to === '/finanzas' && !canViewFinanceModule(user)) return false;
+  if (item.to === '/nucleo' && !(isPastoralAuthority(user) || hasAnyCapability(user, ['core.access.manage']))) return false;
+  if (item.to.startsWith('/admin/') && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || canCreateOutreachCampaign(user))) return false;
+  if (item.to === '/activar-lideres' && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasAnyCapability(user, ['core.access.manage']))) return false;
+  if (['/dashboard-general', '/mi-iglesia', '/cumplimiento', '/seguimiento-visitas', '/visitantes-por-dia'].includes(item.to) && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign'))) return false;
+  if (item.to === '/invasiones/reporte-pastora' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
+  if (item.to === '/visitantes' && !(isPastoralAuthority(user) || ['visitors.devices.manage', 'visitors.read', 'visitors.followup.manage', 'visitors.welcome.operate', 'visitors.texts.manage'].some((c) => hasCapability(user, c)))) return false;
+  return (
+    (item.to !== '/grupo-frontal' || isPastoralAuthority(user) || canViewFrontGroups(user) || canViewPastoralFrontGroup(user))
+  ) && (
+    item.to !== '/libreria' || canViewLibraryModule(user)
+  ) && (
+    item.to !== '/liderazgo' || canViewLeadership(user)
+  ) && (
+    item.to !== '/mapas' || canViewGeo(user)
+  ) && (
+    item.to !== '/operaciones' || canViewOperations(user)
+  ) && (
+    item.to !== '/cuidado-pastoral' || canViewCare(user)
+  ) && (
+    item.to !== '/junta/dashboard' || boardAllowed
+  ) && (
+    item.to !== '/formacion' || canViewFormation(user)
+  ) && (
+    item.to !== '/bautismos' || canManageBaptismEvents(user)
+  ) && (
+    item.to !== '/presentaciones' || canManageDedicationEvents(user)
+  ) && (
+    item.to !== '/campanas/ven-y-come/control' || canAccessCampaignOperator(user)
+  ) && (
+    item.to !== '/mentoria/visitas' || canAccessOutreach(user, isActiveMentor)
+  ) && (
+    item.to !== '/mentoria/supervision' || canAccessOutreach(user, isActiveMentor) || canViewFrontGroups(user)
+  ) && (
+    !['/procesos/dashboard', '/procesos/consolidacion', '/procesos/discipulado', '/procesos/mentoria', '/procesos/cap'].includes(item.to) || canViewProcesses(user)
+  ) && (
+    item.to !== '/celulas/dashboard' || canViewCellular(user)
+  ) && (
+    item.to !== '/puertas/dashboard' || canViewDoors(user)
+  ) && (
+    !['/personas', '/directorio', '/ministerios'].includes(item.to) || canViewDirectory(user)
+  ) && (
+    item.to !== '/codigos' // los códigos de invitación ya no se usan: las cuentas las crea la administración
+  ) && (
+    item.to !== '/bitacora' || canWriteEvangelismLog(user)
+  ) && (
+    item.to !== '/presentacion' || canViewPresentationManual(user)
+  ) && (
+    item.to !== '/estadisticas' || isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign')
+  ) && (
+    item.to !== '/' || canViewProcesses(user)
+  );
+}
+
 const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisitorAssignments = false) => {
-  const rol = user?.rol;
-  // MT3: supervisar «Mi Trabajo» por mentor (coordinador general, pastoral, encargados de Consolidación).
-  const supervision = isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign')
-    ? [{ to: '/como-van-mis-lideres', icon: Network, label: '¿Cómo van mis líderes?', testId: 'nav-leaders-tree' },
-      { to: '/cumplimiento', icon: ClipboardCheck, label: '¿Quién está al día?', testId: 'nav-accountability' },
-      { to: '/seguimiento-visitas', icon: Gauge, label: 'Semáforo de visitas', testId: 'nav-followup-health' }] : [];
-  // Registro de visitantes (tabletas de bienvenida): pastoral o con alguna capacidad visitors.*.
-  const visitors = isPastoralAuthority(user) || ['visitors.devices.manage', 'visitors.read', 'visitors.followup.manage', 'visitors.welcome.operate', 'visitors.texts.manage'].some((item) => hasCapability(user, item))
-    ? [{ to: '/visitantes', icon: UserPlus, label: 'Registro de visitantes', testId: 'nav-visitors' }]
-    : hasVisitorAssignments ? [{ to: '/visitantes?tab=seguimiento', icon: UserPlus, label: 'Mis visitantes asignados', testId: 'nav-visitors' }] : [];
-  // Invasiones › Reporte para la pastora (Modo Presentar sin pegar enlaces).
-  const presentReport = { to: '/invasiones/reporte-pastora', icon: Presentation, label: 'Invasiones · Reporte para la pastora', testId: 'nav-present-report' };
-  const BASE_PORTAL_ITEMS = [
-    { to: '/mi-inicio', icon: HomeIcon, label: 'Mi inicio', testId: 'nav-mi-inicio' },
-    { to: '/manual-cap', icon: BookMarked, label: 'Manual CAP', testId: 'nav-manual-cap' },
-    { to: '/formularios', icon: ClipboardList, label: 'Formularios CAP', testId: 'nav-cap-forms' },
-    { to: '/examenes', icon: GraduationCap, label: 'Exámenes', testId: 'nav-exams' },
-    { to: '/mis-celulas', icon: HomeIcon, label: 'Mis células', testId: 'nav-my-cells' },
-    { to: '/solicitudes', icon: Send, label: 'Solicitudes a la pastora / coordinación', testId: 'nav-requests' },
-    { to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', testId: 'nav-mi-perfil' },
-    { to: '/mis-estadisticas', icon: BarChart3, label: 'Mis estadísticas', testId: 'nav-mis-estadisticas' },
-    { to: '/ayuda', icon: CircleHelp, label: 'Cómo usar la plataforma', testId: 'nav-help' },
-  ];
   if (isPastoralAuthority(user)) {
     // La pastora: 8 centros en vez de 47 botones. Cada centro abre todos los módulos de su tema
     // (no se pierde ningún dato) y resalta lo que necesita atención.
@@ -78,6 +113,73 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     ];
   }
   
+  const hub = (key, icon, label) => ({ to: `/centro/${key}`, icon, label, testId: `nav-hub-${key}`, extraActiveMatch: (pathname) => inHub(key, pathname) });
+  if (isGeneralCoordinator(user)) {
+    // Coordinación general: es líder (entrega sus reportes) y supervisa. Su día, la iglesia, lo suyo y
+    // los mismos centros de la pastora (cada centro solo muestra lo que ella puede abrir).
+    const hubs = [['supervision', Gauge, 'Supervisión'], ['estructura', IdCard, 'Personas y estructura'], ['ruta', BookHeart, 'Ruta del discípulo'],
+      ['evangelismo', Footprints, 'Evangelismo'], ['cuidado', ShieldCheck, 'Cuidado y operaciones'], ['reportes', ClipboardList, 'Reportes y manuales'], ['gobierno', Gavel, 'Gobierno y administración']]
+      .filter(([key]) => (HUBS[key]?.items || []).some(([to]) => navAllowed(user, to, boardAllowed, isActiveMentor)))
+      .map(([key, icon, label]) => ({ ...hub(key, icon, label), section: 'Centros' }));
+    return [
+      { to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', testId: 'nav-my-day', section: 'Mi día a día' },
+      { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia', section: 'Mi día a día' },
+      { to: '/mi-inicio', icon: HomeIcon, label: 'Mis tareas como líder', testId: 'nav-mi-inicio', section: 'Mi día a día' },
+      ...(isActiveMentor ? [{ to: '/mi-trabajo', icon: ClipboardCheck, label: 'Mi Trabajo', testId: 'nav-my-work', section: 'Mi día a día' }] : []),
+      { to: '/formularios', icon: ClipboardList, label: 'Formularios recibidos', testId: 'nav-cap-forms', section: 'Mi día a día' },
+      ...hubs,
+      { to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', testId: 'nav-mi-perfil', section: 'Mi cuenta' },
+      { to: '/ayuda', icon: CircleHelp, label: 'Cómo usar la plataforma', testId: 'nav-help', section: 'Mi cuenta' },
+    ];
+  }
+  {
+    // Líderes e integrantes: primero lo suyo (su equipo y sus tareas); las áreas de otros departamentos
+    // solo salen si se las asignaron (permiso uno por uno), en «Otras áreas a tu cargo».
+    const leadsGroup = canViewFrontGroups(user) || canViewPastoralFrontGroup(user);
+    const outreach = canAccessOutreach(user, isActiveMentor);
+    const core = [
+      { to: '/mi-inicio', icon: HomeIcon, label: 'Mi inicio', testId: 'nav-mi-inicio', section: 'Mi día a día' },
+      ...(isActiveMentor ? [{ to: '/mi-trabajo', icon: ClipboardCheck, label: 'Mi Trabajo', testId: 'nav-my-work', section: 'Mi día a día' }] : []),
+      ...(leadsGroup ? [{ to: '/grupo-frontal', icon: Network, label: 'Mi grupo frontal', testId: 'nav-front-group', section: 'Mi equipo' },
+        { to: '/como-van-mis-lideres', icon: Gauge, label: '¿Cómo va mi equipo?', testId: 'nav-leaders-tree', section: 'Mi equipo' }] : []),
+      { to: '/mis-celulas', icon: HomeIcon, label: 'Mis células', testId: 'nav-my-cells', section: 'Mi equipo' },
+      ...(outreach ? [{ to: '/mentoria/visitas', icon: Footprints, label: 'Mis visitas', testId: 'nav-outreach', section: 'Mi equipo' }] : []),
+      ...(hasVisitorAssignments ? [{ to: '/visitantes?tab=seguimiento', icon: UserPlus, label: 'Mis visitantes asignados', testId: 'nav-visitors', section: 'Mi equipo' }] : []),
+      ...(isActiveMentor ? [{ to: '/procesos/consolidacion/mi-panel', icon: Activity, label: 'Mis personas en Consolidación', testId: 'nav-mentor-panel', section: 'Mi equipo' }] : []),
+      { to: '/formularios', icon: ClipboardList, label: 'Formularios', testId: 'nav-cap-forms', section: 'Mis tareas' },
+      { to: '/examenes', icon: GraduationCap, label: 'Exámenes', testId: 'nav-exams', section: 'Mis tareas' },
+      { to: '/solicitudes', icon: Send, label: 'Pedirle algo a la pastora', testId: 'nav-requests', section: 'Mis tareas' },
+    ];
+    // Lo que NO es de un líder (paneles generales y herramientas de otras áreas) no sale aunque su cuenta vieja lo tenga.
+    const notForLeaders = new Set(['/', '/procesos/dashboard', '/procesos/cap', '/presentacion', '/mis-estadisticas', '/estadisticas', '/codigos', '/mentoria/supervision',
+      '/procesos/discipulado', '/procesos/mentoria', '/mapas', '/bitacora', '/admin/historial-borrados', '/admin/migracion-c11', '/admin/datos-de-prueba', '/admin/duplicados']);
+    const taken = new Set(core.map((i) => i.to));
+    const extras = legacyNavItems(user, boardAllowed, isActiveMentor, hasVisitorAssignments)
+      .filter((i) => i.type !== 'separator' && i.to && !taken.has(i.to) && !notForLeaders.has(i.to.split('?')[0])
+        && !['/mi-inicio', '/manual-cap', '/formularios', '/examenes', '/mis-celulas', '/solicitudes', '/mi-perfil', '/ayuda', '/mi-trabajo', '/procesos/consolidacion/mi-panel', '/grupo-frontal', '/mentoria/visitas', '/como-van-mis-lideres', '/cumplimiento', '/seguimiento-visitas'].includes(i.to.split('?')[0]))
+      .map((i) => ({ ...i, section: 'Otras áreas a tu cargo' }));
+    return [
+      ...core,
+      ...extras,
+      { to: '/manual-cap', icon: BookMarked, label: 'Manual CAP', testId: 'nav-manual-cap', section: 'Ayuda y cuenta' },
+      { to: '/ayuda', icon: CircleHelp, label: 'Cómo usar la plataforma', testId: 'nav-help', section: 'Ayuda y cuenta' },
+      { to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', testId: 'nav-mi-perfil', section: 'Ayuda y cuenta' },
+    ];
+  }
+};
+
+// Lista completa anterior (por permisos); de aquí salen las «otras áreas» que un líder tenga asignadas.
+const legacyNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisitorAssignments = false) => {
+  const rol = user?.rol;
+  const supervision = isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign')
+    ? [{ to: '/como-van-mis-lideres', icon: Network, label: '¿Cómo van mis líderes?', testId: 'nav-leaders-tree' },
+      { to: '/cumplimiento', icon: ClipboardCheck, label: '¿Quién está al día?', testId: 'nav-accountability' },
+      { to: '/seguimiento-visitas', icon: Gauge, label: 'Semáforo de visitas', testId: 'nav-followup-health' }] : [];
+  const visitors = isPastoralAuthority(user) || ['visitors.devices.manage', 'visitors.read', 'visitors.followup.manage', 'visitors.welcome.operate', 'visitors.texts.manage'].some((item) => hasCapability(user, item))
+    ? [{ to: '/visitantes', icon: UserPlus, label: 'Registro de visitantes', testId: 'nav-visitors' }]
+    : hasVisitorAssignments ? [{ to: '/visitantes?tab=seguimiento', icon: UserPlus, label: 'Mis visitantes asignados', testId: 'nav-visitors' }] : [];
+  const presentReport = { to: '/invasiones/reporte-pastora', icon: Presentation, label: 'Invasiones · Reporte para la pastora', testId: 'nav-present-report' };
+  const BASE_PORTAL_ITEMS = [];
   if (rol === 'persona') {
     const processesVisible = canViewProcesses(user);
     const personaItems = [
@@ -170,51 +272,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     items.push({ to: '/admin/migracion-c11', icon: DatabaseBackup, label: 'Migración de Datos (C11)', testId: 'nav-migration-c11' });
   }
   items.push(...supervision);
-  return items.filter((item) => (
-    (item.to !== '/grupo-frontal' || isPastoralAuthority(user) || canViewFrontGroups(user) || canViewPastoralFrontGroup(user))
-  ) && (
-    item.to !== '/libreria' || canViewLibraryModule(user)
-  ) && (
-    item.to !== '/liderazgo' || canViewLeadership(user)
-  ) && (
-    item.to !== '/mapas' || canViewGeo(user)
-  ) && (
-    item.to !== '/operaciones' || canViewOperations(user)
-  ) && (
-    item.to !== '/cuidado-pastoral' || canViewCare(user)
-  ) && (
-    item.to !== '/junta/dashboard' || boardAllowed
-  ) && (
-    item.to !== '/formacion' || canViewFormation(user)
-  ) && (
-    item.to !== '/bautismos' || canManageBaptismEvents(user)
-  ) && (
-    item.to !== '/presentaciones' || canManageDedicationEvents(user)
-  ) && (
-    item.to !== '/campanas/ven-y-come/control' || canAccessCampaignOperator(user)
-  ) && (
-    item.to !== '/mentoria/visitas' || canAccessOutreach(user, isActiveMentor)
-  ) && (
-    item.to !== '/mentoria/supervision' || canAccessOutreach(user, isActiveMentor) || canViewFrontGroups(user)
-  ) && (
-    !['/procesos/dashboard', '/procesos/consolidacion', '/procesos/discipulado', '/procesos/mentoria', '/procesos/cap'].includes(item.to) || canViewProcesses(user)
-  ) && (
-    item.to !== '/celulas/dashboard' || canViewCellular(user)
-  ) && (
-    item.to !== '/puertas/dashboard' || canViewDoors(user)
-  ) && (
-    !['/personas', '/directorio', '/ministerios'].includes(item.to) || canViewDirectory(user)
-  ) && (
-    item.to !== '/codigos' // los códigos de invitación ya no se usan: las cuentas las crea la administración
-  ) && (
-    item.to !== '/bitacora' || canWriteEvangelismLog(user)
-  ) && (
-    item.to !== '/presentacion' || canViewPresentationManual(user)
-  ) && (
-    item.to !== '/estadisticas' || isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign')
-  ) && (
-    item.to !== '/' || canViewProcesses(user)
-  )).filter((item, index, all) => item.type !== 'separator' || all.slice(index + 1).some((next) => next.type !== 'separator'));
+  return items.filter((item) => navAllowed(user, item.to, boardAllowed, isActiveMentor)).filter((item, index, all) => item.type !== 'separator' || all.slice(index + 1).some((next) => next.type !== 'separator'));
 };
 
 const breadcrumbMap = {
@@ -347,6 +405,26 @@ const OPEN_KEY = 'venyve-nav-open-sections';
 const readOpen = () => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || '[]'); } catch { return []; } };
 
 // Menú por secciones plegables (solo cuando la lista es larga). Con buscador para ir directo.
+function BlocksNav({ navItems, location, onClose, testIdPrefix }) {
+  const flat = navItems.filter((item) => item.type !== 'separator');
+  // Menú por bloques con título (líderes y coordinación): corto, ordenado y siempre a la vista.
+  const blocks = [];
+  flat.forEach((item) => {
+    const last = blocks[blocks.length - 1];
+    if (last && last.label === item.section) last.items.push(item); else blocks.push({ label: item.section, items: [item] });
+  });
+  return (
+    <nav className="flex-1 overflow-y-auto p-3" data-testid={`${testIdPrefix}blocks-nav`}>
+      {blocks.map((block, index) => (
+        <div key={block.label || index} className={index ? 'mt-3 border-t border-border/70 pt-3' : ''}>
+          {block.label && index > 0 && <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{block.label}</p>}
+          <div className="space-y-1">{block.items.map((item) => <NavItemLink key={item.to} item={item} location={location} onClose={onClose} testIdPrefix={testIdPrefix} />)}</div>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
 function SectionedNav({ navItems, location, onClose, testIdPrefix }) {
   const flat = navItems.filter((item) => item.type !== 'separator');
   const long = flat.length > 12;
@@ -436,7 +514,9 @@ function SidebarContent({ onClose, testIdPrefix = '', boardAllowed = false, isAc
       </div>
 
       {/* Navigation */}
-      <SectionedNav navItems={navItems} location={location} onClose={onClose} testIdPrefix={testIdPrefix} />
+      {navItems.some((item) => item.section)
+        ? <BlocksNav navItems={navItems} location={location} onClose={onClose} testIdPrefix={testIdPrefix} />
+        : <SectionedNav navItems={navItems} location={location} onClose={onClose} testIdPrefix={testIdPrefix} />}
 
       {/* Logout */}
       <div className="p-3 border-t border-border">

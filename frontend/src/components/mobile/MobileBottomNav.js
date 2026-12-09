@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, CalendarCheck, CalendarDays, ChevronRight, Church, ClipboardCheck, ClipboardList, Footprints, Home, IdCard, MapPinned, Menu, Network, Plus, UserCircle } from 'lucide-react';
+import { Activity, CalendarCheck, CalendarDays, ChevronRight, Church, ClipboardCheck, ClipboardList, Footprints, Home, IdCard, MapPinned, Menu, Network, Plus } from 'lucide-react';
 
 import { useAuth } from '../../context/AuthContext';
 import { OUTREACH_CHANGED_EVENT, useInvasionToday } from '../../context/InvasionTodayContext';
@@ -100,6 +100,23 @@ export function MobileBottomNav({ isActiveMentor, menuOpen, onOpenMenu, onAddVis
   const search = new URLSearchParams(location.search);
   const outreach = canAccessOutreach(user, isActiveMentor);
   const invasion = current || data?.active?.[0] || data?.upcoming;
+  const todayInvasion = current || data?.active?.[0] || (data?.managed || []).find((item) => item.active_today);
+  if (isGeneralCoordinator(user) && !todayInvasion) {
+    // Coordinación: su día, la iglesia, los formularios que recibe y sus líderes (lo demás en «Más»).
+    const fromChurch = Boolean(location.state?.fromChurch);
+    const coord = [
+      { key: 'day', to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', active: !fromChurch && (path === '/mi-dia' || path === '/') },
+      { key: 'church', to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', active: path.startsWith('/mi-iglesia') || fromChurch },
+      { key: 'forms', to: '/formularios', icon: ClipboardList, label: 'Formularios', active: !fromChurch && path.startsWith('/formularios') },
+      { key: 'leaders', to: '/como-van-mis-lideres', icon: Network, label: 'Líderes', active: !fromChurch && (path.startsWith('/como-van-mis-lideres') || path.startsWith('/avance/')) },
+      { key: 'more', icon: Menu, label: 'Más', onClick: onOpenMenu, active: menuOpen },
+    ];
+    return (
+      <nav className="shrink-0 border-t border-[#E8E5DE] bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(16,29,54,0.06)] backdrop-blur lg:hidden" aria-label="Navegación principal" data-testid="mobile-bottom-nav" data-print-hide>
+        <div className="mx-auto grid max-w-2xl grid-cols-5">{coord.map((item) => <Item key={item.key} {...item} testId={`mobile-nav-${item.key}`} />)}</div>
+      </nav>
+    );
+  }
   const canAdd = outreach && data?.can_register_visits;
   const onOutreach = path === '/mentoria/visitas';
   // Coordinadores generales, autoridad, organizador y encargado general: Asistencia
@@ -113,8 +130,9 @@ export function MobileBottomNav({ isActiveMentor, menuOpen, onOpenMenu, onAddVis
   const consolidationViewer = isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign');
   const consolidationItem = { key: 'consolidation', to: '/procesos/consolidacion', icon: Activity, label: 'Consolidación', active: path.startsWith('/procesos/consolidacion') };
   // MT2: «Inicio» del mentor activo = Mi Trabajo (la autoridad y coordinadores siguen con su panel).
-  const homeTo = isActiveMentor && !isPastoralAuthority(user) && !isGeneralCoordinator(user) ? '/mi-trabajo' : '/';
-  const items = [{ key: 'home', to: homeTo, icon: Home, label: 'Inicio', active: HOME_PATHS.includes(path) }];
+  // Inicio de todos los líderes e integrantes: «Mi inicio» (su equipo y lo que le toca); el mentor tiene «Mi Trabajo» ahí mismo.
+  const homeTo = '/mi-inicio';
+  const items = [{ key: 'home', to: homeTo, icon: Home, label: 'Inicio', active: HOME_PATHS.includes(path) || path === '/mi-inicio' }];
   if (invasion || managed.length) {
     items.push({ key: 'invasion', icon: Footprints, label: 'Invasión', badge: invasion ? data?.pending_invitations : 0, onClick: onOpenInvasion,
       active: (path === '/mentoria/puerta-a-puerta' && !['pendientes', 'mapa'].includes(search.get('vista'))) || (onOutreach && search.get('tab') !== 'mapa') || (path === '/mi-perfil' && search.has('invasion')) || (path.startsWith('/invasiones/') && !onAttendance && !onProgram) || (!invasion && !consolidationViewer && path === '/procesos/consolidacion') });
@@ -122,7 +140,7 @@ export function MobileBottomNav({ isActiveMentor, menuOpen, onOpenMenu, onAddVis
     // Acceso directo al módulo (Mi perfil sigue en «Más»).
     items.push(consolidationItem);
   } else {
-    items.push({ key: 'profile', to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', active: path === '/mi-perfil' });
+    items.push({ key: 'cells', to: '/mis-celulas', icon: Home, label: 'Mis células', active: path.startsWith('/mis-celulas') });
   }
   if (canAdd) items.push({ key: 'add', primary: true });
   if (managed.length) {
@@ -138,7 +156,7 @@ export function MobileBottomNav({ isActiveMentor, menuOpen, onOpenMenu, onAddVis
       ? { key: 'map', to: `/mentoria/puerta-a-puerta?invasion=${today.campaign_id}&vista=pendientes`, icon: MapPinned, label: 'Casas', active: onDoors }
       : { key: 'map', to: '/mentoria/visitas?tab=mapa', icon: MapPinned, label: 'Casas', active: onOutreach && search.get('tab') === 'mapa' });
   }
-  else items.push({ key: 'map', to: '/mapas', icon: MapPinned, label: 'Mapa', active: path === '/mapas' });
+  else items.push({ key: 'forms', to: '/formularios', icon: ClipboardList, label: 'Formularios', active: path.startsWith('/formularios') });
   items.push({ key: 'more', icon: Menu, label: 'Más', onClick: onOpenMenu, active: menuOpen });
 
   return (

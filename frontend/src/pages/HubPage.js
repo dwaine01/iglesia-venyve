@@ -5,10 +5,14 @@ import { AlertOctagon, CheckCircle2, ChevronRight, TriangleAlert } from 'lucide-
 
 import { useAuth } from '../context/AuthContext';
 import { HUBS } from '../components/hubs';
+import { navAllowed } from '../components/AppLayout';
+import { useBoardAccess } from '../hooks/useBoardAccess';
+import { isPastoralAuthority } from '../lib/accessControl';
 
 export default function HubPage() {
   const { hubKey } = useParams();
-  const { API, getAuthHeaders } = useAuth();
+  const { API, getAuthHeaders, user } = useAuth();
+  const board = useBoardAccess();
   const [signals, setSignals] = useState({});
   const [church, setChurch] = useState(null);
   const hub = HUBS[hubKey];
@@ -43,7 +47,7 @@ export default function HubPage() {
           <ChevronRight className="ml-auto h-5 w-5 text-slate-400" />
         </Link>}
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {hub.items.map(([to, ItemIcon, title, sub, signalKey]) => {
+          {hub.items.filter(([to]) => isPastoralAuthority(user) || navAllowed(user, to, board.allowed, true)).map(([to, ItemIcon, title, sub, signalKey]) => {
             const sig = signalKey && signals[signalKey];
             const count = sig?.count || 0;
             return (

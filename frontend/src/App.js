@@ -241,16 +241,9 @@ function SupervisionAccessRoute({ children }) {
 // Redirect to correct dashboard based on role
 function RoleDashboard() {
   const { user } = useAuth();
-  const mentor = useMentorAccess();
-  if (isPastoralAuthority(user)) return <Navigate to="/mi-inicio" replace />;  // su día: lo pendiente y lo urgente
-  // MT2: el mentor activo entra a «Mi Trabajo»; coordinadores generales siguen en su panel.
-  if (mentor.loading) return <PageSkeleton />;
-  // «Mi inicio»: al abrir la app desde la pantalla de inicio del celular, cada integrante ve su grupo,
-  // sus visitas asignadas y lo que le toca hacer (el mentor tiene ahí el acceso a «Mi Trabajo»).
-  if (mentor.isActiveMentor && !isGeneralCoordinator(user)) return <Navigate to="/mi-inicio" replace />;
-  if (!canViewProcesses(user)) return <Navigate to="/mi-inicio" replace />;
-  if (user?.rol === 'persona') return <Navigate to="/procesos/dashboard" />;
-  return <ProcessesDashboardPage />;
+  // Cada quien entra a SU pantalla: la pastora y los líderes a «Mi inicio»/«Mi día»; la coordinación a «Mi día».
+  if (isGeneralCoordinator(user) && !isPastoralAuthority(user)) return <Navigate to="/mi-dia" replace />;
+  return <Navigate to="/mi-inicio" replace />;
 }
 
 // La PROPIA ficha siempre abre completa, sin permiso de directorio. Ver el
