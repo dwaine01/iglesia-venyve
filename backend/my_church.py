@@ -151,19 +151,46 @@ async def overview(current_user: dict = Depends(get_current_user)):
         logger.exception("Mi iglesia: cumplimiento")
 
     # ---------------------------------------------------------------- células (y sus necesidades delicadas)
+    # Meta oficial: cada equipo frontal (pareja) debe tener su célula funcionando y reportando.
     try:
-        cells = await db.cells.find({"status": "active"}, {"_id": 0, "cell_id": 1, "name": 1}).to_list(1000)
-        planned = await db.cells.count_documents({"status": "planned"})
+        from accountability import is_pastoral_group
+        from cap_forms_schedule import pastoral_person_ids, person_names
+        pastoral_p = await pastoral_person_ids()
+        fgroups = [g for g in await db.front_groups.find({"status": {"$ne": "archived"}}, {"_id": 0, "front_group_id": 1, "name": 1, "primary_leader_person_id": 1, "co_leader_person_id": 1}).to_list(500)
+                   if not is_pastoral_group(g, pastoral_p) and (g.get("primary_leader_person_id") or g.get("co_leader_person_id"))]
+        all_cells = await db.cells.find({"status": {"$in": ["planned", "active"]}}, {"_id": 0, "cell_id": 1, "name": 1, "status": 1, "front_group_id": 1}).to_list(2000)
         members = await db.cell_memberships.count_documents({"active": True})
         since14, since7 = (date.today() - timedelta(days=14)).isoformat(), (date.today() - timedelta(days=7)).isoformat()
         q = {"form_code": "B-02", "status": {"$in": ["submitted", "reviewed"]}}
         r14 = set(await db.cap_form_submissions.distinct("answers.celula", {**q, "answers.fecha": {"$gte": since14}}))
         r7 = set(await db.cap_form_submissions.distinct("answers.celula", {**q, "answers.fecha": {"$gte": since7}}))
-        ids = [c["cell_id"] for c in cells]
-        silent = [c for c in cells if c["cell_id"] not in r14]
-        S["cells"] = measured("Células", "/celulas/dashboard", "Células activas según su reporte de reunión (B-02): esta semana, hace 8 a 14 días, o nada en 14 días.",
-                              {"green": sum(1 for i in ids if i in r7), "yellow": sum(1 for i in ids if i in r14 and i not in r7), "red": len(silent)},
-                              ("reportaron esta semana", "reporte viejo", "sin reporte"), [f"{members} integrantes", f"{planned} en formación"], "células")
+        by_group: dict = {}
+        for c in all_cells:
+            by_group.setdefault(c.get("front_group_id"), []).append(c)
+        gseg = {"green": 0, "yellow": 0, "red": 0}
+        without_cell = []
+        for g in fgroups:
+            cs = by_group.get(g["front_group_id"], [])
+            active = [c for c in cs if c["status"] == "active"]
+            if any(c["cell_id"] in r7 for c in active):
+                gseg["green"] += 1
+            elif any(c["cell_id"] in r14 for c in active) or any(c["status"] == "planned" for c in cs):
+                gseg["yellow"] += 1
+            else:
+                gseg["red"] += 1
+                if not cs:
+                    without_cell.append(g)
+        lnames = await person_names({pid for g in without_cell for pid in (g.get("primary_leader_person_id"), g.get("co_leader_person_id")) if pid})
+        label = lambda g: " y ".join(filter(None, [lnames.get(g.get("primary_leader_person_id")), lnames.get(g.get("co_leader_person_id"))])) or g.get("name") or "—"  # noqa: E731
+        active_cells = [c for c in all_cells if c["status"] == "active"]
+        planned = sum(1 for c in all_cells if c["status"] == "planned")
+        silent = [c for c in active_cells if c["cell_id"] not in r14]
+        with_cell = len(fgroups) - len(without_cell)
+        S["cells"] = measured("Células", "/celulas/dashboard",
+                              "Cada equipo frontal debe tener su célula funcionando: verde si su célula reportó la reunión esta semana; a medias si la célula está por aprobar o su reporte es de hace 8 a 14 días; rojo si no tiene célula o no reporta hace 14 días.",
+                              gseg, ("con célula que reportó esta semana", "célula por aprobar o reporte viejo", "sin célula o sin reporte"),
+                              [f"{with_cell} de {len(fgroups)} equipos tienen célula", f"{len(active_cells)} activas · {planned} por aprobar · {members} integrantes"]
+                              + ([f"Sin célula: {', '.join(label(g) for g in without_cell[:3])}{'…' if len(without_cell) > 3 else ''}"] if without_cell else []), "equipos")
         if silent:
             alert("yellow", "Células", f"{len(silent)} células sin reporte de reunión en 14 días: " + ", ".join(c.get("name") or "—" for c in silent[:4]) + ("…" if len(silent) > 4 else ""), "/celulas/dashboard")
         if planned:
