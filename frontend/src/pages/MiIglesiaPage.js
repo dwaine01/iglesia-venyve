@@ -52,12 +52,13 @@ function HealthBanner({ health }) {
   );
 }
 
-function Alerts({ alerts }) {
+function Alerts({ alerts, pastoral }) {
+  const title = pastoral ? 'Asuntos delicados de hoy' : 'Lo que requiere tu atención';
   return (
-    <section aria-label="Lo que requiere tu atención" data-testid="church-alerts">
-      <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Lo que requiere tu atención</h2>
+    <section aria-label={title} data-testid="church-alerts">
+      <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-500">{title}</h2>
       {alerts.length === 0 ? (
-        <div className="flex items-center gap-2 rounded-2xl border border-[#E8E5DE] bg-white p-4 text-[15px] text-[#067a19]"><CheckCircle2 className="h-5 w-5" />No hay alertas sensibles hoy. Todo lo importante está atendido.</div>
+        <div className="flex items-center gap-2 rounded-2xl border border-[#E8E5DE] bg-white p-4 text-[15px] text-[#067a19]"><CheckCircle2 className="h-5 w-5" />{pastoral ? 'No hay asuntos delicados hoy: ninguna necesidad urgente, caso escalado ni solicitud vencida.' : 'No hay alertas hoy. Todo lo importante está atendido.'}</div>
       ) : (
         <ul className="grid gap-2 lg:grid-cols-2">
           {alerts.map((a, i) => {
@@ -81,19 +82,52 @@ function Alerts({ alerts }) {
   );
 }
 
+const STRIPE = { red: 'bg-[#dc3c3d]', yellow: 'bg-[#fbb315]', green: 'bg-[#0aac23]', none: 'bg-[#D9D4C7]' };
+
 function ModuleCard({ s }) {
   return (
-    <Link to={s.link} className="flex h-full flex-col rounded-2xl border border-[#E8E5DE] bg-white p-4 shadow-sm transition hover:border-[#C8A951] hover:shadow-md" data-testid={`church-module-${s.key}`}>
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="text-[15px] font-bold text-[#101D36]">{s.title}</h3>
-        <Pill level={s.level} />
+    <Link to={s.link} className="group flex h-full flex-col overflow-hidden rounded-2xl border border-[#E8E5DE] bg-white shadow-sm transition hover:border-[#C8A951] hover:shadow-md" data-testid={`church-module-${s.key}`}>
+      <span className={`h-1.5 w-full ${STRIPE[s.level] || STRIPE.none}`} aria-hidden />
+      <div className="flex flex-1 flex-col p-4">
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-base font-bold text-[#101D36]">{s.title}</h3>
+          <Pill level={s.level} />
+        </div>
+        <p className="mt-2 text-3xl font-bold text-[#101D36]">{s.main}<span className="ml-2 text-sm font-normal text-slate-500">{s.main_label}</span></p>
+        <ul className="mt-2 flex-1 space-y-0.5 text-sm text-slate-700">
+          {(s.facts || []).map((f) => <li key={f}>· {f}</li>)}
+        </ul>
+        <span className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-[#0879BE] group-hover:underline">Entrar y ver por rama <ChevronRight className="h-4 w-4" /></span>
       </div>
-      <p className="mt-2 text-3xl font-bold text-[#101D36]">{s.main}<span className="ml-2 text-sm font-normal text-slate-500">{s.main_label}</span></p>
-      <ul className="mt-2 flex-1 space-y-0.5 text-sm text-slate-700">
-        {(s.facts || []).map((f) => <li key={f}>· {f}</li>)}
-      </ul>
-      <span className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-[#0879BE]">Ver detalle <ChevronRight className="h-4 w-4" /></span>
     </Link>
+  );
+}
+
+// Recuadro pequeño de un área (para el inicio): nombre, número y estado.
+function AreaTile({ s }) {
+  const l = LEVEL[s.level] || LEVEL.none;
+  return (
+    <Link to={s.link} className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E8E5DE] bg-white shadow-sm transition hover:border-[#C8A951] hover:shadow-md" data-testid={`church-tile-${s.key}`}>
+      <span className={`h-1 w-full ${STRIPE[s.level] || STRIPE.none}`} aria-hidden />
+      <span className="flex flex-1 flex-col gap-1 p-3">
+        <span className="text-[13px] font-bold leading-tight text-[#101D36]">{s.title}</span>
+        <span className="text-xl font-bold text-[#101D36]">{s.main}<span className="ml-1 text-xs font-normal text-slate-500">{s.main_label}</span></span>
+        <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${l.pill.split(' ').filter((c) => c.startsWith('text-')).join(' ')}`}><l.Icon className="h-3 w-3" aria-hidden />{l.label}</span>
+      </span>
+    </Link>
+  );
+}
+
+function Areas({ sections, small }) {
+  return (
+    <section aria-label="Cada área de la iglesia">
+      <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Cada área de la iglesia</h2>
+      {small ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">{sections.map((s) => <AreaTile key={s.key} s={s} />)}</div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{sections.map((s) => <ModuleCard key={s.key} s={s} />)}</div>
+      )}
+    </section>
   );
 }
 
@@ -114,8 +148,9 @@ export function ChurchSnapshot() {
         <Link to="/mi-iglesia" className="inline-flex items-center gap-1 text-sm font-semibold text-[#0879BE]">Ver todo<ChevronRight className="h-4 w-4" /></Link>
       </div>
       <HealthBanner health={data.health} />
-      <Alerts alerts={alerts.slice(0, 4)} />
-      {alerts.length > 4 && <Link to="/mi-iglesia" className="block px-1 text-sm font-semibold text-[#0879BE]">Ver las otras {alerts.length - 4} alertas y cada área de la iglesia</Link>}
+      <Areas sections={data.sections || []} small />
+      {(alerts.length > 0 || !data.pastoral_view) && <Alerts alerts={alerts.slice(0, 4)} pastoral={data.pastoral_view} />}
+      {alerts.length > 4 && <Link to="/mi-iglesia" className="block px-1 text-sm font-semibold text-[#0879BE]">Ver los otros {alerts.length - 4} asuntos</Link>}
     </section>
   );
 }
@@ -158,14 +193,9 @@ export default function MiIglesiaPage() {
         {data && (
           <>
             <HealthBanner health={data.health} />
-            <Alerts alerts={data.alerts || []} />
-            <section aria-label="Cada área de la iglesia">
-              <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Cada área de la iglesia</h2>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {(data.sections || []).map((s) => <ModuleCard key={s.key} s={s} />)}
-              </div>
-            </section>
-            <p className="px-1 text-xs text-slate-500">Actualizado {new Date(data.generated_at).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' })}. Toca cualquier área o alerta para ver el detalle.</p>
+            <Areas sections={data.sections || []} />
+            <Alerts alerts={data.alerts || []} pastoral={data.pastoral_view} />
+            <p className="px-1 text-xs text-slate-500">Actualizado {new Date(data.generated_at).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' })}. Toca un área para entrar y ver, rama por rama, dónde está fallando.</p>
           </>
         )}
       </main>

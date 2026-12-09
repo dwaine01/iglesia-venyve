@@ -36,8 +36,10 @@ async def overview(current_user: dict = Depends(get_current_user)):
     sections: dict[str, dict] = {}
     health = None
 
-    def alert(level: str, area: str, text: str, link: str):
-        alerts.append({"level": level, "area": area, "text": text, "link": link})
+    def alert(level: str, area: str, text: str, link: str, sensitive: bool = False):
+        # «sensitive»: lo delicado que la pastora debe saber hoy (necesidades urgentes, casos, solicitudes vencidas).
+        # Lo operativo (equipos en rojo, células sin reporte, visitas sin mentor) se ve dentro de cada área.
+        alerts.append({"level": level, "area": area, "text": text, "link": link, "sensitive": sensitive})
 
     # --- salud general y equipos frontales
     try:
@@ -54,7 +56,8 @@ async def overview(current_user: dict = Depends(get_current_user)):
                               "facts": [f"{sum(1 for g in summaries if g['health'] == 'green')} van bien", f"{sum(1 for g in summaries if g['health'] == 'yellow')} en atención", f"{len(red)} necesitan ayuda"],
                               "level": "red" if red else "green"}
         for g in red[:3]:
-            alert("red", "Grupos frontales", f"{g['name']}{(' (' + g['leaders'] + ')') if g.get('leaders') else ''}: {g['overall'] if g['overall'] is not None else '—'}% de avance, {g['counts']['red']} personas necesitan ayuda",
+            label = g.get("leaders") or g.get("name") or "Equipo sin nombre"
+            alert("red", "Grupos frontales", f"Equipo de {label}: {g['overall'] if g['overall'] is not None else '—'}% de avance, {g['counts']['red']} personas necesitan ayuda",
                   f"/como-van-mis-lideres?grupo={g['front_group_id']}")
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: grupos")
@@ -70,7 +73,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
             detail = (n.get("description") or "").strip()[:90]
             alert("red" if n.get("priority") == "urgent" else "yellow", "Células",
                   f"Célula {cell.get('name') or '—'}{(' (rama ' + branch + ')') if branch else ''}: {NEED_LABELS.get(n.get('need_type'), 'necesidad')} {'urgente' if n.get('priority') == 'urgent' else 'importante'}{(' — ' + detail) if detail else ''}",
-                  f"/celulas/{n.get('cell_id')}")
+                  f"/celulas/{n.get('cell_id')}", sensitive=True)
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: necesidades")
 
@@ -101,7 +104,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
                              "facts": [f"{await db.door_cases.count_documents({'status': {'$nin': ['resolved', 'closed']}, 'priority': 'urgent'})} urgentes"], "level": "red" if urgent_cases else "yellow" if open_cases else "green"}
         for c in urgent_cases[:3]:
             d = await db.door_catalog.find_one({"door_key": c["door_key"]}, {"_id": 0, "number": 1, "name": 1})
-            alert("red", "Puertas", f"Puerta {(d or {}).get('number', '')} · caso urgente: {(c.get('description') or NEED_LABELS.get(c.get('need_type'), ''))[:90]}", f"/puertas/{c['door_key']}")
+            alert("red", "Puertas", f"Puerta {(d or {}).get('number', '')} · caso urgente: {(c.get('description') or NEED_LABELS.get(c.get('need_type'), ''))[:90]}", f"/puertas/{c['door_key']}", sensitive=True)
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: puertas")
 
@@ -113,9 +116,9 @@ async def overview(current_user: dict = Depends(get_current_user)):
         sections["care"] = {"title": "Cuidado pastoral", "link": "/cuidado-pastoral", "main": care_open, "main_label": "casos abiertos",
                             "facts": [f"{escalated} escalados a la pastora", f"{urgent_care} urgentes"], "level": "red" if escalated or urgent_care else "yellow" if care_open else "green"}
         if escalated:
-            alert("red", "Cuidado pastoral", f"{escalated} casos escalados esperan a la pastora", "/cuidado-pastoral/casos")
+            alert("red", "Cuidado pastoral", f"{escalated} casos escalados esperan a la pastora", "/cuidado-pastoral/casos", sensitive=True)
         if urgent_care:
-            alert("red", "Cuidado pastoral", f"{urgent_care} casos de cuidado urgentes abiertos", "/cuidado-pastoral/casos")
+            alert("red", "Cuidado pastoral", f"{urgent_care} casos de cuidado urgentes abiertos", "/cuidado-pastoral/casos", sensitive=True)
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: cuidado")
 
@@ -187,11 +190,14 @@ async def overview(current_user: dict = Depends(get_current_user)):
         sections["requests"] = {"title": "Solicitudes de líderes", "link": "/mi-dia#solicitudes", "main": pending, "main_label": "pendientes",
                                 "facts": [f"{overdue} vencidas"], "level": "red" if overdue else "yellow" if pending else "green"}
         if overdue:
-            alert("red", "Solicitudes", f"{overdue} solicitudes de líderes vencidas", "/mi-dia#solicitudes")
+            alert("red", "Solicitudes", f"{overdue} solicitudes de líderes vencidas", "/mi-dia#solicitudes", sensitive=True)
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: solicitudes")
 
     order = ["visits", "consolidation", "groups", "cells", "doors", "care", "reports", "people_behind", "exams", "requests", "members"]
-    alerts.sort(key=lambda a: 0 if a["level"] == "red" else 1)
-    return {"generated_at": now.isoformat(), "health": health, "alerts": alerts[:12],
+    pastoral_view = is_global_pastoral_authority(current_user)
+    if pastoral_view:
+        alerts = [a for a in alerts if a["sensitive"]]
+    alerts.sort(key=lambda a: (0 if a["sensitive"] else 1, 0 if a["level"] == "red" else 1))
+    return {"generated_at": now.isoformat(), "health": health, "pastoral_view": pastoral_view, "alerts": alerts[:12],
             "sections": [{"key": k, **sections[k]} for k in order if k in sections]}
