@@ -859,6 +859,11 @@ async def startup():
     await platform_help_ensure()
     await exams_ensure()
     await leadership_requests_ensure()
+    try:
+        from cell_deletion import purge_soft_deleted
+        await purge_soft_deleted()
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("No se pudieron borrar las células marcadas como eliminadas")
     await ensure_front_group_work_indexes()
     await ensure_front_group_routing_indexes()
     await ensure_front_group_duty_indexes()

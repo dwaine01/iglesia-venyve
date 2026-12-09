@@ -3,12 +3,13 @@
 - La pastora la elimina de una vez.
 - La coordinación general solo la PIDE: queda «por eliminar» hasta que la pastora apruebe o rechace.
 - Nadie más puede eliminar células.
-Eliminar = la célula se cierra y se marca eliminada (no se borra de la base: queda el historial y se
-puede revisar). Sus integrantes y funciones terminan con el motivo «Célula eliminada», y así esas
-personas quedan libres para entrar a otra célula. Desaparece de las listas, del árbol y de Mi iglesia.
+Eliminar = de raíz: la célula y todo lo suyo (integrantes, funciones, reuniones, asistencias,
+seguimientos, necesidades, historial) se borran de la base. Sus personas quedan libres para otra
+célula. Solo queda un registro en «Historial de borrados» (quién, cuándo, por qué y qué se borró),
+como en el resto de la plataforma, para que nunca sea un borrado sin rastro.
 """
 import logging
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -40,26 +41,49 @@ async def pastoral_user_ids() -> list[str]:
 
 
 async def load_cell(cell_id: str) -> dict:
-    cell = await db.cells.find_one({"cell_id": cell_id, "deleted": {"$ne": True}}, {"_id": 0})
+    cell = await db.cells.find_one({"cell_id": cell_id}, {"_id": 0})
     if not cell:
         raise HTTPException(status_code=404, detail="Célula no encontrada")
     return cell
 
 
-async def do_delete(cell: dict, actor: dict, reason: str, requested_by: Optional[dict] = None) -> dict:
-    now, today = now_utc(), date.today().isoformat()
-    await db.cells.update_one({"cell_id": cell["cell_id"]}, {"$set": {
-        "status": "closed", "deleted": True, "deleted_at": now, "deleted_by_user_id": actor["user_id"], "deleted_by_name": actor.get("nombre"),
-        "deletion_reason": reason, "deletion_requested_by": requested_by, "deletion_request": None, "updated_at": now}})
-    await db.cell_memberships.update_many({"cell_id": cell["cell_id"], "active": True},
-                                          {"$set": {"active": False, "left_at": today, "exit_reason": "Célula eliminada", "updated_at": now}})
-    await db.cell_role_assignments.update_many({"cell_id": cell["cell_id"], "active": True}, {"$set": {"active": False, "ended_at": now, "end_reason": "Célula eliminada"}})
+# Colecciones con datos de la célula (por cell_id) que se borran con ella.
+CELL_COLLECTIONS = ("cell_memberships", "cell_role_assignments", "cell_followups", "cell_needs", "cell_health_snapshots", "cell_timeline",
+                    "cell_front_group_links", "cell_assignment_events", "cell_multiplication_reviews")
+
+
+async def purge(cell: dict, actor: dict, reason: str, requested_by: Optional[dict] = None) -> dict:
+    cell_id = cell["cell_id"]
+    counts = {}
+    meeting_ids = await db.cell_meetings.distinct("meeting_id", {"cell_id": cell_id})
+    if meeting_ids:
+        counts["cell_meeting_attendance"] = (await db.cell_meeting_attendance.delete_many({"meeting_id": {"$in": meeting_ids}})).deleted_count
+    counts["cell_meetings"] = (await db.cell_meetings.delete_many({"cell_id": cell_id})).deleted_count
+    for name in CELL_COLLECTIONS:
+        counts[name] = (await getattr(db, name).delete_many({"cell_id": cell_id})).deleted_count
+    await db.cells.delete_one({"cell_id": cell_id})
     try:
-        from cellular_engine import record_cell_event
-        await record_cell_event(db, cell["cell_id"], actor["user_id"], "cell_deleted", "Célula eliminada", reason)
+        from uuid import uuid4
+        snapshot = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in cell.items() if k not in ("deletion_request",)}
+        await db.admin_deletions.insert_one({"_id": str(uuid4()), "collection": "cells", "target_id": cell_id, "reason": reason,
+                                             "detail": {"cell": snapshot, "borrado": counts, "pedido_por": requested_by},
+                                             "actor_user_id": actor.get("user_id"), "actor_person_id": actor.get("person_id"), "deleted_at": now_utc()})
     except Exception:  # noqa: BLE001
-        logger.exception("No se pudo registrar el evento de la célula eliminada")
-    return {"status": "deleted", "message": f"La célula «{cell.get('name')}» fue eliminada."}
+        logger.exception("No se pudo guardar el registro del borrado de la célula")
+    return {"status": "deleted", "message": f"La célula «{cell.get('name')}» se eliminó por completo."}
+
+
+async def do_delete(cell: dict, actor: dict, reason: str, requested_by: Optional[dict] = None) -> dict:
+    return await purge(cell, actor, reason, requested_by)
+
+
+async def purge_soft_deleted() -> int:
+    """Las células que quedaron solo «marcadas» como eliminadas se borran de raíz (una vez, al arrancar)."""
+    n = 0
+    async for cell in db.cells.find({"deleted": True}, {"_id": 0}):
+        await purge(cell, {"user_id": cell.get("deleted_by_user_id"), "nombre": cell.get("deleted_by_name")}, cell.get("deletion_reason") or "Eliminada", cell.get("deletion_requested_by"))
+        n += 1
+    return n
 
 
 @router.post("/{cell_id}", response_model=dict)
