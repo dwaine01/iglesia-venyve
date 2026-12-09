@@ -106,6 +106,45 @@ async def set_role(cell_id: str, person_id: str, role: str, actor: str) -> None:
                                                "active": True, "started_at": now, "created_by_user_id": actor, "source": "front_group"})
 
 
+async def current_cell_of(person_ids: list[str], exclude_cell_id: Optional[str] = None) -> dict:
+    """person_id -> {cell_id, name, leader_name} de la célula a la que ya pertenece (una sola por persona)."""
+    q: dict = {"person_id": {"$in": [p for p in person_ids if p]}, "membership_type": "primary", "active": True}
+    if exclude_cell_id:
+        q["cell_id"] = {"$ne": exclude_cell_id}
+    rows = await db.cell_memberships.find(q, {"_id": 0, "person_id": 1, "cell_id": 1}).to_list(500)
+    if not rows:
+        return {}
+    cells = {c["cell_id"]: c async for c in db.cells.find({"cell_id": {"$in": list({r["cell_id"] for r in rows})}, "status": {"$ne": "closed"}}, {"_id": 0, "cell_id": 1, "name": 1})}
+    leaders = {a["cell_id"]: a["person_id"] async for a in db.cell_role_assignments.find({"cell_id": {"$in": list(cells)}, "role": "cell_leader", "active": True}, {"_id": 0, "cell_id": 1, "person_id": 1})}
+    out = {}
+    for r in rows:
+        c = cells.get(r["cell_id"])
+        if c:
+            out[r["person_id"]] = {"cell_id": c["cell_id"], "name": c.get("name"), "leader_name": await person_name(leaders[c["cell_id"]]) if leaders.get(c["cell_id"]) else None}
+    return out
+
+
+def belongs_text(name: str, info: dict) -> str:
+    return f"{name} ya pertenece a la célula «{info.get('name') or 'otra'}»" + (f" de {info['leader_name']}" if info.get("leader_name") else "") + \
+        ". Una persona solo puede estar en una célula; si debe cambiarse, pídele el traslado a la pastora o a la coordinación."
+
+
+async def notify_joined(cell: dict, person_ids: list[str], actor_person_id: Optional[str], role_text: str = "integrante") -> None:
+    """Aviso en el perfil: «Ya perteneces a la célula …» (solo a quien tiene cuenta)."""
+    targets = [p for p in person_ids if p and p != actor_person_id]
+    if not targets:
+        return
+    try:
+        from portal_notifications import notify_persons
+        leader = await db.cell_role_assignments.find_one({"cell_id": cell["cell_id"], "role": "cell_leader", "active": True}, {"_id": 0, "person_id": 1})
+        lname = await person_name(leader["person_id"]) if leader else None
+        await notify_persons(targets, "cell_member_joined", f"Ya perteneces a la célula «{cell.get('name')}»",
+                             f"Como {role_text}" + (f", con {lname}" if lname else "") + f". Se reúnen los {cell.get('meeting_day', '')} a las {cell.get('meeting_time', '')}.",
+                             "/mi-perfil", {"cell_id": cell["cell_id"]})
+    except Exception:  # noqa: BLE001
+        logger.exception("No se pudo avisar a los integrantes de la célula")
+
+
 async def add_member(cell: dict, person_id: str, actor: str, role: str = "member", source: str = "front_group") -> bool:
     from cellular_engine import record_cell_event
     if await db.cell_memberships.find_one({"cell_id": cell["cell_id"], "person_id": person_id, "membership_type": "primary", "active": True}, {"_id": 1}):
@@ -209,6 +248,11 @@ async def create_cell(payload: CellCreateInput, background_tasks: BackgroundTask
     co_leader = payload.co_leader_person_id if payload.co_leader_person_id != leader else None
     for pid in {leader, co_leader, payload.host_person_id, *payload.member_person_ids} - {None}:
         await ensure_person(pid)
+    # Los integrantes no pueden estar ya en otra célula (el líder, colíder y anfitrión sí pueden pasar a dirigir/recibir esta).
+    taken = await current_cell_of(list(payload.member_person_ids))
+    if taken:
+        pid, info = next(iter(taken.items()))
+        raise HTTPException(status_code=409, detail=belongs_text(await person_name(pid) or "Esta persona", info))
     network_id = await default_network_id(current_user["user_id"])
     code = None
     for _ in range(6):
@@ -238,6 +282,9 @@ async def create_cell(payload: CellCreateInput, background_tasks: BackgroundTask
         await add_member(cell, payload.host_person_id, current_user["user_id"], "host")
     for pid in payload.member_person_ids:
         await add_member(cell, pid, current_user["user_id"])
+    if co_leader:
+        await notify_joined(cell, [co_leader], current_user.get("person_id"), "colíder")
+    await notify_joined(cell, [p for p in payload.member_person_ids if p not in (leader, co_leader)], current_user.get("person_id"))
     try:
         job_id = await enqueue_geo_job(db, "cell", cell_id, 1, current_user["user_id"])
         background_tasks.add_task(process_geo_job, db, job_id)
@@ -283,7 +330,8 @@ async def edit_cell(cell_id: str, payload: CellEdit, current_user: dict = Depend
         if pid:
             await ensure_person(pid)
             await set_role(cell_id, pid, role, current_user["user_id"])
-            await add_member(cell, pid, current_user["user_id"], member_role)
+            if await add_member(cell, pid, current_user["user_id"], member_role):
+                await notify_joined(cell, [pid], current_user.get("person_id"), {"host": "anfitrión", "cell_leader": "líder", "assistant": "colíder"}[role])
     return await cell_view(await db.cells.find_one({"cell_id": cell_id}, {"_id": 0}))
 
 
@@ -295,12 +343,13 @@ class MemberInput(BaseModel):
 async def add_existing(cell_id: str, payload: MemberInput, current_user: dict = Depends(get_current_user)):
     cell = await cell_access(cell_id, current_user, write=True)
     await ensure_person(payload.person_id)
-    moved = await db.cell_memberships.find_one({"person_id": payload.person_id, "membership_type": "primary", "active": True, "cell_id": {"$ne": cell_id}}, {"_id": 0, "cell_id": 1})
+    other = (await current_cell_of([payload.person_id], exclude_cell_id=cell_id)).get(payload.person_id)
+    if other and not is_manager(current_user):
+        raise HTTPException(status_code=409, detail=belongs_text(await person_name(payload.person_id) or "Esta persona", other))
     added = await add_member(cell, payload.person_id, current_user["user_id"])
-    note = None
-    if moved:
-        other = await db.cells.find_one({"cell_id": moved["cell_id"]}, {"_id": 0, "name": 1})
-        note = f"Estaba en la célula «{(other or {}).get('name', 'otra')}» y pasó a esta."
+    note = f"Estaba en la célula «{other.get('name')}» y la pasaste a esta (traslado)." if other else None
+    if added:
+        await notify_joined(cell, [payload.person_id], current_user.get("person_id"))
     return {"added": added, "note": note, "cell": await cell_view(cell)}
 
 
@@ -334,7 +383,11 @@ async def add_new_person(cell_id: str, payload: NewPersonInput, current_user: di
     extra = {k: v for k, v in {"direccion_texto": payload.direccion, "como_llego_celula": payload.como_llego}.items() if v}
     if extra and result.get("created"):
         await db.persons.update_one({"_id": ObjectId(person_id)}, {"$set": {**extra, "updated_at": now_utc()}})
+    other = (await current_cell_of([person_id], exclude_cell_id=cell_id)).get(person_id)
+    if other and not is_manager(current_user):
+        raise HTTPException(status_code=409, detail=belongs_text(await person_name(person_id) or "Esta persona", other))
     await add_member(cell, person_id, current_user["user_id"], "member", "front_group_cell_new")
+    await notify_joined(cell, [person_id], current_user.get("person_id"))
     return {"status": "added", "person_id": person_id, "cell": await cell_view(cell)}
 
 

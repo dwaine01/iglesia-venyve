@@ -158,7 +158,7 @@ export default function MiCelulaDetallePage() {
             <button type="button" onClick={() => setAdding(adding === 'existing' ? null : 'existing')} className={`min-h-12 rounded-xl border-2 font-semibold ${adding === 'existing' ? 'border-[#101D36] bg-[#101D36] text-white' : 'border-[#101D36] text-[#101D36]'}`}>Ya está en Persona 360</button>
             <button type="button" onClick={() => setAdding(adding === 'new' ? null : 'new')} className={`min-h-12 rounded-xl border-2 font-semibold ${adding === 'new' ? 'border-[#101D36] bg-[#101D36] text-white' : 'border-[#101D36] text-[#101D36]'}`} data-testid="cell-new-person-open">Nueva persona</button>
           </div>
-          {adding === 'existing' && <PersonSearch onPick={addExisting} exclude={cell.members.map((m) => m.person_id)} placeholder="Buscar persona para agregar" />}
+          {adding === 'existing' && <PersonSearch onPick={addExisting} exclude={cell.members.map((m) => m.person_id)} placeholder="Buscar persona para agregar" blockOtherCell={!isManager} cellId={cell.cell_id} />}
           {adding === 'new' && <NewPerson cellId={cellId} onDone={setCell} />}
         </section>
       </main>

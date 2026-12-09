@@ -436,6 +436,13 @@ async def option_persons(q: str = Query(..., min_length=2, max_length=80), curre
     async for person in db.persons.find(query, {"nombre": 1, "apellido": 1, "apellidos": 1, "person_number": 1}).limit(20):
         items.append({"person_id": str(person["_id"]), "name": " ".join(part for part in [person.get("nombre"), person.get("apellido") or person.get("apellidos")] if part) or "Persona",
                       "person_number": person.get("person_number")})
+    try:  # a qué célula pertenece cada uno (para no meterlo en dos células)
+        from front_group_cells import current_cell_of
+        cells = await current_cell_of([i["person_id"] for i in items])
+        for i in items:
+            i["cell"] = cells.get(i["person_id"])
+    except Exception:  # noqa: BLE001
+        pass
     return {"items": items}
 
 
