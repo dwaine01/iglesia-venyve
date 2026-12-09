@@ -5,13 +5,13 @@ import { useAuth } from '../context/AuthContext';
 import { prefetchPages } from '../lib/lazyPage';
 import PageSkeleton from './PageSkeleton';
 import { Button } from './ui/button';
-import { Separator } from './ui/separator';
+import { activeSection, groupNav, matchesQuery } from './navSections';
 import {
   FlaskConical, GitMerge, LayoutDashboard, BookOpen, Map, Calendar, Users, BarChart3, LogOut, Menu, ChevronRight,
   Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
   Activity, Award, BookHeart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
   PanelLeftClose, PanelLeftOpen, ShieldCheck, Droplets, Baby, Bus, Footprints, ClipboardCheck, Trash2, DatabaseBackup, UserCircle, UserPlus,
-  Home as HomeIcon, Gauge, BookMarked, ClipboardList, CircleHelp,
+  Home as HomeIcon, Gauge, BookMarked, ClipboardList, CircleHelp, ChevronDown, X as XIcon,
 } from 'lucide-react';
 
 import { LOGO_IGLESIA } from '../data/presentationData';
@@ -41,8 +41,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
   const supervision = isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign')
     ? [{ to: '/como-van-mis-lideres', icon: Network, label: '¿Cómo van mis líderes?', testId: 'nav-leaders-tree' },
       { to: '/cumplimiento', icon: ClipboardCheck, label: '¿Quién está al día?', testId: 'nav-accountability' },
-      { to: '/seguimiento-visitas', icon: Gauge, label: 'Seguimiento de visitas (semáforo)', testId: 'nav-followup-health' },
-      { to: '/mi-trabajo/supervision', icon: ClipboardCheck, label: 'Supervisar Mi Trabajo', testId: 'nav-my-work-supervision' }] : [];
+      { to: '/seguimiento-visitas', icon: Gauge, label: 'Semáforo de visitas', testId: 'nav-followup-health' }] : [];
   // Registro de visitantes (tabletas de bienvenida): pastoral o con alguna capacidad visitors.*.
   const visitors = isPastoralAuthority(user) || ['visitors.devices.manage', 'visitors.read', 'visitors.followup.manage', 'visitors.welcome.operate', 'visitors.texts.manage'].some((item) => hasCapability(user, item))
     ? [{ to: '/visitantes', icon: UserPlus, label: 'Registro de visitantes', testId: 'nav-visitors' }]
@@ -332,6 +331,76 @@ function useVisitorAssignments(user) {
   return value;
 }
 
+function NavItemLink({ item, location, onClose, testIdPrefix }) {
+  const Icon = item.icon;
+  return (
+    <NavLink
+      to={item.to}
+      end={item.end}
+      onClick={onClose}
+      data-testid={`${testIdPrefix}${item.testId || `nav-${item.to.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}`}`}
+      className={({ isActive }) => {
+        const active = isActive || (item.extraActiveMatch && item.extraActiveMatch(location.pathname));
+        return `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+          active ? 'bg-[#1B2A4A] text-white shadow-md' : 'text-muted-foreground hover:bg-[#F5F0E8] hover:text-foreground'
+        }`;
+      }}
+    >
+      <Icon className="w-4 h-4 shrink-0" />
+      <span className="min-w-0 whitespace-normal leading-5">{item.label}</span>
+    </NavLink>
+  );
+}
+
+const OPEN_KEY = 'venyve-nav-open-sections';
+const readOpen = () => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || '[]'); } catch { return []; } };
+
+// Menú por secciones plegables (solo cuando la lista es larga). Con buscador para ir directo.
+function SectionedNav({ navItems, location, onClose, testIdPrefix }) {
+  const flat = navItems.filter((item) => item.type !== 'separator');
+  const long = flat.length > 12;
+  const groups = groupNav(flat);
+  const current = activeSection(groups, location.pathname);
+  const [open, setOpen] = useState(() => new Set(readOpen()));
+  const [query, setQuery] = useState('');
+  const toggle = (key) => setOpen((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify([...next])); } catch { /* sin almacenamiento */ }
+    return next;
+  });
+
+  if (!long) {
+    return <nav className="flex-1 overflow-y-auto p-3 space-y-1">{flat.map((item) => <NavItemLink key={item.to} item={item} location={location} onClose={onClose} testIdPrefix={testIdPrefix} />)}</nav>;
+  }
+  const found = query.trim() ? flat.filter((item) => matchesQuery(item, query)) : null;
+  return (
+    <nav className="flex-1 overflow-y-auto p-3" data-testid={`${testIdPrefix}sectioned-nav`}>
+      <div className="relative mb-2">
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar en el menú" aria-label="Buscar en el menú"
+          className="h-10 w-full rounded-lg border border-border bg-white pl-9 pr-9 text-sm" data-testid={`${testIdPrefix}nav-search`} />
+        {query && <button type="button" onClick={() => setQuery('')} className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center" aria-label="Borrar búsqueda"><XIcon className="h-4 w-4" /></button>}
+      </div>
+      {found ? (
+        <div className="space-y-1">{found.length ? found.map((item) => <NavItemLink key={item.to} item={item} location={location} onClose={onClose} testIdPrefix={testIdPrefix} />) : <p className="px-3 py-2 text-sm text-muted-foreground">No hay opciones con ese nombre.</p>}</div>
+      ) : groups.map((group) => {
+        if (group.fixed) return <div key={group.key} className="space-y-1 pb-2">{group.items.map((item) => <NavItemLink key={item.to} item={item} location={location} onClose={onClose} testIdPrefix={testIdPrefix} />)}</div>;
+        const isOpen = open.has(group.key) || group.key === current;
+        return (
+          <div key={group.key} className="border-t border-border/70 py-1">
+            <button type="button" onClick={() => toggle(group.key)} aria-expanded={isOpen} className="flex min-h-10 w-full items-center justify-between rounded-lg px-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:bg-[#F5F0E8]" data-testid={`${testIdPrefix}nav-section-${group.key}`}>
+              <span>{group.label} <span className="font-normal normal-case tracking-normal">({group.items.length})</span></span>
+              <ChevronDown className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {isOpen && <div className="mt-1 space-y-1">{group.items.map((item) => <NavItemLink key={item.to} item={item} location={location} onClose={onClose} testIdPrefix={testIdPrefix} />)}</div>}
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
 function SidebarContent({ onClose, testIdPrefix = '', boardAllowed = false, isActiveMentor = false }) {
   const { user, logout } = useAuth();
   const location = useLocation();
@@ -376,42 +445,7 @@ function SidebarContent({ onClose, testIdPrefix = '', boardAllowed = false, isAc
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-        {navItems.map((item, idx) => {
-          if (item.type === 'separator') {
-            return (
-              <div key={idx} className="pt-4 pb-2">
-                <Separator className="mb-2" />
-                <p className="px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  {item.label}
-                </p>
-              </div>
-            );
-          }
-
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              onClick={onClose}
-              data-testid={`${testIdPrefix}${item.testId || `nav-${item.to.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}`}`}
-              className={({ isActive }) => {
-                const active = isActive || (item.extraActiveMatch && item.extraActiveMatch(location.pathname));
-                return `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                  active
-                    ? 'bg-[#1B2A4A] text-white shadow-md'
-                    : 'text-muted-foreground hover:bg-[#F5F0E8] hover:text-foreground'
-                }`;
-              }}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="min-w-0 whitespace-normal leading-5">{item.label}</span>
-            </NavLink>
-          );
-        })}
-      </nav>
+      <SectionedNav navItems={navItems} location={location} onClose={onClose} testIdPrefix={testIdPrefix} />
 
       {/* Logout */}
       <div className="p-3 border-t border-border">

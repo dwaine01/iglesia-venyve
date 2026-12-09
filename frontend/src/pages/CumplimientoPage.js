@@ -153,6 +153,7 @@ export default function CumplimientoPage() {
           <div className="space-y-2">
             {rows.length ? rows.map((row) => <PersonCard key={row.person_id} row={row} />) : <p className="rounded-xl bg-white p-4 text-[15px] text-slate-600">{filter === 'behind' ? 'Nadie atrasado. ¡Todos al día!' : 'No hay personas en esta vista.'}</p>}
           </div>
+          <Link to="/mi-trabajo/supervision" className="block rounded-xl bg-white p-3 text-sm font-semibold text-[#0879BE] underline shadow-sm">Ver la carga de trabajo de cada mentor (Supervisar Mi Trabajo)</Link>
           <p className="text-xs text-slate-500">Se cuenta lo que tiene fecha en la plataforma: el calendario de formularios, los pedidos con fecha límite, el semáforo de visitas (últimos 60 días), Consolidación y Mi Trabajo del mentor, y los trabajos con fecha de entrega. Una misma persona no se cuenta dos veces. «Justificado» es cuando la persona dejó su motivo.</p>
         </>}
       </main>
