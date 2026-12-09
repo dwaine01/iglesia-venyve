@@ -217,17 +217,40 @@ async def overview(current_user: dict = Depends(get_current_user)):
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: reportes")
 
-    # ---------------------------------------------------------------- exámenes
+    # ---------------------------------------------------------------- exámenes (toda la gente que lo debe hacer)
     try:
-        best: dict = {}
-        async for r in db.exam_results.find({"superseded": {"$ne": True}}, {"_id": 0, "person_id": 1, "exam_id": 1, "pct": 1}):
-            k = (r["person_id"], r["exam_id"])
-            best[k] = max(best.get(k, 0), r["pct"])
-        v = list(best.values())
-        avg = round(sum(v) / len(v), 1) if v else None
-        S["exams"] = measured("Exámenes", "/examenes?tab=resultados", "Notas de los exámenes presentados: 80 o más, 70 a 79, menos de 70.",
-                              {"green": sum(1 for x in v if x >= 80), "yellow": sum(1 for x in v if 70 <= x < 80), "red": sum(1 for x in v if x < 70)},
-                              ("80 o más", "70 a 79", "reforzar"), [f"Promedio {avg}%"] if avg is not None else [], "exámenes")
+        from exams import EXAMS, audience_people, exam_settings
+        g = y = r = 0
+        done_n = pending_n = late_n = 0
+        grades = []
+        for exam in EXAMS:
+            settings = await exam_settings(exam["exam_id"])
+            due = settings.get("due_date")
+            best: dict = {}
+            async for res in db.exam_results.find({"exam_id": exam["exam_id"], "superseded": {"$ne": True}}, {"_id": 0, "person_id": 1, "pct": 1}):
+                best[res["person_id"]] = max(best.get(res["person_id"], 0), res["pct"])
+            audience = set(await audience_people(exam)) | set(best)
+            for pid in audience:
+                if pid in best:
+                    done_n += 1
+                    grades.append(best[pid])
+                    if best[pid] >= 80:
+                        g += 1
+                    elif best[pid] >= 70:
+                        y += 1
+                    else:
+                        r += 1
+                elif due and due < today_s:
+                    late_n += 1
+                    r += 1  # venció y no lo presentó
+                else:
+                    pending_n += 1
+                    y += 1  # todavía está a tiempo
+        avg = round(sum(grades) / len(grades), 1) if grades else None
+        S["exams"] = measured("Exámenes", "/examenes?tab=resultados",
+                              "Toda la gente que debe hacer cada examen: los que sacaron 80 o más, los que van a medias (70 a 79 o aún por presentar a tiempo) y los que necesitan reforzar o no lo presentaron y venció.",
+                              {"green": g, "yellow": y, "red": r}, ("80 o más", "70 a 79 o por presentar", "reforzar o vencido"),
+                              [f"{done_n} lo presentaron", f"{pending_n} por presentar", f"{late_n} vencidos sin presentar"] + ([f"Promedio de los que lo hicieron: {avg}%"] if avg is not None else []), "personas")
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: exámenes")
 
