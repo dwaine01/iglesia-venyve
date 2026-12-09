@@ -413,7 +413,9 @@ async def performance(current_user: dict = Depends(get_current_user)):
     if not (is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
         raise HTTPException(status_code=403, detail="Solo la pastora y la coordinación general")
     from cap_forms_catalog import FORMS_BY_CODE
-    items = [i for i in await obligations() if i["status"] != "pending"]
+    all_items = await obligations()
+    items = [i for i in all_items if i["status"] != "pending"]
+    pending_total = sum(1 for i in all_items if i["status"] == "pending")
     assignments = await db.front_group_assignments.find({"active": True}, {"_id": 0, "person_id": 1, "front_group_id": 1}).to_list(20000)
     group_of: dict[str, str] = {}
     for a in assignments:
@@ -454,6 +456,7 @@ async def performance(current_user: dict = Depends(get_current_user)):
     rows.sort(key=lambda r: ({"red": 0, "yellow": 1, "green": 2, "none": 3}[r["health"]], r["pct"] if r["pct"] is not None else 101))
     total = {k: sum(r[k] for r in rows) for k in ("expected", "on_time", "late", "overdue", "excused", "delivered")}
     total["pct"] = round(100 * total["delivered"] / total["expected"], 1) if total["expected"] else None
+    total["pending"] = pending_total  # por entregar, todavía a tiempo (no cuentan como atraso)
     return {"groups": rows, "total": total}
 
 

@@ -289,7 +289,7 @@ function Performance() {
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <p className="text-xs font-semibold uppercase text-slate-500">Toda la iglesia</p>
         <p className="text-4xl font-extrabold text-[#101D36]">{data.total.pct ?? '—'}{data.total.pct !== null && data.total.pct !== undefined ? '%' : ''}</p>
-        <p className="text-sm text-slate-600">{data.total.delivered || 0} de {data.total.expected || 0} reportes entregados · {data.total.overdue || 0} vencidos</p>
+        <p className="text-sm text-slate-600">{data.total.delivered || 0} de {data.total.expected || 0} reportes que ya vencieron fueron entregados · {data.total.overdue || 0} vencidos{data.total.pending ? ` · ${data.total.pending} por entregar (todavía a tiempo)` : ''}</p>
       </section>
       <div className="grid items-start gap-2 lg:grid-cols-2">{data.groups.map((g) => <GroupPerformance key={g.front_group_id || 'otros'} g={g} />)}</div>
       <p className="text-xs text-slate-500">Cuenta las entregas del calendario (B-002 semanal de cada integrante, B-02 de cada célula, C-001, C-01, C-02…). Toca un equipo para ver sus reportes y abrir cualquiera.</p>

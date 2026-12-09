@@ -34,7 +34,7 @@ def aware(value) -> Optional[datetime]:
 def blank(pid: str) -> dict:
     return {
         "person_id": pid, "name": None, "groups": [],
-        "forms": {"overdue": 0, "excused": 0, "late": 0, "delivered": 0, "expected": 0, "items": []},
+        "forms": {"overdue": 0, "excused": 0, "late": 0, "delivered": 0, "expected": 0, "pending": 0, "items": []},
         "requests": {"overdue": 0, "items": []},
         "visits": {"red": 0, "yellow": 0, "green": 0, "total": 0, "items": []},
         "work": {"overdue": 0, "not_done": 0, "excused": 0, "done": 0, "items": []},
@@ -45,7 +45,7 @@ def blank(pid: str) -> dict:
 
 def has_tasks(row: dict) -> bool:
     f, v, w, c, e = row["forms"], row["visits"], row["work"], row["consolidation"], row["exams"]
-    return bool(f["expected"] + f["delivered"] + f["overdue"] + f["late"] + f["excused"] + row["requests"]["overdue"] + v["total"]
+    return bool(f["expected"] + f["delivered"] + f["overdue"] + f["late"] + f["excused"] + f.get("pending", 0) + row["requests"]["overdue"] + v["total"]
                 + w["done"] + w["not_done"] + w["overdue"] + w["excused"] + c["total"] + c["overdue"] + c["stalled"] + e["overdue"] + e["reinforce"] + e["passed"])
 
 
@@ -89,6 +89,11 @@ async def build(scope: Optional[set], current_user: dict) -> dict:
     try:
         for item in await obligations():
             if item["status"] == "pending":
+                # Le toca entregar y todavía está a tiempo: SÍ tiene tarea (no es «sin tareas aún»), y va al día.
+                for pid in item["people"]:
+                    r = row(pid)
+                    if r:
+                        r["forms"]["pending"] += 1
                 continue
             for pid in item["people"]:
                 r = row(pid)
@@ -450,10 +455,11 @@ def health_of(overall: Optional[float], counts: dict, total: int) -> str:
 
 
 def person_state(p: Optional[dict]) -> str:
-    """green/yellow/red; «none» = todavía no tiene tareas que medir (no cuenta como «bien»)."""
-    if not p or (p.get("color", "green") == "green" and p.get("overall") is None):
+    """green/yellow/red; «none» = todavía no tiene tareas que medir (no cuenta como «bien»).
+    El color ya viene decidido por classify_person (que mira si tiene tareas, aunque estén a tiempo)."""
+    if not p:
         return "none"
-    return p.get("color", "green")
+    return p.get("color") or "none"
 
 
 def summarize(person_ids: list[str], progress: dict) -> dict:

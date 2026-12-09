@@ -311,12 +311,28 @@ async def compute_raw() -> dict:
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: cuidado")
 
-    # ---------------------------------------------------------------- reportes
+    # ---------------------------------------------------------------- reportes (calendario CAP)
+    # Todo lo que toca entregar: entregado a tiempo (verde), por entregar todavía a tiempo, tarde o justificado
+    # (a medias) y vencido sin entregar (rojo). Igual que Exámenes: lo pendiente también cuenta.
     try:
-        from cap_forms_schedule import performance
-        p = (await performance(current_user=current_user))["total"]
-        S["reports"] = measured("Reportes", "/formularios", "Formularios que tocaba entregar: a tiempo, tarde o vencidos sin entregar.",
-                                {"green": p["on_time"], "yellow": p["late"], "red": p["overdue"]}, ("a tiempo", "tarde", "vencidos"), [], "reportes")
+        from cap_forms_schedule import obligations
+        items = await obligations()
+        rs = {"green": 0, "yellow": 0, "red": 0}
+        pending_n = overdue_n = 0
+        for it in items:
+            st = it["status"]
+            if st == "on_time":
+                rs["green"] += 1
+            elif st == "overdue":
+                rs["red"] += 1
+                overdue_n += 1
+            else:
+                rs["yellow"] += 1
+                pending_n += st == "pending"
+        S["reports"] = measured("Reportes", "/formularios",
+                                "Formularios del calendario CAP (B-002, B-02, C-001, C-01, C-02…): entregados a tiempo, por entregar o entregados tarde, y vencidos sin entregar.",
+                                rs, ("entregados a tiempo", "por entregar, tarde o justificados", "vencidos"),
+                                [f"{pending_n} por entregar esta vez", f"{overdue_n} vencidos"], "reportes")
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: reportes")
 
