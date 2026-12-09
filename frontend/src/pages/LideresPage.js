@@ -165,7 +165,7 @@ export default function LideresPage() {
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
         {data && !data.group && data.church && <section className="rounded-2xl bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-600">Toda la iglesia · avance promedio de {data.church.total} responsables</p>
+          <p className="text-sm font-semibold text-slate-600">Toda la iglesia · responsables al día ({data.church.total} en total)</p>
           <p className="text-xs text-slate-500">Responsables = quienes tienen tareas en la plataforma (integrantes de grupos frontales, mentores, encargados). «Bien» = no tiene nada vencido ni tarde; «necesitan ayuda» = tiene algo vencido (reporte, seguimiento, consolidación, trabajo o examen).</p>
           <div className="mt-1 flex items-center gap-2"><span className="text-3xl font-extrabold text-[#101D36]">{data.church.overall ?? '—'}{data.church.overall !== null ? '%' : ''}</span><HealthBadge health={data.church.health} /></div>
           <div className="mt-2"><PeopleBar counts={data.church.counts} total={data.church.total} /></div>
@@ -194,7 +194,7 @@ export default function LideresPage() {
         </section>}
         {data?.whole_church && !groupId && <OtherLeaders />}
         {data && !data.groups.length && !data.members.length && !(data.cells || []).length && <p className="rounded-2xl bg-white p-4 text-slate-600">No hay equipos para mostrar.</p>}
-        <p className="text-xs text-slate-500">La salud sale del avance de cada persona (exámenes, formularios, seguimiento, Consolidación y trabajos). Rojo: promedio menor de 70% o un tercio del equipo necesita ayuda. Amarillo: menor de 80% o alguien necesita ayuda. Una célula activa sin reporte B-02 en 14 días sale en rojo. En ministerios y departamentos, la salud sale del avance de sus líderes; si no tiene líder asignado, sale en amarillo.</p>
+        <p className="text-xs text-slate-500">El porcentaje de cada equipo es cuánta de su gente está al día: quien no tiene nada vencido cuenta completo, quien tiene algo tarde cuenta la mitad y quien tiene algo vencido no cuenta. Rojo: menos de 70% o un tercio del equipo necesita ayuda. Amarillo: menos de 80% o alguien necesita ayuda. Al tocar una persona ves su avance completo (exámenes, formularios, seguimiento, Consolidación y trabajos). Una célula activa sin reporte B-02 en 14 días sale en rojo. En ministerios y departamentos, la salud sale del avance de sus líderes; si no tiene líder asignado, sale en amarillo.</p>
       </main>
     </div>
   );

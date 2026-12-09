@@ -440,14 +440,15 @@ def health_of(overall: Optional[float], counts: dict, total: int) -> str:
 
 
 def summarize(person_ids: list[str], progress: dict) -> dict:
+    """Salud de un grupo = cuánta de su gente está al día: verdes cuentan completo, amarillos la mitad.
+    (Antes era el promedio del avance, y quien aún no tiene tareas no contaba: 8 al día y 2 con
+    tareas vencidas salía 0%.)"""
     counts = {"red": 0, "yellow": 0, "green": 0}
-    values = []
     for pid in person_ids:
         p = progress.get(pid)
         counts[(p or {}).get("color", "green")] += 1
-        if p and p.get("overall") is not None:
-            values.append(p["overall"])
-    overall = round(sum(values) / len(values), 1) if values else None
+    total = sum(counts.values())
+    overall = round(100 * (counts["green"] + 0.5 * counts["yellow"]) / total, 1) if total else None
     return {"overall": overall, "counts": counts, "total": len(person_ids), "health": health_of(overall, counts, len(person_ids))}
 
 
