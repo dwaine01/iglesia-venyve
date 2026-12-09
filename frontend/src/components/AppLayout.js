@@ -6,6 +6,7 @@ import { prefetchPages } from '../lib/lazyPage';
 import PageSkeleton from './PageSkeleton';
 import { Button } from './ui/button';
 import { activeSection, groupNav, matchesQuery } from './navSections';
+import { inHub } from './hubs';
 import {
   FlaskConical, GitMerge, LayoutDashboard, BookOpen, Map, Calendar, Users, BarChart3, LogOut, Menu, ChevronRight,
   Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
@@ -60,50 +61,20 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     { to: '/ayuda', icon: CircleHelp, label: 'Cómo usar la plataforma', testId: 'nav-help' },
   ];
   if (isPastoralAuthority(user)) {
-    const personItems = [
-      // La pastora supervisa: sin opciones de líder (entregar reportes, su célula, sus exámenes).
+    // La pastora: 8 centros en vez de 47 botones. Cada centro abre todos los módulos de su tema
+    // (no se pierde ningún dato) y resalta lo que necesita atención.
+    const hub = (key, icon, label) => ({ to: `/centro/${key}`, icon, label, testId: `nav-hub-${key}`, extraActiveMatch: (pathname) => inHub(key, pathname) });
+    return [
       { to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', testId: 'nav-mi-inicio' },
-      { to: '/manual-cap', icon: BookMarked, label: 'Manual CAP', testId: 'nav-manual-cap' },
-      { to: '/formularios', icon: ClipboardList, label: 'Formularios recibidos', testId: 'nav-cap-forms' },
-      { to: '/examenes?tab=resultados', icon: GraduationCap, label: 'Resultados de exámenes', testId: 'nav-exams' },
+      hub('supervision', Gauge, 'Supervisión'),
+      hub('estructura', IdCard, 'Personas y estructura'),
+      hub('ruta', BookHeart, 'Ruta del discípulo'),
+      hub('evangelismo', Footprints, 'Evangelismo'),
+      hub('cuidado', ShieldCheck, 'Cuidado y operaciones'),
+      hub('reportes', ClipboardList, 'Reportes y manuales'),
+      hub('gobierno', Gavel, 'Gobierno y administración'),
       { to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', testId: 'nav-mi-perfil' },
-      { to: '/ayuda', icon: CircleHelp, label: 'Cómo usar la plataforma', testId: 'nav-help' },
-      { to: '/grupo-frontal', icon: Network, label: 'Grupo Frontal', testId: 'nav-front-group' },
-      { to: '/dashboard-general', icon: Crown, label: 'Panel General', end: true },
-      { to: '/nucleo', icon: DatabaseZap, label: 'Gobierno del Núcleo', testId: 'nav-core-governance' },
-      { to: '/procesos/dashboard', icon: Activity, label: 'Panel de Procesos', testId: 'nav-process-dashboard' },
-      { to: '/procesos/consolidacion', icon: Activity, label: 'Consolidación', testId: 'nav-consolidation', end: true, extraActiveMatch: consolidationDetailMatch },
-      { to: '/procesos/discipulado', icon: BookHeart, label: 'Educación / Discipulado', testId: 'nav-discipleship' },
-      { to: '/bautismos', icon: Droplets, label: 'Bautismos', testId: 'nav-baptism' },
-      { to: '/presentaciones', icon: Baby, label: 'Presentación de Niños', testId: 'nav-dedication' },
-      { to: '/formacion', icon: GraduationCap, label: 'Formación', testId: 'nav-formation' },
-      { to: '/libreria', icon: BookOpen, label: 'Librería 360', testId: 'nav-library' },
-      { to: '/campanas/ven-y-come/control', icon: Bus, label: 'Campaña Ven y Come', testId: 'nav-campaign-venycome' },
-      { to: '/mentoria/supervision', icon: BarChart3, label: 'Supervisión de Invasiones', testId: 'nav-supervision' },
-      presentReport,
-      { to: '/liderazgo', icon: Award, label: 'Liderazgo', testId: 'nav-leadership' },
-      { to: '/mapas', icon: MapPinned, label: 'Mapa 360', testId: 'nav-geo-maps' },
-      { to: '/operaciones', icon: Calendar, label: 'Operaciones', testId: 'nav-operations' },
-      { to: '/cuidado-pastoral', icon: ShieldCheck, label: 'Cuidado Pastoral', testId: 'nav-pastoral-care' },
-      { to: '/procesos/mentoria', icon: HeartHandshake, label: 'Mentoría', testId: 'nav-mentorship' },
-      { to: '/procesos/cap', icon: Compass, label: 'Encuentra tu lugar para servir', testId: 'nav-cap' },
-      { to: '/celulas/dashboard', icon: RadioTower, label: 'Sistema Celular', testId: 'nav-cellular' },
-      { to: '/puertas/dashboard', icon: DoorOpen, label: '9 Puertas', testId: 'nav-doors' },
-      { to: '/junta/dashboard', icon: Gavel, label: 'Junta Directiva', testId: 'nav-board' },
-      { to: '/finanzas', icon: Landmark, label: 'Contabilidad y Finanzas', testId: 'nav-finance' },
-      { to: '/personas', icon: IdCard, label: 'Personas', testId: 'nav-personas' },
-      { to: '/directorio', icon: Search, label: 'Directorio de Talentos', testId: 'nav-directorio-talentos' },
-      { to: '/ministerios', icon: Church, label: 'Ministerios', testId: 'nav-ministerios' },
-      { to: '/codigos', icon: KeyRound, label: 'Códigos de Invitación' },
-      { to: '/presentacion', icon: Presentation, label: 'Manual de 7 Semanas' },
-      { type: 'separator', label: 'Administración' },
-      { to: '/estadisticas', icon: BarChart3, label: 'Estadísticas Globales' },
-      { to: '/admin/datos-de-prueba', icon: FlaskConical, label: 'Datos de prueba', testId: 'nav-test-data' },
-      { to: '/admin/duplicados', icon: GitMerge, label: 'Personas duplicadas', testId: 'nav-person-merge' },
-      { to: '/admin/historial-borrados', icon: Trash2, label: 'Historial de Borrados', testId: 'nav-admin-deletions' },
-      { to: '/admin/migracion-c11', icon: DatabaseBackup, label: 'Migración de Datos (C11)', testId: 'nav-migration-c11' },
     ];
-    return [...personItems, ...supervision, ...visitors];
   }
   
   if (rol === 'persona') {
@@ -298,6 +269,13 @@ const breadcrumbMap = {
   '/examenes': 'Exámenes',
   '/mis-celulas': 'Mis células',
   '/mi-dia': 'Mi día',
+  '/centro/supervision': 'Supervisión',
+  '/centro/estructura': 'Personas y estructura',
+  '/centro/ruta': 'Ruta del discípulo',
+  '/centro/evangelismo': 'Evangelismo',
+  '/centro/cuidado': 'Cuidado y operaciones',
+  '/centro/reportes': 'Reportes y manuales',
+  '/centro/gobierno': 'Gobierno y administración',
   '/solicitudes': 'Solicitudes',
   '/como-van-mis-lideres': '¿Cómo van mis líderes?',
   '/procesos/mentoria': 'Mentoría',
