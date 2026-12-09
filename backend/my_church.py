@@ -97,7 +97,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
             no_leader = [a["name"] for a in items if not a["leaders"]]
             no_tasks = sum(1 for a in items if a["health"] == "none")
             S[key] = measured(title, link, "Cómo van sus líderes. Si no tiene líder asignado, cuenta como «vigilar».", seg, ("van bien", "vigilar", "necesitan ayuda"),
-                              ([f"Sin líder: {', '.join(no_leader[:3])}{'…' if len(no_leader) > 3 else ''}"] if no_leader else []) + ([f"{no_tasks} con líderes sin tareas aún"] if no_tasks else []), unit)
+                              [f"{len(items)} {unit} en total"] + ([f"Sin líder: {', '.join(no_leader[:3])}{'…' if len(no_leader) > 3 else ''}"] if no_leader else []) + ([f"{no_tasks} con líderes sin tareas aún (no cuentan)"] if no_tasks else []), unit)
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: ministerios")
 
@@ -209,16 +209,32 @@ async def overview(current_user: dict = Depends(get_current_user)):
         logger.exception("Mi iglesia: células")
 
     # ---------------------------------------------------------------- Puertas
+    # Meta oficial: las 9 Puertas funcionando, cada una con su encargado/líder, y sus casos atendidos.
     try:
         open_q = {"status": {"$nin": ["resolved", "closed"]}}
-        total = await db.door_cases.count_documents(open_q)
+        doors = await db.door_catalog.find({"active": {"$ne": False}}, {"_id": 0, "door_key": 1, "number": 1, "name": 1}).sort("number", 1).to_list(20)
+        leaders_by = set(await db.door_assignments.distinct("door_key", {"active": True, "role": {"$in": ["supervisor", "door_leader"]}}))
+        urgent_by = set(await db.door_cases.distinct("door_key", {**open_q, "priority": {"$in": ["urgent", "high"]}}))
+        total_cases = await db.door_cases.count_documents(open_q)
         urgent = await db.door_cases.count_documents({**open_q, "priority": "urgent"})
-        high = await db.door_cases.count_documents({**open_q, "priority": "high"})
-        S["doors"] = measured("9 Puertas", "/puertas/dashboard", "Casos abiertos en las Puertas según su prioridad.",
-                              {"green": max(0, total - urgent - high), "yellow": high, "red": urgent}, ("normales", "importantes", "urgentes"), [], "casos")
+        dseg = {"green": 0, "yellow": 0, "red": 0}
+        no_leader = []
+        for d in doors:
+            if d["door_key"] not in leaders_by:
+                dseg["red"] += 1
+                no_leader.append(d)
+            elif d["door_key"] in urgent_by:
+                dseg["yellow"] += 1
+            else:
+                dseg["green"] += 1
+        S["doors"] = measured("9 Puertas", "/puertas/dashboard",
+                              "Cada Puerta debe tener su encargado o líder y sus casos atendidos: verde si tiene encargado y ningún caso urgente o importante abierto; a medias si tiene casos urgentes o importantes por atender; rojo si no tiene encargado.",
+                              dseg, ("funcionando al día", "con casos urgentes o importantes", "sin encargado"),
+                              [f"{len(doors) - len(no_leader)} de {len(doors)} Puertas con encargado", f"{total_cases} casos abiertos · {urgent} urgentes"]
+                              + ([f"Sin encargado: " + ", ".join(f"Puerta {d.get('number')}" for d in no_leader[:5]) + ("…" if len(no_leader) > 5 else "")] if no_leader else []), "Puertas")
         for c in await db.door_cases.find({**open_q, "priority": "urgent", "source_type": {"$ne": "cell_need"}}, {"_id": 0, "door_key": 1, "description": 1, "need_type": 1}).to_list(3):
-            d = await db.door_catalog.find_one({"door_key": c["door_key"]}, {"_id": 0, "number": 1})
-            alert("red", "Puertas", f"Puerta {(d or {}).get('number', '')} · caso urgente: {(c.get('description') or NEED_LABELS.get(c.get('need_type'), ''))[:90]}", f"/puertas/{c['door_key']}", sensitive=True)
+            d = next((x for x in doors if x["door_key"] == c.get("door_key")), None)
+            alert("red", "Puertas", f"Puerta {(d or {}).get('number', '')} · caso urgente: {(c.get('description') or NEED_LABELS.get(c.get('need_type'), ''))[:90]}", f"/puertas/{c.get('door_key')}", sensitive=True)
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: puertas")
 
