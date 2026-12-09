@@ -128,6 +128,10 @@ async def followup_health(group_id: Optional[str] = None, days: int = Query(60, 
     now = now_utc()
     query: dict = {"front_duty.group_id": {"$exists": True}, "status": {"$nin": HIDDEN_STATUSES}, "test_data": {"$ne": True},
                    "followup.status": {"$ne": "not_requested"}, "created_at": {"$gte": now - timedelta(days=days)}}
+    if scope is None:
+        # Toda la iglesia: también las visitas que no quedaron a cargo de ningún grupo
+        # (p. ej. antes de configurar la rotación), para que nadie quede fuera del semáforo.
+        query.pop("front_duty.group_id")
     if scope is not None:
         query["front_duty.group_id"] = {"$in": sorted(scope)}
     docs = await db.visitor_registrations.find(query, {"_id": 0, "registration_id": 1, "first_name": 1, "last_name": 1, "created_at": 1, "service": 1,
@@ -136,12 +140,13 @@ async def followup_health(group_id: Optional[str] = None, days: int = Query(60, 
 
     rows = []
     for doc in docs:
+        doc["front_duty"] = doc.get("front_duty") or {}
         stage = await stage_with_steps(doc)
         color, reason = classify(doc, stage["delivered"], now)
         last = last_contact(doc)
         rows.append({
             "registration_id": doc["registration_id"], "name": f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip(),
-            "group_id": doc["front_duty"]["group_id"], "week_key": doc["front_duty"].get("week_key"),
+            "group_id": doc["front_duty"].get("group_id"), "week_key": doc["front_duty"].get("week_key"),
             "service_date": (doc.get("service") or {}).get("date"), "service_label": (doc.get("service") or {}).get("label"),
             "mentor_person_id": (doc.get("followup") or {}).get("assigned_person_id"), "color": color, "reason": reason,
             "contacted": was_contacted(doc), "delivered": stage["delivered"], "stage_label": stage.get("stage_label"),
@@ -163,7 +168,7 @@ async def followup_health(group_id: Optional[str] = None, days: int = Query(60, 
             add(by_week[row["week_key"]], row)
 
     group_ids = set(by_group) | ({group_id} if group_id else set())
-    cards = {gid: await group_card(gid) for gid in group_ids}
+    cards = {gid: (await group_card(gid) if gid else {"name": "Sin grupo de turno (revisar la rotación)", "leader_name": None}) for gid in group_ids}
     names = await names_by_person({row["mentor_person_id"] for row in rows})
     for row in rows:
         row["mentor_name"] = names.get(row["mentor_person_id"])

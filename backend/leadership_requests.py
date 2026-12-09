@@ -178,11 +178,15 @@ async def my_day(current_user: dict = Depends(get_current_user)):
     except Exception:  # noqa: BLE001
         logger.exception("Mi día: contraseñas")
     try:
-        from front_group_health import followup_health
-        health = await followup_health(group_id=None, days=60, current_user=current_user)
-        unassigned = [v for v in health["visits"] if not v.get("mentor_person_id") and not v.get("delivered")]
-        late = sum(1 for v in unassigned if v["color"] == "red")
-        block("visits", "Visitas sin mentor", len(unassigned), "/visitantes-por-dia?sin_mentor=1",
+        # Todas las visitas sin mentor de los últimos 60 días (tengan o no grupo de turno).
+        from datetime import timedelta
+        from front_group_visitor_duty import HIDDEN_STATUSES
+        since = now_utc() - timedelta(days=60)
+        query = {"status": {"$nin": HIDDEN_STATUSES}, "test_data": {"$ne": True}, "created_at": {"$gte": since},
+                 "followup.assigned_person_id": None, "followup.status": {"$nin": ["not_requested", "done", "closed"]}}
+        unassigned = await db.visitor_registrations.count_documents(query)
+        late = await db.visitor_registrations.count_documents({**query, "created_at": {"$gte": since, "$lt": now_utc() - timedelta(days=2)}})
+        block("visits", "Visitas sin mentor", unassigned, "/visitantes-por-dia?sin_mentor=1",
               f"{late} con más de 2 días" if late else "Todas recientes", urgent=late)
     except Exception:  # noqa: BLE001
         logger.exception("Mi día: visitas")

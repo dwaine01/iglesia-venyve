@@ -159,8 +159,8 @@ export function FollowupHealthPanel({ groupId: initialGroupId = null, compact = 
           <h3 className="text-base font-semibold text-[#101D36]">Grupos frontales <span className="text-sm font-normal text-slate-500">(el que más ayuda necesita, primero)</span></h3>
           <ul className="space-y-2">
             {(compact ? data.groups.slice(0, 3) : data.groups).map((group) => (
-              <li key={group.front_group_id}>
-                <button type="button" onClick={() => setGroupId(group.front_group_id)} className="w-full rounded-xl border border-[#E8E5DE] bg-white p-3 text-left hover:bg-[#FBFAF7]" data-testid={`health-group-${group.front_group_id}`}>
+              <li key={group.front_group_id || "sin-grupo"}>
+                <button type="button" onClick={() => (group.front_group_id ? setGroupId(group.front_group_id) : window.location.assign("/visitantes-por-dia?sin_mentor=1"))} className="w-full rounded-xl border border-[#E8E5DE] bg-white p-3 text-left hover:bg-[#FBFAF7]" data-testid={`health-group-${group.front_group_id}`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="min-w-0"><b className="block truncate text-[15px] text-[#101D36]">{group.name}</b><span className="text-xs text-slate-600">{group.leader_name ? `Líder: ${group.leader_name} · ` : ''}{group.total} visitas · {group.delivered} en la Fiesta</span></span>
                     <span className="flex shrink-0 items-center gap-1 text-[15px] font-bold text-[#101D36]">{group.health_pct}%<ChevronRight className="h-4 w-4 text-slate-400" /></span>
