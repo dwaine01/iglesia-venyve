@@ -104,8 +104,8 @@ async def decide(cell_id: str, payload: DecisionInput, current_user: dict = Depe
 @router.get("/{cell_id}", response_model=dict)
 async def deletion_state(cell_id: str, current_user: dict = Depends(get_current_user)):
     """Qué botón ver: la pastora elimina o aprueba; la coordinación pide; los demás no ven nada."""
-    cell = await db.cells.find_one({"cell_id": cell_id}, {"_id": 0, "deletion_request": 1, "deleted": 1})
-    if not cell:
+    cell = await db.cells.find_one({"cell_id": cell_id}, {"_id": 0, "cell_id": 1, "deletion_request": 1, "deleted": 1})
+    if cell is None:
         raise HTTPException(status_code=404, detail="Célula no encontrada")
     req = cell.get("deletion_request")
     pastoral = is_global_pastoral_authority(current_user)
