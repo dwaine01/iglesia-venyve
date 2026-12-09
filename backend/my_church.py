@@ -44,7 +44,10 @@ async def overview(current_user: dict = Depends(get_current_user)):
         from accountability import church_progress, group_summary, summarize
         progress = (await church_progress())["people"]
         health = summarize(list(progress), progress)
-        groups = await db.front_groups.find({"status": {"$ne": "archived"}}, {"_id": 0}).to_list(500)
+        from accountability import is_pastoral_group
+        from cap_forms_schedule import pastoral_person_ids
+        pastoral = await pastoral_person_ids()
+        groups = [g for g in await db.front_groups.find({"status": {"$ne": "archived"}}, {"_id": 0}).to_list(500) if not is_pastoral_group(g, pastoral)]
         summaries = [await group_summary(g, progress) for g in groups]
         red = [g for g in summaries if g["health"] == "red" and g["total"]]
         sections["groups"] = {"title": "Grupos frontales", "link": "/como-van-mis-lideres", "main": len(groups), "main_label": "equipos",

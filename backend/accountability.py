@@ -493,9 +493,32 @@ def iso_day(value) -> Optional[str]:
 
 
 @router.get("/tree", response_model=dict)
+def is_pastoral_group(group: dict, pastoral: set) -> bool:
+    leaders = [x for x in (group.get("primary_leader_person_id"), group.get("co_leader_person_id")) if x]
+    return bool(leaders) and all(x in pastoral for x in leaders)
+
+
+async def skip_pastoral_groups(groups: list[dict], live: dict) -> list[dict]:
+    """Cambia cada grupo dirigido solo por la pastora por sus ramas directas (hasta 3 niveles)."""
+    from cap_forms_schedule import pastoral_person_ids
+    pastoral = await pastoral_person_ids()
+    for _ in range(3):
+        if not any(is_pastoral_group(g, pastoral) for g in groups):
+            break
+        expanded = []
+        for g in groups:
+            if is_pastoral_group(g, pastoral):
+                expanded += await db.front_groups.find({**live, "parent_group_id": g["front_group_id"]}, {"_id": 0}).sort("name", 1).to_list(200)
+            else:
+                expanded.append(g)
+        groups = expanded
+    seen: set = set()
+    return [g for g in groups if not (g["front_group_id"] in seen or seen.add(g["front_group_id"]))]
+
+
 async def leaders_tree(group_id: Optional[str] = None, current_user: dict = Depends(get_current_user)):
     """Pastora y coordinación: todos los grupos frontales; cada líder: su rama. Se baja hasta la célula."""
-    from cap_forms_schedule import person_names, viewer_scope
+    from cap_forms_schedule import pastoral_person_ids, person_names, viewer_scope
     from front_group_tree import co_led_subtree_group_ids, led_subtree_group_ids
     whole = await viewer_scope(current_user) is None
     allowed = None if whole else set(await led_subtree_group_ids(db, current_user) or set()) | set(await co_led_subtree_group_ids(db, current_user) or set())
@@ -516,13 +539,18 @@ async def leaders_tree(group_id: Optional[str] = None, current_user: dict = Depe
                              key=lambda x: ({"red": 0, "yellow": 1, "green": 2}[x["color"]], x["overall"] if x["overall"] is not None else 101))
         cells = await db.cells.find({"front_group_id": group_id, "status": {"$in": ["planned", "active", "paused"]}}, {"_id": 0}).to_list(100)
         parent = group.get("parent_group_id")
+        if parent and whole:
+            parent_doc = await db.front_groups.find_one({"front_group_id": parent}, {"_id": 0, "primary_leader_person_id": 1, "co_leader_person_id": 1})
+            if parent_doc and is_pastoral_group(parent_doc, await pastoral_person_ids()):
+                parent = None  # «volver» lleva a la lista de parejas, no al grupo de la pastora
         return {"group": await group_summary(group, progress), "parent_group_id": parent if (allowed is None or parent in (allowed or set())) else None,
                 "groups": [await group_summary(c, progress) for c in children], "members": member_rows,
                 "cells": [await cell_summary(c, progress) for c in cells], "whole_church": whole}
     if whole:
         roots = await db.front_groups.find({**live, "$or": [{"parent_group_id": None}, {"parent_group_id": {"$exists": False}}]}, {"_id": 0}).sort("name", 1).to_list(200)
-        if len(roots) == 1:  # el árbol empieza en el grupo de la pastora: se muestran sus ramas directas
-            roots = roots + await db.front_groups.find({**live, "parent_group_id": roots[0]["front_group_id"]}, {"_id": 0}).sort("name", 1).to_list(200)
+        # El grupo de la pastora es la raíz del árbol y a ella no se le evalúa: en su lugar salen
+        # directo sus ramas (las parejas de líderes), cada una con su color.
+        roots = await skip_pastoral_groups(roots, live)
     else:
         person_id = current_user.get("person_id")
         roots = await db.front_groups.find({**live, "$or": [{"primary_leader_person_id": person_id}, {"co_leader_person_id": person_id}]}, {"_id": 0}).to_list(50)
