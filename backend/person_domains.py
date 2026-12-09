@@ -1,3 +1,4 @@
+import re
 """P-001 Slice 2B - modular Contactos and Direcciones domains."""
 from datetime import datetime, timezone
 from typing import Literal, Optional
@@ -233,6 +234,7 @@ async def create_contact(
         "person_id": person_id,
         **payload.model_dump(),
         "es_principal": make_primary,
+        "valor_normalizado": _norm_phone(payload.model_dump().get("valor")),
         "created_by": current_user["user_id"],
         "created_at": now,
         "updated_at": now,
@@ -241,6 +243,11 @@ async def create_contact(
     doc["_id"] = result.inserted_id
     await record_activity(person_id, current_user, "contacto", "created", "Contacto agregado")
     return serialize_contact(doc)
+
+
+def _norm_phone(value):
+    digits = re.sub(r"\D", "", value or "")
+    return digits[-10:] if len(digits) >= 10 else digits
 
 
 @router.put("/{person_id}/contacts/{contact_id}")
@@ -265,6 +272,8 @@ async def update_contact(
             {"person_id": person_id, "_id": {"$ne": contact_oid}},
             {"$set": {"es_principal": False}},
         )
+    if "valor" in update:
+        update["valor_normalizado"] = _norm_phone(update["valor"])
     update["updated_at"] = now_utc()
     await db.person_contacts.update_one({"_id": contact_oid}, {"$set": update})
     await _promote_contact_if_needed(person_id)

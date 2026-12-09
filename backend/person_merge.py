@@ -1,3 +1,4 @@
+import re
 """Fusión guiada y reversible de personas duplicadas (auditoría 10/10).
 
 1. «Candidatos»: grupos de Perfiles 360 con el mismo teléfono o el mismo nombre completo.
@@ -150,10 +151,15 @@ async def candidates(current_user: dict = Depends(get_current_user)):
     familia); se ofrece «No es duplicado», que se guarda y se puede deshacer."""
     require_merge_manager(current_user)
     groups = []
-    async for row in db.person_contacts.aggregate([
-        {"$match": {"tipo": "telefono", "valor_normalizado": {"$nin": [None, ""]}}},
-        {"$group": {"_id": "$valor_normalizado", "ids": {"$addToSet": "$person_id"}}}, {"$match": {"ids.1": {"$exists": True}}}, {"$limit": 200}]):
-        groups.append(("Mismo teléfono", row["_id"], row["ids"]))
+    # El número se normaliza desde el valor actual (no desde un campo guardado que pudo quedar viejo al editar la ficha).
+    by_phone: dict = {}
+    async for c in db.person_contacts.find({"tipo": "telefono"}, {"_id": 0, "person_id": 1, "valor": 1}):
+        digits = re.sub(r"\D", "", c.get("valor") or "")
+        if len(digits) >= 7 and c.get("person_id"):
+            by_phone.setdefault(digits[-10:], set()).add(c["person_id"])
+    for phone, ids in list(by_phone.items())[:5000]:
+        if len(ids) > 1:
+            groups.append(("Mismo teléfono", phone, list(ids)))
     async for row in db.persons.aggregate([
         {"$match": {"is_archived": {"$ne": True}, "nombre": {"$nin": [None, ""]}}},
         {"$group": {"_id": {"$toLower": {"$concat": [{"$ifNull": ["$nombre", ""]}, " ", {"$ifNull": ["$apellido", ""]}]}}, "ids": {"$addToSet": {"$toString": "$_id"}}}},
