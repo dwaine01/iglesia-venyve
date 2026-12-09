@@ -387,7 +387,7 @@ async def person_progress(person_id: str, current_user: dict = Depends(get_curre
                 "parts": {"aprendizaje": {"label": "Aprendizaje (exámenes)", "pct": exam_avg}}, "color": "green", "row": None,
                 "exam_history": [{"pct": e["pct"], "at": e["created_at"].isoformat() if hasattr(e.get("created_at"), "isoformat") else e.get("created_at")} for e in exams]}
     scores = progress_scores(row, exam_avg)
-    return {"person_id": person_id, "has_data": True, "exam_points": exam_points, **scores, "color": row["color"], "row": row,
+    return {"person_id": person_id, "has_data": row["color"] != "none" or bool(exam_points), "exam_points": exam_points, **scores, "color": row["color"], "row": row,
             "exam_history": [{"pct": e["pct"], "at": e["created_at"].isoformat() if hasattr(e.get("created_at"), "isoformat") else e.get("created_at")} for e in exams]}
 
 

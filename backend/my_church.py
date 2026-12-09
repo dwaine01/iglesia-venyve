@@ -91,11 +91,13 @@ async def overview(current_user: dict = Depends(get_current_user)):
         la = await leader_areas(current_user=current_user)
         for key, items, title, link, unit in (("ministries", la["ministries"], "Ministerios", "/como-van-mis-lideres#ministerios", "ministerios"),
                                               ("departments", la["departments"], "Departamentos", "/como-van-mis-lideres#departamentos", "áreas")):
-            seg = {"green": sum(1 for a in items if a["health"] in ("green", "none")), "yellow": sum(1 for a in items if a["health"] == "yellow"),
+            # Con líder pero sin tareas medibles: no cuenta ni a favor ni en contra (como en ¿Cómo van mis líderes?).
+            seg = {"green": sum(1 for a in items if a["health"] == "green"), "yellow": sum(1 for a in items if a["health"] == "yellow"),
                    "red": sum(1 for a in items if a["health"] == "red")}
             no_leader = [a["name"] for a in items if not a["leaders"]]
+            no_tasks = sum(1 for a in items if a["health"] == "none")
             S[key] = measured(title, link, "Cómo van sus líderes. Si no tiene líder asignado, cuenta como «vigilar».", seg, ("van bien", "vigilar", "necesitan ayuda"),
-                              ([f"Sin líder: {', '.join(no_leader[:3])}{'…' if len(no_leader) > 3 else ''}"] if no_leader else []), unit)
+                              ([f"Sin líder: {', '.join(no_leader[:3])}{'…' if len(no_leader) > 3 else ''}"] if no_leader else []) + ([f"{no_tasks} con líderes sin tareas aún"] if no_tasks else []), unit)
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: ministerios")
 

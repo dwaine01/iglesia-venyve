@@ -33,11 +33,12 @@ export default function HubPage() {
       </header>
       <main className="mx-auto max-w-2xl space-y-4 px-4 py-4 lg:max-w-6xl lg:px-8">
         {church && <Link to="/como-van-mis-lideres" className="flex flex-wrap items-center gap-4 rounded-2xl bg-white p-4 shadow-sm" data-testid="hub-church-health">
-          <div><p className="text-xs font-semibold uppercase text-slate-500">Salud de la iglesia</p><p className="text-4xl font-extrabold text-[#101D36]">{church.overall ?? '—'}{church.overall !== null && church.overall !== undefined ? '%' : ''}</p></div>
+          <div><p className="text-xs font-semibold uppercase text-slate-500">Responsables al día</p><p className="text-4xl font-extrabold text-[#101D36]">{church.overall ?? '—'}{church.overall !== null && church.overall !== undefined ? '%' : ''}</p></div>
           <div className="flex flex-wrap gap-3 text-sm">
             <span className="inline-flex items-center gap-1 text-[#067a19]"><CheckCircle2 className="h-4 w-4" />{church.counts.green} van bien</span>
             <span className="inline-flex items-center gap-1 text-[#8a5a00]"><TriangleAlert className="h-4 w-4" />{church.counts.yellow} en atención</span>
             <span className="inline-flex items-center gap-1 text-[#b42324]"><AlertOctagon className="h-4 w-4" />{church.counts.red} necesitan ayuda</span>
+            {church.counts.none > 0 && <span className="inline-flex items-center gap-1 text-slate-500">{church.counts.none} sin tareas aún</span>}
           </div>
           <ChevronRight className="ml-auto h-5 w-5 text-slate-400" />
         </Link>}
