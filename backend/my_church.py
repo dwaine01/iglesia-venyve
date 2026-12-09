@@ -312,7 +312,13 @@ async def overview(current_user: dict = Depends(get_current_user)):
 
     # ---------------------------------------------------------------- salud general = promedio de las áreas medidas
     sections = [{"key": k, **v} for k, v in S.items()]
-    scored = [s for s in sections if s.get("score") is not None]
+    # Grupos frontales y «Líderes al día» salen del avance de las personas, que ya viene de Consolidación,
+    # Visitas, Reportes y Exámenes: se muestran, pero no se suman otra vez al promedio (no contar dos veces).
+    for s_ in sections:
+        if s_["key"] in ("groups", "leaders_on_time"):
+            s_["in_index"] = False
+            s_["index_note"] = "Se muestra para ver a las personas, pero no se suma al promedio: repite lo que ya cuentan Consolidación, Visitas, Reportes y Exámenes."
+    scored = [s for s in sections if s.get("score") is not None and s.get("in_index", True)]
     index = round(sum(s["score"] for s in scored) / len(scored), 1) if scored else None
     rank = {"red": 0, "yellow": 1, "green": 2, "none": 3, "info": 4}
     sections.sort(key=lambda s: (rank[s["level"]], s["score"] if s.get("score") is not None else 101))

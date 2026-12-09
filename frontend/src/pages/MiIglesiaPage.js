@@ -67,7 +67,7 @@ function HowItWorks() {
           <li>Cada área cuenta sus cosas en <b>verde</b> (va bien), <b>amarillo</b> (vigilar) y <b>rojo</b> (atrasado o urgente).</li>
           <li>Puntaje del área: los verdes cuentan completo y los amarillos la mitad, sobre el total. Ejemplo: 8 células reportaron esta semana, 2 tienen reporte viejo y ninguna está sin reporte = 90%.</li>
           <li>80% o más: va bien. De 60% a 79%: vigilar. Menos de 60%: necesita atención.</li>
-          <li>La salud general es el promedio de todas las áreas que se pueden medir. Membresía, bautismos, finanzas y otras áreas informativas muestran sus números pero no bajan la salud.</li>
+          <li>La salud general es el promedio de las áreas que se miden, cada hecho una sola vez. Grupos frontales y «Líderes al día» se muestran pero no se suman, porque repiten lo que ya cuentan Consolidación, Visitas, Reportes y Exámenes. Membresía, bautismos, finanzas y otras áreas informativas muestran sus números pero no bajan la salud.</li>
         </ul>
       )}
     </div>
@@ -165,6 +165,7 @@ function ModuleCard({ s }) {
           <p className="mt-2 text-3xl font-bold text-[#101D36]">{pct(s.score)}<span className="ml-2 text-sm font-normal text-slate-500">{s.total ? `de ${s.total} ${s.unit}` : ''}</span></p>
         )}
         <p className="mt-1 text-[13px] leading-snug text-slate-500">{s.measure}</p>
+        {s.index_note && <p className="mt-1 rounded-lg bg-slate-50 px-2 py-1 text-[12px] leading-snug text-slate-500">{s.index_note}</p>}
         {!isInfo && <div className="mt-2"><SegBar segments={s.segments || []} total={s.total} unit={s.unit} /></div>}
         {(s.facts || []).length > 0 && <ul className="mt-2 space-y-0.5 text-sm text-slate-700">{s.facts.map((f) => <li key={f}>· {f}</li>)}</ul>}
         <span className="mt-auto inline-flex items-center gap-1 pt-3 text-sm font-semibold text-[#0879BE] group-hover:underline">Entrar y ver el detalle <ChevronRight className="h-4 w-4" /></span>
