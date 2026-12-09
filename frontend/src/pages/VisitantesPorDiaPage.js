@@ -46,12 +46,13 @@ export default function VisitantesPorDiaPage() {
   const [error, setError] = useState('');
   const from = params.get('desde') || '';
   const to = params.get('hasta') || '';
+  const noMentor = params.get('sin_mentor') === '1';
 
   const load = useCallback(async () => {
     setData(null);
-    try { setData((await axios.get(`${API}/api/front-group-health/by-day`, { ...getAuthHeaders(), params: from ? { date_from: from, date_to: to || from } : {} })).data); setError(''); }
+    try { setData((await axios.get(`${API}/api/front-group-health/by-day`, { ...getAuthHeaders(), params: noMentor ? { without_mentor: true } : from ? { date_from: from, date_to: to || from } : {} })).data); setError(''); }
     catch (e) { setError(apiErrorMessage(e, 'No se pudieron cargar los visitantes')); }
-  }, [API, getAuthHeaders, from, to]);
+  }, [API, getAuthHeaders, from, to, noMentor]);
   useEffect(() => { load(); }, [load]);
 
   const quick = useMemo(() => [
@@ -70,13 +71,14 @@ export default function VisitantesPorDiaPage() {
       <header className="bg-[#101D36] px-4 pb-5 pt-7 text-white lg:px-8">
         <div className="mx-auto max-w-2xl lg:max-w-6xl">
           <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><CalendarDays className="h-4 w-4" />Visitas</p>
-          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">Visitantes por día</h1>
+          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">{noMentor ? 'Visitas sin mentor' : 'Visitantes por día'}</h1>
           <p className="mt-1 text-sm text-white/70">Quién nos visitó, quién le da seguimiento y cómo va cada uno.</p>
         </div>
       </header>
       <main className="mx-auto max-w-2xl space-y-4 px-4 py-4 lg:max-w-6xl lg:px-8">
         <div className="flex gap-1.5 overflow-x-auto pb-1">
-          {quick.map(([label, d]) => <button type="button" key={label} onClick={() => pick(d)} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${from === d && !to ? 'bg-[#101D36] text-white' : 'bg-white text-slate-700 shadow-sm'}`}>{label}</button>)}
+          <button type="button" onClick={() => setParams({ sin_mentor: '1' })} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${noMentor ? 'bg-[#b42324] text-white' : 'bg-white text-[#b42324] shadow-sm'}`} data-testid="visitors-no-mentor">Sin mentor</button>
+          {quick.map(([label, d]) => <button type="button" key={label} onClick={() => pick(d)} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${!noMentor && from === d && !to ? 'bg-[#101D36] text-white' : 'bg-white text-slate-700 shadow-sm'}`}>{label}</button>)}
         </div>
         <div className="flex flex-wrap items-end gap-2 rounded-2xl bg-white p-3 shadow-sm">
           <label className="text-sm">Desde<input type="date" value={from} onChange={(e) => pick(e.target.value, to)} className="mt-1 block min-h-11 rounded-xl border border-slate-300 px-3" /></label>
@@ -91,7 +93,8 @@ export default function VisitantesPorDiaPage() {
           <div className="rounded-2xl bg-white p-3 shadow-sm"><TriangleAlert className="h-4 w-4 text-[#8a5a00]" /><b className="block text-3xl text-[#101D36]">{c.yellow}</b><span className="text-xs text-slate-600">en atención</span></div>
           <div className="rounded-2xl bg-white p-3 shadow-sm"><AlertOctagon className="h-4 w-4 text-[#b42324]" /><b className="block text-3xl text-[#101D36]">{c.red}</b><span className="text-xs text-slate-600">sin seguimiento</span></div>
         </section>}
-        {data && !data.items.length && <p className="rounded-2xl bg-white p-4 text-slate-600">No hubo visitantes registrados {from ? `el ${fmtDay(from)}` : 'todavía'}.</p>}
+        {noMentor && <p className="rounded-xl bg-[#fdecec] p-3 text-sm text-[#7f1d1d]">Todas las visitas de los últimos 60 días que todavía no tienen mentor. Se reparten desde Mi inicio del líder del grupo de turno o desde la Puerta 2.</p>}
+        {data && !data.items.length && <p className="rounded-2xl bg-white p-4 text-slate-600">{noMentor ? 'Todas las visitas tienen mentor.' : `No hubo visitantes registrados ${from ? `el ${fmtDay(from)}` : 'todavía'}.`}</p>}
         {byDay.map(([day, list]) => (
           <section key={day} className="space-y-2">
             <h2 className="text-[16px] font-bold capitalize text-[#101D36]">{fmtDay(day)} · {list.length} {list.length === 1 ? 'visitante' : 'visitantes'}</h2>

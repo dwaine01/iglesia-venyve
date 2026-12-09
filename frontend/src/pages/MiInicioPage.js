@@ -296,7 +296,7 @@ function PastoraHome({ user }) {
         <div className="space-y-4">
           <InstallCard />
           <PushCard />
-          <MyDayBoard onTotal={setTotal} compactLinks />
+          <MyDayBoard onTotal={setTotal} />
         </div>
         <aside className="mt-4 space-y-2 lg:mt-0" aria-label="Accesos directos">
           <p className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Ir a</p>

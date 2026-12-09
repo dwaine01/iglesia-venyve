@@ -188,7 +188,7 @@ async def followup_health(group_id: Optional[str] = None, days: int = Query(60, 
 # ------------------------------------------------------------------ visitantes por día (pastora)
 @router.get("/by-day", response_model=dict)
 async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"), date_to: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
-                          current_user: dict = Depends(get_current_user)):
+                          without_mentor: bool = False, current_user: dict = Depends(get_current_user)):
     """Visitantes nuevos por día de servicio, cada uno con su color y quién le da seguimiento.
 
     Sin fechas: el último día de servicio con visitas. `services` trae los días recientes
@@ -202,12 +202,19 @@ async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4
         {"$sort": {"_id": -1}}, {"$limit": 16},
     ]).to_list(16)
     services = [{"date": r["_id"], "label": r.get("label"), "count": r["count"]} for r in recent if r.get("_id")]
-    if not date_from:
-        date_from = date_to = services[0]["date"] if services else None
-    date_to = date_to or date_from
-    if not date_from:
-        return {"services": services, "date_from": None, "date_to": None, "items": [], "counts": finish(empty_counts())}
-    docs = await db.visitor_registrations.find({**base, "service.date": {"$gte": date_from, "$lte": date_to}}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    if without_mentor:
+        # Todas las visitas de los últimos 60 días que todavía no tienen mentor (sin importar el día).
+        since = (now_utc() - timedelta(days=60)).date().isoformat()
+        docs = await db.visitor_registrations.find({**base, "service.date": {"$gte": since}, "followup.assigned_person_id": None,
+                                                    "followup.status": {"$nin": ["not_requested", "done", "closed"]}}, {"_id": 0}).sort("created_at", 1).to_list(500)
+        date_from = date_to = None
+    else:
+        if not date_from:
+            date_from = date_to = services[0]["date"] if services else None
+        date_to = date_to or date_from
+        if not date_from:
+            return {"services": services, "date_from": None, "date_to": None, "items": [], "counts": finish(empty_counts())}
+        docs = await db.visitor_registrations.find({**base, "service.date": {"$gte": date_from, "$lte": date_to}}, {"_id": 0}).sort("created_at", 1).to_list(500)
     names = await names_by_person({(d.get("followup") or {}).get("assigned_person_id") for d in docs})
     groups = {}
     now = now_utc()
@@ -229,11 +236,13 @@ async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4
                "steps": {k: bool((steps.get(k) or {}).get("done")) for k in ("called", "mcd", "npt", "welcome_party")},
                "prayer": bool(set(doc.get("requests") or []) & {"prayer_me", "prayer_family", "call_prayer"}) or bool(doc.get("has_restricted")),
                "paused": followup.get("status") in ("paused", "not_requested", "closed")}
+        if without_mentor and row["delivered"]:
+            continue
         add(counts, row)
         items.append(row)
     order = {"red": 0, "yellow": 1, "green": 2}
     items.sort(key=lambda r: (r["service"].get("date") if r.get("service") else "", order[r["color"]]))
-    return {"services": services, "date_from": date_from, "date_to": date_to, "items": items, "counts": finish(counts)}
+    return {"services": services, "date_from": date_from, "date_to": date_to, "without_mentor": without_mentor, "items": items, "counts": finish(counts)}
 
 
 @router.get("/visitor/{registration_id}", response_model=dict)

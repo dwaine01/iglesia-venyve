@@ -180,8 +180,10 @@ async def my_day(current_user: dict = Depends(get_current_user)):
     try:
         from front_group_health import followup_health
         health = await followup_health(group_id=None, days=60, current_user=current_user)
-        unassigned_red = sum(1 for v in health["visits"] if not v.get("mentor_person_id") and v["color"] == "red")
-        block("visits", "Visitas sin repartir (en rojo)", unassigned_red, "/seguimiento-visitas", "Más de 2 días sin mentor", urgent=unassigned_red)
+        unassigned = [v for v in health["visits"] if not v.get("mentor_person_id") and not v.get("delivered")]
+        late = sum(1 for v in unassigned if v["color"] == "red")
+        block("visits", "Visitas sin mentor", len(unassigned), "/visitantes-por-dia?sin_mentor=1",
+              f"{late} con más de 2 días" if late else "Todas recientes", urgent=late)
     except Exception:  # noqa: BLE001
         logger.exception("Mi día: visitas")
     exams = 0
