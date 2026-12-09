@@ -292,16 +292,20 @@ function PastoraHome({ user }) {
           <p className="mt-1 text-[15px] text-white/80">{total === null ? 'Preparando tu día…' : total ? `Hoy tienes ${total} ${total === 1 ? 'cosa' : 'cosas'} por resolver. Lo urgente va primero.` : 'Hoy no tienes nada pendiente.'}</p>
         </div>
       </header>
-      <main className="mx-auto max-w-xl lg:max-w-5xl px-4 py-4 lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-6 lg:px-8">
-        <div className="space-y-4">
-          <InstallCard />
-          <PushCard />
-          <MyDayBoard onTotal={setTotal} />
-        </div>
-        <aside className="mt-4 space-y-2 lg:mt-0" aria-label="Accesos directos">
-          <p className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Ir a</p>
-          {quick.map(([to, Icon, title, sub]) => <Link key={to} to={to} className="flex min-h-16 items-center gap-3 rounded-2xl bg-white px-4 shadow-sm transition hover:shadow-md"><Icon className="h-6 w-6 shrink-0 text-[#9A7A2F]" /><span className="min-w-0 flex-1"><b className="block text-[16px] text-[#101D36]">{title}</b><span className="text-sm text-slate-600">{sub}</span></span><ChevronRight className="h-5 w-5 text-slate-400" /></Link>)}
-        </aside>
+      <main className="mx-auto max-w-xl space-y-5 px-4 py-4 lg:max-w-6xl lg:px-8">
+        <div className="space-y-3 lg:hidden"><InstallCard /><PushCard /></div>
+        <nav aria-label="Accesos rápidos">
+          <p className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Accesos rápidos</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {quick.map(([to, Icon, title, sub]) => (
+              <Link key={to} to={to} title={sub} className="flex h-full min-h-[88px] flex-col justify-between gap-2 rounded-2xl border border-[#E8E5DE] bg-white p-3 shadow-sm transition hover:border-[#C8A951] hover:shadow-md" data-testid={`pastora-quick-${to.replace(/[^a-z0-9]+/gi, '-')}`}>
+                <Icon className="h-6 w-6 text-[#9A7A2F]" />
+                <span className="text-[14px] font-bold leading-tight text-[#101D36]">{title}</span>
+              </Link>
+            ))}
+          </div>
+        </nav>
+        <MyDayBoard onTotal={setTotal} />
       </main>
     </div>
   );
