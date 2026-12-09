@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
-import { AlertOctagon, CheckCircle2, ChevronDown, ClipboardList, Loader2, RefreshCw, Search, TriangleAlert, UserRoundCheck, Users } from 'lucide-react';
+import { AlertOctagon, CheckCircle2, ChevronDown, CircleDashed, ClipboardList, Loader2, RefreshCw, Search, TriangleAlert, UserRoundCheck, Users } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
@@ -11,6 +11,13 @@ const STATUS = {
   red: { label: 'Atrasado', icon: AlertOctagon, text: 'text-[#b42324]', bg: 'bg-[#fdecec]', border: 'border-[#dc3c3d]' },
   yellow: { label: 'Atención', icon: TriangleAlert, text: 'text-[#8a5a00]', bg: 'bg-[#fff6dd]', border: 'border-[#fbb315]' },
   green: { label: 'Al día', icon: CheckCircle2, text: 'text-[#067a19]', bg: 'bg-[#e8f8eb]', border: 'border-[#0aac23]' },
+  none: { label: 'Sin tareas aún', icon: CircleDashed, text: 'text-slate-600', bg: 'bg-slate-100', border: 'border-slate-300' },
+};
+const TILE_HELP = {
+  red: 'Tienen algo vencido',
+  yellow: 'Entregaron tarde o justificaron',
+  green: 'Tienen tareas y todo al día',
+  none: 'Todavía no se les ha asignado nada',
 };
 const ITEM_STATUS = { overdue: 'Vencido', excused: 'Justificado', not_done: 'Dijo que no lo hizo', red: 'Rojo', yellow: 'Amarillo', stalled: 'Parado (7 días sin actividad)', no_next: 'Sin próxima acción' };
 const EXAM_STATUS = { overdue: 'No lo presentó (venció)', reinforce: 'Necesita reforzar' };
@@ -55,6 +62,7 @@ function PersonCard({ row }) {
             <Chip n={row.forms.excused + row.work.excused} label="justificados" />
             <Chip n={row.visits.yellow} label="seguimientos en amarillo" />
             {row.color === 'green' && <span className="text-xs text-slate-500">Todo entregado y al día</span>}
+            {row.color === 'none' && <span className="text-xs text-slate-500">Todavía no tiene formularios, seguimientos, Consolidación, trabajos ni exámenes asignados</span>}
           </div>
         </div>
         <ChevronDown className={`mt-1 h-5 w-5 shrink-0 text-slate-400 transition ${open ? 'rotate-180' : ''}`} />
@@ -81,7 +89,7 @@ function PersonCard({ row }) {
 }
 
 const FILTERS = [
-  ['behind', 'Atrasados'], ['forms', 'Formularios'], ['visits', 'Seguimiento'], ['consolidation', 'Consolidación'], ['exams', 'Exámenes'], ['work', 'Trabajos'], ['all', 'Todos'],
+  ['behind', 'Atrasados'], ['on_time', 'Al día'], ['no_tasks', 'Sin tareas aún'], ['forms', 'Formularios'], ['visits', 'Seguimiento'], ['consolidation', 'Consolidación'], ['exams', 'Exámenes'], ['work', 'Trabajos'], ['all', 'Todos'],
 ];
 
 export default function CumplimientoPage() {
@@ -105,7 +113,9 @@ export default function CumplimientoPage() {
     const q = fold(query.trim());
     return data.people.filter((row) => {
       if (q && !fold(`${row.name} ${row.groups.join(' ')}`).includes(q)) return false;
-      if (filter === 'behind') return row.color !== 'green';
+      if (filter === 'behind') return row.color === 'red' || row.color === 'yellow';
+      if (filter === 'on_time') return row.color === 'green';
+      if (filter === 'no_tasks') return row.color === 'none';
       if (filter === 'forms') return row.forms.overdue + row.forms.excused + row.requests.overdue > 0;
       if (filter === 'visits') return row.visits.red + row.visits.yellow > 0;
       if (filter === 'consolidation') return row.consolidation.overdue + row.consolidation.stalled + row.consolidation.no_next > 0;
@@ -129,11 +139,14 @@ export default function CumplimientoPage() {
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
         {t && <>
-          <section className="grid grid-cols-3 gap-2" data-testid="acc-totals">
-            {['red', 'yellow', 'green'].map((color) => { const s = STATUS[color]; const Icon = s.icon; return (
-              <button type="button" key={color} onClick={() => setFilter(color === 'green' ? 'all' : 'behind')} className={`rounded-2xl border-2 bg-white p-3 text-left ${s.border}`}>
+          <section className="rounded-2xl bg-white p-3 text-sm text-slate-700 shadow-sm">
+            Aquí ves a <b>{t.people}</b> responsables (líderes, mentores, encargados e integrantes de grupos frontales). Cada uno está en una sola casilla según lo que se le asignó: formularios, pedidos, seguimiento a personas, Consolidación, trabajos y exámenes.
+          </section>
+          <section className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="acc-totals">
+            {[['red', 'behind'], ['yellow', 'behind'], ['green', 'on_time'], ['none', 'no_tasks']].map(([color, f]) => { const s = STATUS[color]; const Icon = s.icon; return (
+              <button type="button" key={color} onClick={() => setFilter(f)} className={`rounded-2xl border-2 bg-white p-3 text-left ${s.border}`}>
                 <span className={`flex items-center gap-1 text-xs font-bold ${s.text}`}><Icon className="h-4 w-4" />{s.label}</span>
-                <b className="mt-1 block text-3xl text-[#101D36]">{t[color]}</b><span className="text-xs text-slate-500">{t[color] === 1 ? 'persona' : 'personas'}</span>
+                <b className="mt-1 block text-3xl text-[#101D36]">{t[color] ?? 0}</b><span className="text-xs text-slate-500">{TILE_HELP[color]}</span>
               </button>); })}
           </section>
           <section className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">

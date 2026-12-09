@@ -43,7 +43,17 @@ def blank(pid: str) -> dict:
     }
 
 
+def has_tasks(row: dict) -> bool:
+    f, v, w, c, e = row["forms"], row["visits"], row["work"], row["consolidation"], row["exams"]
+    return bool(f["expected"] + f["delivered"] + f["overdue"] + f["late"] + f["excused"] + row["requests"]["overdue"] + v["total"]
+                + w["done"] + w["not_done"] + w["overdue"] + w["excused"] + c["total"] + c["overdue"] + c["stalled"] + e["overdue"] + e["reinforce"] + e["passed"])
+
+
 def classify_person(row: dict) -> tuple[str, int]:
+    """red: algo vencido · yellow: algo tarde o justificado · green: tiene tareas y todo al día ·
+    none: todavía no tiene nada asignado que medir (no se cuenta como «al día»)."""
+    if not has_tasks(row):
+        return "none", 0
     c = row["consolidation"]
     red = row["forms"]["overdue"] + row["requests"]["overdue"] + row["visits"]["red"] + row["work"]["overdue"] + row["work"]["not_done"] + c["overdue"] + c["stalled"] + row["exams"]["overdue"]
     yellow = row["forms"]["excused"] + row["forms"]["late"] + row["visits"]["yellow"] + row["work"]["excused"] + c["no_next"] + row["exams"]["reinforce"]
@@ -268,12 +278,12 @@ async def build(scope: Optional[set], current_user: dict) -> dict:
         r["groups"] = by_person.get(pid, [])
         r["color"], r["weight"] = classify_person(r)
         rows.append(r)
-    order = {"red": 0, "yellow": 1, "green": 2}
+    order = {"red": 0, "yellow": 1, "green": 2, "none": 3}
     rows.sort(key=lambda item: (order[item["color"]], -item["weight"], item["name"]))
 
     totals = {
         "people": len(rows), "red": sum(1 for r in rows if r["color"] == "red"), "yellow": sum(1 for r in rows if r["color"] == "yellow"),
-        "green": sum(1 for r in rows if r["color"] == "green"),
+        "green": sum(1 for r in rows if r["color"] == "green"), "none": sum(1 for r in rows if r["color"] == "none"),
         "forms_overdue": sum(r["forms"]["overdue"] for r in rows), "requests_overdue": sum(r["requests"]["overdue"] for r in rows),
         "visits_red": sum(r["visits"]["red"] for r in rows), "work_overdue": sum(r["work"]["overdue"] + r["work"]["not_done"] for r in rows),
         "exams_overdue": sum(r["exams"]["overdue"] for r in rows), "exams_reinforce": sum(r["exams"]["reinforce"] for r in rows),
