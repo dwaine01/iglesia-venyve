@@ -68,7 +68,9 @@ async def exam_settings(exam_id: str) -> dict:
 
 async def audience_people(exam: dict) -> list[str]:
     if exam.get("audience") == "front_group_members":
-        return sorted(pid for pid in await db.front_group_assignments.distinct("person_id", {"active": True}) if pid)
+        from cap_forms_schedule import pastoral_person_ids
+        pastoral = await pastoral_person_ids()
+        return sorted(pid for pid in await db.front_group_assignments.distinct("person_id", {"active": True}) if pid and pid not in pastoral)
     return []
 
 

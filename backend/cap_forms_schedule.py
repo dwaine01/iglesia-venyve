@@ -103,11 +103,17 @@ async def person_names(ids) -> dict:
     return await resolve({item for item in ids if item})
 
 
+async def pastoral_person_ids() -> set[str]:
+    """Personas con cuenta pastoral: la pastora supervisa, no entrega reportes de integrante ni se evalúa."""
+    users = await db.users.find({"is_active": {"$ne": False}, "person_id": {"$ne": None}}, {"_id": 0, "person_id": 1, "rol": 1, "role": 1, "access_level": 1}).to_list(5000)
+    return {u["person_id"] for u in users if u.get("person_id") and is_global_pastoral_authority(u)}
+
+
 async def responsibles(who: str) -> list[dict]:
     """Lista de «contextos» que deben entregar: {ctx, ctx_label, people:[person_id]}."""
     if who == "each_front_member":
         active = set(await db.front_groups.distinct("front_group_id", {"status": "active"}))
-        people = set(await db.front_group_assignments.distinct("person_id", {"active": True, "front_group_id": {"$in": list(active)}}))
+        people = set(await db.front_group_assignments.distinct("person_id", {"active": True, "front_group_id": {"$in": list(active)}})) - await pastoral_person_ids()
         return [{"ctx": f"person:{pid}", "ctx_label": None, "people": [pid]} for pid in sorted(people)]
     if who in ("per_cell_leader", "per_cell_supervisor"):
         cells = await db.cells.find({"status": "active"}, {"_id": 0, "cell_id": 1, "name": 1, "network_id": 1}).to_list(2000)
@@ -177,6 +183,7 @@ async def obligations(codes: Optional[list[str]] = None) -> list[dict]:
     settings = await schedule_settings()
     excuses = {item["key"]: item async for item in db.cap_form_excuses.find({}, {"_id": 0})}
     with_account = await account_people()
+    pastoral = await pastoral_person_ids()  # la pastora recibe reportes, no los entrega
     now = today()
     result = []
     for code, rule in SCHEDULES.items():
@@ -203,7 +210,7 @@ async def obligations(codes: Optional[list[str]] = None) -> list[dict]:
                 continue
             due = end - timedelta(days=1) + timedelta(days=rule["grace"])
             for context in contexts:
-                people = [pid for pid in context["people"] if pid]
+                people = [pid for pid in context["people"] if pid and pid not in pastoral]
                 key = obligation_key(code, start, context["ctx"])
                 doc = delivered.get((start, context["ctx"]))
                 sent_day = to_date((doc or {}).get("submitted_at"))

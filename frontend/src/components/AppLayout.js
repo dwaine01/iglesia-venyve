@@ -11,7 +11,7 @@ import {
   Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
   Activity, Award, BookHeart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
   PanelLeftClose, PanelLeftOpen, ShieldCheck, Droplets, Baby, Bus, Footprints, ClipboardCheck, Trash2, DatabaseBackup, UserCircle, UserPlus,
-  Home as HomeIcon, Gauge, BookMarked, ClipboardList, CircleHelp, ChevronDown, X as XIcon,
+  Home as HomeIcon, Gauge, BookMarked, ClipboardList, CircleHelp, ChevronDown, X as XIcon, CalendarCheck, Send,
 } from 'lucide-react';
 
 import { LOGO_IGLESIA } from '../data/presentationData';
@@ -54,13 +54,21 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     { to: '/formularios', icon: ClipboardList, label: 'Formularios CAP', testId: 'nav-cap-forms' },
     { to: '/examenes', icon: GraduationCap, label: 'Exámenes', testId: 'nav-exams' },
     { to: '/mis-celulas', icon: HomeIcon, label: 'Mis células', testId: 'nav-my-cells' },
+    { to: '/solicitudes', icon: Send, label: 'Solicitudes a la pastora / coordinación', testId: 'nav-requests' },
     { to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', testId: 'nav-mi-perfil' },
     { to: '/mis-estadisticas', icon: BarChart3, label: 'Mis estadísticas', testId: 'nav-mis-estadisticas' },
     { to: '/ayuda', icon: CircleHelp, label: 'Cómo usar la plataforma', testId: 'nav-help' },
   ];
   if (isPastoralAuthority(user)) {
     const personItems = [
-      ...BASE_PORTAL_ITEMS,
+      // La pastora supervisa: sin opciones de líder (entregar reportes, su célula, sus exámenes).
+      { to: '/mi-inicio', icon: HomeIcon, label: 'Mi inicio', testId: 'nav-mi-inicio' },
+      { to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', testId: 'nav-my-day' },
+      { to: '/manual-cap', icon: BookMarked, label: 'Manual CAP', testId: 'nav-manual-cap' },
+      { to: '/formularios', icon: ClipboardList, label: 'Formularios recibidos', testId: 'nav-cap-forms' },
+      { to: '/examenes?tab=resultados', icon: GraduationCap, label: 'Resultados de exámenes', testId: 'nav-exams' },
+      { to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', testId: 'nav-mi-perfil' },
+      { to: '/ayuda', icon: CircleHelp, label: 'Cómo usar la plataforma', testId: 'nav-help' },
       { to: '/grupo-frontal', icon: Network, label: 'Grupo Frontal', testId: 'nav-front-group' },
       { to: '/dashboard-general', icon: Crown, label: 'Panel General', end: true },
       { to: '/nucleo', icon: DatabaseZap, label: 'Gobierno del Núcleo', testId: 'nav-core-governance' },
@@ -72,7 +80,6 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
       { to: '/formacion', icon: GraduationCap, label: 'Formación', testId: 'nav-formation' },
       { to: '/libreria', icon: BookOpen, label: 'Librería 360', testId: 'nav-library' },
       { to: '/campanas/ven-y-come/control', icon: Bus, label: 'Campaña Ven y Come', testId: 'nav-campaign-venycome' },
-      { to: '/mentoria/visitas', icon: Footprints, label: 'Visitas e Invasiones', testId: 'nav-outreach' },
       { to: '/mentoria/supervision', icon: BarChart3, label: 'Supervisión de Invasiones', testId: 'nav-supervision' },
       presentReport,
       { to: '/liderazgo', icon: Award, label: 'Liderazgo', testId: 'nav-leadership' },
@@ -88,7 +95,6 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
       { to: '/personas', icon: IdCard, label: 'Personas', testId: 'nav-personas' },
       { to: '/directorio', icon: Search, label: 'Directorio de Talentos', testId: 'nav-directorio-talentos' },
       { to: '/ministerios', icon: Church, label: 'Ministerios', testId: 'nav-ministerios' },
-      { to: '/bitacora', icon: NotebookPen, label: 'Bitácora Evangelística' },
       { to: '/codigos', icon: KeyRound, label: 'Códigos de Invitación' },
       { to: '/presentacion', icon: Presentation, label: 'Manual de 7 Semanas' },
       { type: 'separator', label: 'Administración' },
@@ -98,9 +104,6 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
       { to: '/admin/historial-borrados', icon: Trash2, label: 'Historial de Borrados', testId: 'nav-admin-deletions' },
       { to: '/admin/migracion-c11', icon: DatabaseBackup, label: 'Migración de Datos (C11)', testId: 'nav-migration-c11' },
     ];
-    if (isActiveMentor) {
-      personItems.push({ to: '/procesos/consolidacion/mi-panel', icon: ClipboardCheck, label: 'Mi Panel de Mentor', testId: 'nav-mentor-panel' });
-    }
     return [...personItems, ...supervision, ...visitors];
   }
   
@@ -177,6 +180,9 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     ...(isGeneralCoordinator(user) ? [{ to: '/admin/datos-de-prueba', icon: FlaskConical, label: 'Datos de prueba', testId: 'nav-test-data' }, { to: '/admin/duplicados', icon: GitMerge, label: 'Personas duplicadas', testId: 'nav-person-merge' }] : []),
     ...visitors,
   ];
+  if (isGeneralCoordinator(user)) {
+    items.splice(1, 0, { to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', testId: 'nav-my-day' });
+  }
   if (hasAnyCapability(user, ['core.access.manage'])) {
     items.splice(1, 0, { to: '/nucleo', icon: DatabaseZap, label: 'Gestión de accesos', testId: 'nav-core-governance' });
   }
@@ -292,6 +298,8 @@ const breadcrumbMap = {
   '/cumplimiento': '¿Quién está al día?',
   '/examenes': 'Exámenes',
   '/mis-celulas': 'Mis células',
+  '/mi-dia': 'Mi día',
+  '/solicitudes': 'Solicitudes',
   '/como-van-mis-lideres': '¿Cómo van mis líderes?',
   '/procesos/mentoria': 'Mentoría',
   '/mentoria/visitas': 'Visitas e Invasiones',

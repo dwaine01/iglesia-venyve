@@ -437,6 +437,20 @@ ARTICLES = [
         "link": {"to": "/como-van-mis-lideres", "label": "Abrir"},
     },
     {
+        "id": "solicitud-pastora", "category": "inicio", "audience": ["todos"],
+        "title": "¿Cómo le pido algo a la pastora o a la coordinación?",
+        "keywords": ["solicitud", "pedir", "pastora", "coordinacion", "tarea", "urgente", "llamar a un miembro", "necesito"],
+        "answer": "En Mi inicio toca «Pedirle algo a la pastora o a la coordinación» (o «Solicitudes» en el menú). Escoge a quién, escribe qué necesitas y por qué, la persona relacionada si aplica, para cuándo y si es urgente. Te llega un aviso cuando respondan.",
+        "link": {"to": "/solicitudes", "label": "Abrir Solicitudes"},
+    },
+    {
+        "id": "mi-dia", "category": "coordinacion", "audience": ["coordinacion"],
+        "title": "¿Dónde veo lo que tengo que resolver hoy? (Mi día)",
+        "keywords": ["mi dia", "mi día", "pendientes", "resolver hoy", "solicitudes de lideres", "atrasado", "prioridad"],
+        "answer": "Abre «Mi día». Arriba ves cuántas cosas esperan tu decisión: solicitudes de líderes, formularios por revisar, células por aprobar, contraseñas olvidadas y visitas sin repartir. Abajo están las solicitudes ordenadas: primero las vencidas, luego las urgentes y por fecha. Respondes Resuelta, En proceso o No procede.",
+        "link": {"to": "/mi-dia", "label": "Abrir Mi día"},
+    },
+    {
         "id": "como-voy", "category": "inicio", "audience": ["todos"],
         "title": "¿Cómo sé si voy bien? (mi avance)",
         "keywords": ["como voy", "mi avance", "estadisticas", "estadísticas", "progreso", "puntos", "puntuacion", "voy bien", "voy mal", "salud"],

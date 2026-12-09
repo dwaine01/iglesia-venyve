@@ -259,8 +259,12 @@ async def build(scope: Optional[set], current_user: dict) -> dict:
         label = group_names.get(m["front_group_id"]) or "Grupo frontal"
         by_person[m["person_id"]].append(f"{label}{' (líder)' if m.get('role') == 'leader' else ''}")
 
+    from cap_forms_schedule import pastoral_person_ids
+    pastoral = await pastoral_person_ids()
     rows = []
     for pid, r in people.items():
+        if pid in pastoral:
+            continue  # la pastora supervisa: no aparece como «atrasada»
         r["name"] = names.get(pid) or "Persona"
         r["groups"] = by_person.get(pid, [])
         r["color"], r["weight"] = classify_person(r)

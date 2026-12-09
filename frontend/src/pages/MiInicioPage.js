@@ -267,6 +267,49 @@ function LedGroupCard({ group, onChanged }) {
   );
 }
 
+// ------------------------------------------------------------------ inicio de la pastora
+// La pastora no entrega reportes ni tiene célula: su inicio es «lo que tengo que resolver hoy»
+// y la salud de la iglesia. Desde aquí entra a todo.
+function PastoraHome({ user }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [day, setDay] = useState(null);
+  useEffect(() => {
+    axios.get(`${API}/api/leadership-requests/my-day`, getAuthHeaders()).then((res) => setDay(res.data)).catch(() => setDay({ total: 0, blocks: [], requests: [] }));
+  }, [API, getAuthHeaders]);
+  const firstName = (user?.nombre || '').split(' ')[0];
+  const quick = [
+    ['/como-van-mis-lideres', Network, '¿Cómo van mis líderes?', 'Salud de cada equipo frontal, sus ramas y células'],
+    ['/dashboard-general', Gauge, 'Panel General', 'Cómo va toda la iglesia'],
+    ['/personas', Users, 'Personas', 'La membresía, una por una'],
+    ['/formularios', ClipboardList, 'Formularios recibidos', 'Lo que te reportan los líderes'],
+    ['/examenes?tab=resultados', GraduationCap, 'Resultados de exámenes', 'Cómo van aprendiendo'],
+    ['/manual-cap', BookMarked, 'Manual CAP', 'Consultar el modelo'],
+  ];
+  return (
+    <div className="min-h-screen bg-[#F8F6F0] pb-16" data-testid="mi-inicio-pastora">
+      <header className="bg-[#101D36] px-4 pb-6 pt-5 text-white">
+        <div className="mx-auto max-w-xl">
+          <p className="text-sm text-[#D4B871]">Casa de Oración Ven y Ve</p>
+          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">Bendiciones{firstName ? `, ${firstName}` : ''}</h1>
+          <p className="mt-1 text-[15px] text-white/80">{day ? (day.total ? `Hoy tienes ${day.total} ${day.total === 1 ? 'cosa' : 'cosas'} por resolver.` : 'Hoy no tienes nada pendiente.') : 'Preparando tu día…'}</p>
+        </div>
+      </header>
+      <main className="mx-auto max-w-xl space-y-4 px-4 py-4">
+        <InstallCard />
+        <PushCard />
+        <Link to="/mi-dia" className="block rounded-2xl border-2 border-[#101D36] bg-white p-4 shadow-sm" data-testid="pastora-my-day">
+          <div className="flex items-center gap-3"><Bell className="h-7 w-7 shrink-0 text-[#9A7A2F]" /><span className="min-w-0 flex-1"><b className="block text-[18px] text-[#101D36]">Mi día</b><span className="text-sm text-slate-600">Solicitudes de líderes, lo atrasado y lo que espera tu decisión, por orden de prioridad.</span></span><ChevronRight className="h-5 w-5 text-slate-400" /></div>
+          {day?.blocks?.filter((b) => b.count).length > 0 && <ul className="mt-3 space-y-1 text-[15px]">{day.blocks.filter((b) => b.count).map((b) => <li key={b.key} className="flex items-center justify-between gap-2"><span className="flex items-center gap-1.5">{b.urgent ? <TriangleAlert className="h-4 w-4 text-[#b42324]" /> : <span className="h-2 w-2 rounded-full bg-[#9A7A2F]" />}{b.label}</span><b className="text-[#101D36]">{b.count}</b></li>)}</ul>}
+          {day?.requests?.slice(0, 3).map((r) => <p key={r.request_id} className="mt-2 rounded-lg bg-[#F8F6F0] px-3 py-2 text-sm"><b>{r.from_name}:</b> {r.title}{r.priority === 'alta' ? ' · urgente' : ''}{r.overdue ? ' · vencida' : ''}</p>)}
+        </Link>
+        <div className="grid grid-cols-1 gap-2">
+          {quick.map(([to, Icon, title, sub]) => <Link key={to} to={to} className="flex min-h-16 items-center gap-3 rounded-2xl bg-white px-4 shadow-sm"><Icon className="h-6 w-6 shrink-0 text-[#9A7A2F]" /><span className="min-w-0 flex-1"><b className="block text-[16px] text-[#101D36]">{title}</b><span className="text-sm text-slate-600">{sub}</span></span><ChevronRight className="h-5 w-5 text-slate-400" /></Link>)}
+        </div>
+      </main>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ página
 export default function MiInicioPage() {
   const { API, getAuthHeaders, user } = useAuth();
@@ -293,6 +336,7 @@ export default function MiInicioPage() {
   }, [load]);
 
   const firstName = (data?.name || user?.nombre || '').split(' ')[0];
+  if (isPastoralAuthority(user)) return <PastoraHome user={user} />;
   const nothingToDo = data && !data.visits.length && !data.led_groups.length && !data.notes.length;
 
   return (
@@ -313,7 +357,10 @@ export default function MiInicioPage() {
         {data && <>
           {(data.due_reports?.overdue > 0 || data.due_reports?.pending > 0) && <Link to="/formularios?tab=mios" className={`flex min-h-16 items-center gap-3 rounded-2xl border-2 px-4 text-left shadow-sm ${data.due_reports.overdue ? 'border-rose-400 bg-rose-50' : 'border-amber-300 bg-amber-50'}`} data-testid="home-due-reports"><ClipboardList className={`h-7 w-7 shrink-0 ${data.due_reports.overdue ? 'text-rose-700' : 'text-amber-800'}`} /><span><b className="block text-[17px] text-[#101D36]">{data.due_reports.overdue ? `Tienes ${data.due_reports.overdue} ${data.due_reports.overdue === 1 ? 'reporte atrasado' : 'reportes atrasados'}` : `Te toca entregar ${data.due_reports.pending} ${data.due_reports.pending === 1 ? 'reporte' : 'reportes'}`}</b><span className="text-sm text-slate-700">{data.due_reports.overdue && data.due_reports.pending ? `Y ${data.due_reports.pending} más por entregar. ` : ''}Tócalo para llenarlos y enviarlos.</span></span></Link>}
           {isLeadershipTop ? (
+            <>
+            <Link to="/mi-dia" className="flex min-h-16 items-center gap-3 rounded-2xl border-2 border-[#C8A951] bg-white px-4 text-left shadow-sm" data-testid="home-my-day"><Bell className="h-7 w-7 shrink-0 text-[#9A7A2F]" /><span className="min-w-0 flex-1"><b className="block text-[17px] text-[#101D36]">Mi día</b><span className="text-sm text-slate-600">Solicitudes de líderes y lo que espera tu decisión.</span></span><ChevronRight className="h-5 w-5 shrink-0 text-slate-400" /></Link>
             <Link to="/como-van-mis-lideres" className="flex min-h-16 items-center gap-3 rounded-2xl border-2 border-[#101D36] bg-white px-4 text-left shadow-sm" data-testid="home-leaders-tree"><Network className="h-7 w-7 shrink-0 text-[#9A7A2F]" /><span className="min-w-0 flex-1"><b className="block text-[17px] text-[#101D36]">¿Cómo van mis líderes?</b><span className="text-sm text-slate-600">Salud de cada equipo frontal, sus ramas y sus células.</span></span><ChevronRight className="h-5 w-5 shrink-0 text-slate-400" /></Link>
+            </>
           ) : user?.person_id && <ProgressCard personId={user.person_id} />}
           {data.welcome_team && <section className="rounded-2xl border-2 border-[#C8A951] bg-white p-4 shadow-sm" data-testid="home-welcome-team">
             <h2 className="flex items-center gap-2 text-[18px] font-bold text-[#101D36]"><DoorOpen className="h-6 w-6 text-[#9A7A2F]" />Puerta 2 · Bienvenida: visitas para entregar</h2>
@@ -353,6 +400,7 @@ export default function MiInicioPage() {
           <MyFrontGroupsCard />
 
           <Link to="/manual-cap" className="flex min-h-14 items-center gap-3 rounded-2xl border border-[#E8E5DE] bg-white px-4 text-base font-semibold text-[#101D36] shadow-sm" data-testid="home-manual-cap"><BookMarked className="h-6 w-6 text-[#9A7A2F]" /><span>Manual CAP<span className="block text-sm font-normal text-slate-600">Consulta cualquier tema: célula, grupo frontal, consolidación…</span></span></Link>
+          {!isLeadershipTop && <Link to="/solicitudes" className="flex min-h-14 items-center gap-3 rounded-2xl border border-[#E8E5DE] bg-white px-4 text-base font-semibold text-[#101D36] shadow-sm" data-testid="home-requests"><Send className="h-6 w-6 text-[#9A7A2F]" /><span>Pedirle algo a la pastora o a la coordinación<span className="block text-sm font-normal text-slate-600">Una solicitud, una tarea o algo urgente. Te avisan cuando respondan.</span></span></Link>}
           <Link to="/ayuda" className="flex min-h-14 items-center gap-3 rounded-2xl border border-[#C8A951]/60 bg-white px-4 text-base font-semibold text-[#101D36] shadow-sm" data-testid="home-help"><CircleHelp className="h-6 w-6 text-[#9A7A2F]" /><span>Cómo usar la plataforma<span className="block text-sm font-normal text-slate-600">¿No sabes cómo hacer algo? Escribe tu pregunta y te digo los pasos.</span></span></Link>
           {data.is_mentor && <Link to="/mi-trabajo" className="flex min-h-14 items-center gap-3 rounded-2xl border border-[#E8E5DE] bg-white px-4 text-base font-semibold text-[#101D36] shadow-sm" data-testid="home-my-work"><Footprints className="h-6 w-6 text-[#9A7A2F]" />Mi trabajo de invasiones y consolidación</Link>}
           {nothingToDo && !data.groups.length && <p className="rounded-xl bg-white p-4 text-[15px] text-slate-600 shadow-sm">Cuando un líder te agregue a su grupo frontal o te asigne una visita, aparecerá aquí.</p>}
