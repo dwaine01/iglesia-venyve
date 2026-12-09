@@ -43,6 +43,16 @@ export function CellDeleteControl({ cellId, cellName, afterDeletePath = '/celula
   };
 
   const req = state.request;
+  if (!req && !open) {
+    // Cerrado: solo un botón pequeño a la derecha, visible arriba sin tener que bajar.
+    return (
+      <div className="flex justify-end" data-testid="cell-delete-control">
+        <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-red-300 bg-white px-3 text-sm font-semibold text-[#b42324]" data-testid="cell-delete-open">
+          <Trash2 className="h-4 w-4" />{state.can_delete ? 'Eliminar célula' : 'Pedir eliminar esta célula'}
+        </button>
+      </div>
+    );
+  }
   return (
     <section className="rounded-2xl border border-red-200 bg-white p-4" data-testid="cell-delete-control">
       {req && (
@@ -56,11 +66,6 @@ export function CellDeleteControl({ cellId, cellName, afterDeletePath = '/celula
             </div>
           ) : <p className="mt-1 text-xs">Esperando la aprobación de la pastora.</p>}
         </div>
-      )}
-      {!req && !open && (
-        <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-red-300 px-3 text-sm font-semibold text-[#b42324]" data-testid="cell-delete-open">
-          <Trash2 className="h-4 w-4" />{state.can_delete ? 'Eliminar célula' : 'Pedir eliminar esta célula'}
-        </button>
       )}
       {!req && open && (
         <div className="space-y-2">

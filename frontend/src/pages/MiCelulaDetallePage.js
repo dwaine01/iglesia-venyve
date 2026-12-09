@@ -110,6 +110,7 @@ export default function MiCelulaDetallePage() {
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="cell-detail-page">
       <main className="mx-auto max-w-2xl lg:max-w-5xl space-y-3 px-4 py-4">
+        <CellDeleteControl cellId={cell.cell_id} cellName={cell.name} afterDeletePath="/mis-celulas" />
         <Link to="/mis-celulas" className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-slate-600"><ArrowLeft className="h-4 w-4" />Mis células</Link>
 
         <section className="rounded-2xl bg-white p-4 shadow-sm">
@@ -162,7 +163,6 @@ export default function MiCelulaDetallePage() {
           {adding === 'existing' && <PersonSearch onPick={addExisting} exclude={cell.members.map((m) => m.person_id)} placeholder="Buscar persona para agregar" blockOtherCell={!isManager} cellId={cell.cell_id} />}
           {adding === 'new' && <NewPerson cellId={cellId} onDone={setCell} />}
         </section>
-        <CellDeleteControl cellId={cell.cell_id} cellName={cell.name} afterDeletePath="/mis-celulas" />
       </main>
     </div>
   );
