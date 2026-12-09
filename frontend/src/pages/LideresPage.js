@@ -165,7 +165,8 @@ export default function LideresPage() {
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
         {data && !data.group && data.church && <section className="rounded-2xl bg-white p-4 shadow-sm">
-          <p className="text-sm font-semibold text-slate-600">Toda la iglesia</p>
+          <p className="text-sm font-semibold text-slate-600">Toda la iglesia · avance promedio de {data.church.total} responsables</p>
+          <p className="text-xs text-slate-500">Responsables = quienes tienen tareas en la plataforma (integrantes de grupos frontales, mentores, encargados). «Bien» = no tiene nada vencido ni tarde; «necesitan ayuda» = tiene algo vencido (reporte, seguimiento, consolidación, trabajo o examen).</p>
           <div className="mt-1 flex items-center gap-2"><span className="text-3xl font-extrabold text-[#101D36]">{data.church.overall ?? '—'}{data.church.overall !== null ? '%' : ''}</span><HealthBadge health={data.church.health} /></div>
           <div className="mt-2"><PeopleBar counts={data.church.counts} total={data.church.total} /></div>
         </section>}

@@ -214,8 +214,7 @@ async def build(scope: Optional[set], current_user: dict) -> dict:
                     status = "stalled"
                 elif item.get("kind") == "person" and not item.get("due_date"):
                     status = "no_next"
-                if item.get("kind") != "household":
-                    c["total"] += 1
+                c["total"] += 1  # también las casas: si no, lo vencido podía pasar del total y salir negativo
                 if status:
                     c[status] += 1
                     c["items"].append({"title": item.get("title"), "kind": item.get("kind"), "status": status, "next_action": item.get("next_action"),
@@ -288,7 +287,7 @@ SYSTEM_VIEWER = {"user_id": "system", "rol": "pastor", "person_id": None, "nombr
 
 
 def pct(part: float, whole: float) -> Optional[float]:
-    return round(100 * part / whole, 1) if whole else None
+    return round(max(0.0, min(100.0, 100 * part / whole)), 1) if whole else None
 
 
 def progress_scores(r: dict, exam_avg: Optional[float]) -> dict:
