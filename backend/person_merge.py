@@ -152,11 +152,17 @@ async def candidates(current_user: dict = Depends(get_current_user)):
     require_merge_manager(current_user)
     groups = []
     # El número se normaliza desde el valor actual (no desde un campo guardado que pudo quedar viejo al editar la ficha).
-    by_phone: dict = {}
-    async for c in db.person_contacts.find({"tipo": "telefono"}, {"_id": 0, "person_id": 1, "valor": 1}):
+    # Solo el teléfono principal de cada ficha: un número secundario (p. ej. el de un familiar
+    # que la registró, o uno que llegó al fusionar) no la vuelve «duplicada».
+    main_phone: dict = {}
+    async for c in db.person_contacts.find({"tipo": "telefono"}, {"_id": 0, "person_id": 1, "valor": 1, "es_principal": 1}):
         digits = re.sub(r"\D", "", c.get("valor") or "")
-        if len(digits) >= 7 and c.get("person_id"):
-            by_phone.setdefault(digits[-10:], set()).add(c["person_id"])
+        pid = c.get("person_id")
+        if len(digits) >= 7 and pid and (pid not in main_phone or c.get("es_principal")):
+            main_phone[pid] = digits[-10:]
+    by_phone: dict = {}
+    for pid, phone in main_phone.items():
+        by_phone.setdefault(phone, set()).add(pid)
     for phone, ids in list(by_phone.items())[:5000]:
         if len(ids) > 1:
             groups.append(("Mismo teléfono", phone, list(ids)))
