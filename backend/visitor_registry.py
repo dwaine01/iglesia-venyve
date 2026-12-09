@@ -875,9 +875,10 @@ async def get_registration(registration_id: str, current_user: dict = Depends(ge
 
 # ------------------------------------------------------------------ V2: seguimiento por servicio y fecha
 FOLLOWUP_LABELS = {"pending": "Pendiente de asignar", "assigned": "Asignado", "in_progress": "En contacto", "done": "Completado", "not_requested": "No pidió seguimiento"}
-ATTEMPT_KINDS = {"call": "Llamada", "visit": "Visita", "message": "Mensaje"}
+ATTEMPT_KINDS = {"call": "Llamada", "visit": "Visita", "message": "Mensaje", "whatsapp": "WhatsApp", "sms": "Mensaje de texto"}
 OUTCOMES = {"reached": "Se habló con la persona", "no_answer": "No contestó", "wrong_number": "Número equivocado", "visit_done": "Visita realizada",
-            "wants_more": "Quiere más información o acompañamiento", "declined": "Prefiere no recibir seguimiento", "other": "Otro resultado"}
+            "wants_more": "Quiere más información o acompañamiento", "declined": "Prefiere no recibir seguimiento", "other": "Otro resultado",
+            "call_started": "Llamó desde la aplicación", "message_sent": "Le escribió desde la aplicación"}
 
 
 STATE_LABELS = {"registering": "Registrándose ahora", "incomplete": "Incompleto", "manual": "Agregado a mano · por completar", "complete": None, "discarded": "Descartado", "merged": "Unido a otro registro"}
@@ -1043,6 +1044,38 @@ async def add_attempt(registration_id: str, payload: AttemptInput, current_user:
                                               {"$push": {"followup.results": entry}, "$set": {"followup.status": status, "followup.updated_at": now_utc()}})
     await audit("followup_attempt", current_user["user_id"], {"registration_id": registration_id, "kind": payload.kind, "outcome": payload.outcome})
     return await followup_reply(registration_id, current_user)
+
+
+class ContactLogInput(BaseModel):
+    channel: Literal["call", "whatsapp", "sms"]
+    template_key: Optional[str] = Field(default=None, max_length=60)
+    template_title: Optional[str] = Field(default=None, max_length=120)
+
+
+@admin_router.post("/registrations/{registration_id}/contact-log", response_model=dict)
+async def log_contact(registration_id: str, payload: ContactLogInput, current_user: dict = Depends(get_current_user)):
+    """Registro automático al tocar «Llamar» o «WhatsApp» en la app: «Josué llamó a Miguel» con fecha y hora.
+    Cuenta como gestión (contacto intentado) para el seguimiento y las estadísticas; si contestó se anota aparte."""
+    doc = await load_registration(registration_id)
+    if not (can(current_user, VISITORS_FOLLOWUP_MANAGE) or is_assignee(doc, current_user)):
+        raise HTTPException(status_code=403, detail="Solo quien administra el seguimiento o la persona asignada")
+    now = now_utc()
+    # El mismo toque repetido en 2 minutos no se cuenta dos veces.
+    for item in reversed((doc.get("followup") or {}).get("results") or []):
+        at = item.get("at")
+        if item.get("auto") and item.get("kind") == payload.channel and item.get("by_user_id") == current_user["user_id"] and isinstance(at, datetime):
+            at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+            if (now - at).total_seconds() < 120:
+                return {"logged": False, "duplicate": True}
+            break
+    entry = {"key": f"auto-{uuid4().hex}", "kind": payload.channel, "outcome": "call_started" if payload.channel == "call" else "message_sent",
+             "note": f"Mensaje: {payload.template_title}" if payload.template_title else None, "template_key": payload.template_key, "auto": True,
+             "at": now, "by_user_id": current_user["user_id"], "by_name": current_user.get("nombre")}
+    await db.visitor_registrations.update_one({"registration_id": registration_id}, {"$push": {"followup.results": entry},
+                                              "$set": {"followup.status": "in_progress" if (doc.get("followup") or {}).get("status") in (None, "pending", "assigned") else (doc.get("followup") or {}).get("status"),
+                                                       "followup.updated_at": now}})
+    await audit("followup_contact_log", current_user["user_id"], {"registration_id": registration_id, "channel": payload.channel})
+    return {"logged": True, "entry": {**entry, "at": now.isoformat(), "kind_label": ATTEMPT_KINDS.get(entry["kind"]), "outcome_label": OUTCOMES.get(entry["outcome"])}}
 
 
 class ReopenInput(BaseModel):

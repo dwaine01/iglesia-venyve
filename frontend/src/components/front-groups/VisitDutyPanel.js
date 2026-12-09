@@ -155,6 +155,8 @@ export function VisitDutyPanel({ groupId }) {
                 <StageChip stage={item.stage} />
               </div>
               <p className="mt-1 flex items-center gap-1 text-xs text-slate-600"><UserCheck className="h-3.5 w-3.5" />{item.assigned_name ? `Entregada a ${item.assigned_name}${item.assigned_by_name ? ` por ${item.assigned_by_name}` : ''}${item.assigned_at ? ` (${new Date(item.assigned_at).toLocaleDateString('es', { day: 'numeric', month: 'short' })})` : ''} · ${item.followup_label}` : 'Sin entregar todavía'}</p>
+              {item.last_contact && <p className="mt-0.5 text-xs text-emerald-800" data-testid="duty-last-contact">Última gestión: {item.last_contact.by_name || 'Alguien'} {item.last_contact.verb} · {new Date(item.last_contact.at).toLocaleString('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{item.contacts > 1 ? ` · ${item.contacts} gestiones` : ''}</p>}
+              {item.assigned_person_id && !item.last_contact && <p className="mt-0.5 text-xs font-semibold text-[#b42324]">Todavía nadie lo ha llamado ni le ha escrito</p>}
               {item.last_report && <div className="mt-1"><ReportLine report={item.last_report} /></div>}
               {!item.stage.delivered && <AssignSelect item={item} onAssigned={replace} />}
             </li>

@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
 import {
-  Bell, BookMarked, Check, ChevronDown, ChevronRight, Church, CircleHelp, DoorOpen, GraduationCap, ClipboardList, Home as HomeIcon, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, Phone, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
+  Bell, BookMarked, Check, ChevronDown, ChevronRight, Church, CircleHelp, DoorOpen, GraduationCap, ClipboardList, Home as HomeIcon, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ChurchSnapshot } from './MiIglesiaPage';
 import { useAuth } from '../context/AuthContext';
+import { ContactActions } from '../components/visitors/ContactActions';
 import { apiErrorMessage } from '../lib/apiErrors';
 import { canPromptInstall, isInstalled, isIOS, onInstallAvailability, promptInstall } from '../lib/installPrompt';
 import { enablePush, pushSupported } from '../lib/pushNotifications';
@@ -28,9 +29,6 @@ import { CompliancePanel } from '../components/cap-forms/CompliancePanel';
 const Card = ({ children, className = '', testId }) => <section className={`rounded-2xl border border-[#E8E5DE] bg-white p-4 shadow-sm ${className}`} data-testid={testId}>{children}</section>;
 const fmtWhen = (iso) => (iso ? new Date(iso).toLocaleString('es', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
 const fmtDay = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' }) : '');
-const digits = (value) => (value || '').replace(/\D/g, '');
-const whatsappNumber = (value) => { const raw = digits(value); return raw.length === 10 ? `1${raw}` : raw; };
-const fmtPhone = (value) => { const raw = digits(value); return raw.length === 10 ? `${raw.slice(0, 3)}-${raw.slice(3, 6)}-${raw.slice(6)}` : value; };
 const newKey = () => `home-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 const DISMISS_KEY = 'vv-install-dismissed';
 
@@ -165,13 +163,7 @@ function VisitCard({ item: initial, onChanged }) {
 
       {open && (
         <div className="mt-3 space-y-3">
-          {item.phone ? (
-            <div className="grid grid-cols-2 gap-2">
-              <a href={`tel:${digits(item.phone)}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#101D36] text-[15px] font-semibold text-white" data-testid="home-visit-call"><Phone className="h-5 w-5" />Llamar</a>
-              <a href={`https://wa.me/${whatsappNumber(item.phone)}`} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-emerald-600 bg-white text-[15px] font-semibold text-emerald-800" data-testid="home-visit-whatsapp"><MessageCircle className="h-5 w-5" />WhatsApp</a>
-              <p className="col-span-2 text-center text-sm text-slate-600">{fmtPhone(item.phone)}</p>
-            </div>
-          ) : <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No dejó teléfono. Pídele a tu líder más datos.</p>}
+          <ContactActions item={item} onLogged={(entry) => setItem((value) => ({ ...value, attempts: [...(value.attempts || []), entry], last_attempt: entry }))} />
           {item.requests?.length > 0 && <p className="text-sm text-slate-700"><b>Pidió:</b> {item.requests.join(', ')}</p>}
 
           <div className="space-y-2" data-testid="home-visit-steps">

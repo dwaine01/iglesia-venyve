@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { useAuth } from '../../context/AuthContext';
 import { apiErrorMessage } from '../../lib/apiErrors';
+import { ContactActions } from './ContactActions';
 
 /** Tableta → Consolidación (auditoría 10/10): abre o reutiliza el expediente con el mentor asignado y cierra este seguimiento. */
 function ToConsolidation({ item, onDone }) {
@@ -222,6 +223,7 @@ function FollowupCard({ item: initial, canManage, canRestricted, onChanged }) {
       </button>
       {open && (
         <div className="mt-3 space-y-4 border-t border-[#EEECE6] pt-3">
+          {(canManage || isAssignee) && item.phone && <ContactActions item={item} onLogged={(entry) => setItem((value) => ({ ...value, attempts: [...(value.attempts || []), entry] }))} />}
           <div className="grid gap-1 text-base text-slate-800 sm:grid-cols-2">
             {item.phone ? <a href={`tel:${item.phone}`} className="inline-flex min-h-11 items-center gap-2 font-semibold text-[#0879BE]"><Phone className="h-4 w-4" />{fmtPhone(item.phone)}</a> : <p>Sin teléfono</p>}
             <p>Prefiere: {(item.contact_methods || []).map((key) => CONTACT[key]).filter(Boolean).join(', ') || 'No indicó'}</p>

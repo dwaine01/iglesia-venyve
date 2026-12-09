@@ -253,13 +253,25 @@ async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4
 @router.get("/visitor/{registration_id}", response_model=dict)
 async def visitor_detail(registration_id: str, current_user: dict = Depends(get_current_user)):
     """Todo lo de un visitante: qué pidió (oración…), quién lo atiende, llamadas, pasos y reportes."""
-    if not health_viewer(current_user):
-        raise HTTPException(status_code=403, detail="Esto lo ven la pastora, la coordinación general y Consolidación")
     from front_group_home import report_view, steps_view
     from visitor_registry import VISITORS_RESTRICTED_READ, can, followup_view, names_for
     doc = await db.visitor_registrations.find_one({"registration_id": registration_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Visitante no encontrado")
+    if not health_viewer(current_user):
+        # El líder de arriba también lo ve: si la visita es de su grupo o de una de sus ramas, o la atiende alguien de su equipo.
+        allowed = False
+        if current_user.get("person_id"):
+            from front_group_tree import co_led_subtree_group_ids, led_subtree_group_ids
+            led = set(await led_subtree_group_ids(db, current_user) or set()) | set(await co_led_subtree_group_ids(db, current_user) or set())
+            gid = (doc.get("front_duty") or {}).get("group_id")
+            assignee = (doc.get("followup") or {}).get("assigned_person_id")
+            if gid in led:
+                allowed = True
+            elif assignee and led:
+                allowed = bool(await db.front_group_assignments.find_one({"person_id": assignee, "front_group_id": {"$in": list(led)}, "active": True}, {"_id": 1}))
+        if not allowed:
+            raise HTTPException(status_code=403, detail="Esto lo ven la pastora, la coordinación general, Consolidación y el líder del equipo")
     names = await names_for([doc])
     item = followup_view(doc, current_user, names)
     stage = await stage_with_steps(doc)

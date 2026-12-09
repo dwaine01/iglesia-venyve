@@ -444,6 +444,13 @@ ARTICLES = [
         "link": {"to": "/solicitudes", "label": "Abrir Solicitudes"},
     },
     {
+        "id": "llamar-whatsapp", "category": "visitas",
+        "title": "¿Cómo llamo o le escribo a la persona que me asignaron?",
+        "keywords": ["llamar", "whatsapp", "mensaje", "mensajes predeterminados", "plantilla", "que le digo", "guion", "registro de llamadas", "seguimiento"],
+        "answer": "En «Mi inicio», abre la tarjeta «Te asignaron darle seguimiento a…». Toca «Llamar» o «WhatsApp»: la app lo anota sola (por ejemplo «Josué llamó a Miguel» con día y hora) y eso lo ven tu líder, la coordinación y la pastora, y cuenta en tu seguimiento y tus estadísticas. En WhatsApp salen mensajes listos (primera vez, seguimiento, invitaciones): toca uno y se abre con el texto escrito; también puedes mandarlo como mensaje de texto. Antes de llamar, toca «¿Qué le digo por teléfono?» para ver una guía. Después de la llamada marca si contestó o no.",
+        "link": {"to": "/mi-inicio", "label": "Abrir Mi inicio"},
+    },
+    {
         "id": "mi-iglesia", "category": "coordinacion", "audience": ["coordinacion"],
         "title": "¿Cómo veo la situación de toda la iglesia? (Mi iglesia)",
         "keywords": ["mi iglesia", "situacion", "situación", "panorama", "estado de la iglesia", "reporte de la mañana", "salud general", "alertas", "quejas", "problemas", "360"],

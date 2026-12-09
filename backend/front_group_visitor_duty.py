@@ -232,7 +232,17 @@ async def visit_item(doc: dict, names: dict, groups: dict) -> dict:
         "stage": await stage_with_steps(doc),
         "steps_done": sorted(key for key, value in (duty.get("steps") or {}).items() if (value or {}).get("done")),
         "last_report": {**duty["last_report"], "at": iso(duty["last_report"].get("at"))} if duty.get("last_report") else None,
+        # Última gestión (llamada o mensaje, también las registradas solas al tocar «Llamar»/«WhatsApp»).
+        "last_contact": last_contact_view((followup.get("results") or [None])[-1]),
+        "contacts": len(followup.get("results") or []),
     }
+
+
+def last_contact_view(entry: Optional[dict]) -> Optional[dict]:
+    if not entry:
+        return None
+    verb = {"call": "llamó", "whatsapp": "escribió por WhatsApp", "sms": "mandó un mensaje de texto", "message": "mandó un mensaje", "visit": "visitó"}.get(entry.get("kind"), "contactó")
+    return {"by_name": entry.get("by_name"), "verb": verb, "outcome": entry.get("outcome"), "at": iso(entry.get("at"))}
 
 
 async def stage_with_steps(doc: dict) -> dict:
