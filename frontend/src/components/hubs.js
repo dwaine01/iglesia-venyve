@@ -78,6 +78,7 @@ export const HUBS = {
     items: [
       ['/junta/dashboard', Gavel, 'Junta directiva', 'Sesiones, actas y acuerdos'],
       ['/finanzas', Landmark, 'Contabilidad y finanzas', 'Ingresos, gastos y reportes'],
+      ['/activar-lideres', UserPlus, 'Activar líderes', 'Crear el acceso de cada líder y enviarle su enlace'],
       ['/nucleo', DatabaseZap, 'Gestión de accesos', 'Cuentas, privilegios y contraseñas', 'passwords'],
       ['/admin/duplicados', GitMerge, 'Personas duplicadas', 'Unir fichas repetidas'],
       ['/admin/historial-borrados', Trash2, 'Historial de borrados', 'Qué se borró y quién'],

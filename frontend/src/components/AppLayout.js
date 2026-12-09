@@ -152,7 +152,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     ...visitors,
   ];
   if (isGeneralCoordinator(user)) {
-    items.splice(1, 0, { to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', testId: 'nav-my-day' }, { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia' });
+    items.splice(1, 0, { to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', testId: 'nav-my-day' }, { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia' }, { to: '/activar-lideres', icon: UserPlus, label: 'Activar líderes', testId: 'nav-activate-leaders' });
   }
   if (hasAnyCapability(user, ['core.access.manage'])) {
     items.splice(1, 0, { to: '/nucleo', icon: DatabaseZap, label: 'Gestión de accesos', testId: 'nav-core-governance' });
@@ -271,6 +271,7 @@ const breadcrumbMap = {
   '/mis-celulas': 'Mis células',
   '/mi-dia': 'Mi día',
   '/mi-iglesia': 'Mi iglesia',
+  '/activar-lideres': 'Activar líderes',
   '/centro/supervision': 'Supervisión',
   '/visitantes-por-dia': 'Visitantes por día',
   '/centro/estructura': 'Personas y estructura',
