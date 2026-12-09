@@ -44,11 +44,16 @@ export default function PersonMergePage() {
   };
   const confirm = async () => {
     setBusy(true);
+    const waiting = toast.loading('Uniendo las dos fichas… no cierres esta pantalla');
     try {
       const response = await axios.post(`${API}/api/person-merge`, { keep_person_id: plan.keep.person_id, merged_person_id: plan.merged.person_id, reason }, getAuthHeaders());
-      toast.success(`Fusionadas: se movieron ${response.data.moved} registros${response.data.conflicts.length ? ` (${response.data.conflicts.length} quedaron con la duplicada)` : ''}`);
+      toast.success(`Fusionadas: se movieron ${response.data.moved} registros${response.data.conflicts.length ? ` (${response.data.conflicts.length} quedaron con la duplicada)` : ''}`, { id: waiting });
       setPlan(null); load();
-    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo fusionar')); } finally { setBusy(false); }
+    } catch (error) {
+      // Si la conexión se cortó, la fusión puede haber terminado igual: se revisa el historial.
+      toast.error(apiErrorMessage(error, 'No se pudo confirmar la fusión. Revisa el historial de abajo antes de intentarlo de nuevo.'), { id: waiting });
+      setPlan(null); load();
+    } finally { setBusy(false); }
   };
   const undo = async (mergeId) => {
     setBusy(true);

@@ -25,7 +25,7 @@ from server import db, get_current_user
 router = APIRouter(prefix="/api/person-merge", tags=["person-merge"])
 
 FIELDS = ["person_id", "converted_person_id", "mentor_person_id", "responsible_person_id", "canonical_person_id", "assigned_person_id",
-          "followup.assigned_person_id", "transfer_request.to_person_id", "primary_leader_person_id", "to_holder.id", "from_holder.id", "holder_id"]
+          "followup.assigned_person_id", "transfer_request.to_person_id", "primary_leader_person_id", "co_leader_person_id", "to_holder.id", "from_holder.id", "holder_id"]
 ARRAY_FIELDS = ["assigned_mentor_ids", "possible_person_ids", "person_ids", "member_person_ids"]
 SKIP = {"persons", "person_merges", "person_merge_changes", "test_data_marks", "system.views"}
 HOLDER_FIELDS = {"to_holder.id": "to_holder.type", "from_holder.id": "from_holder.type", "holder_id": "holder_type"}
@@ -56,14 +56,55 @@ def _query(field: str, person_id: str) -> dict:
     return query
 
 
+def _or_query(person_id: str) -> dict:
+    return {"$or": [_query(field, person_id) for field in FIELDS + ARRAY_FIELDS]}
+
+
+def _get(doc: dict, path: str):
+    for part in path.split("."):
+        doc = doc.get(part) if isinstance(doc, dict) else None
+    return doc
+
+
+def _matched_fields(doc: dict, person_id: str) -> list[str]:
+    out = []
+    for field in FIELDS + ARRAY_FIELDS:
+        value = _get(doc, field)
+        hit = person_id in value if field in ARRAY_FIELDS and isinstance(value, list) else value == person_id
+        if hit and (field not in HOLDER_FIELDS or _get(doc, HOLDER_FIELDS[field]) == "person"):
+            out.append(field)
+    return out
+
+
+async def scan(person_id: str) -> dict:
+    """{colección: [(doc_id, [campos])]} de todo lo que apunta a la persona. Una consulta por colección
+    (antes era una por cada campo) y varias colecciones a la vez: tarda segundos, no minutos."""
+    import asyncio
+    names = sorted(set(await db.list_collection_names()) - SKIP)
+    projection = {field.split(".")[0]: 1 for field in FIELDS + ARRAY_FIELDS} | {h.split(".")[0]: 1 for h in HOLDER_FIELDS.values()}
+    gate = asyncio.Semaphore(8)
+    found: dict = {}
+
+    async def one(name: str):
+        async with gate:
+            rows = []
+            async for doc in db[name].find(_or_query(person_id), projection):
+                fields = _matched_fields(doc, person_id)
+                if fields:
+                    rows.append((doc["_id"], fields))
+            if rows:
+                found[name] = rows
+    await asyncio.gather(*(one(name) for name in names))
+    return found
+
+
 async def references(person_id: str) -> dict:
     """{colección.campo: cantidad} de todo lo que apunta a esta persona (solo lectura)."""
-    counts = {}
-    for name in sorted(set(await db.list_collection_names()) - SKIP):
-        for field in FIELDS + ARRAY_FIELDS:
-            count = await db[name].count_documents(_query(field, person_id), limit=10000)
-            if count:
-                counts[f"{name}.{field}"] = count
+    counts: dict = {}
+    for name, rows in (await scan(person_id)).items():
+        for _, fields in rows:
+            for field in fields:
+                counts[f"{name}.{field}"] = counts.get(f"{name}.{field}", 0) + 1
     return counts
 
 
@@ -212,19 +253,19 @@ async def merge(payload: MergeInput, current_user: dict = Depends(get_current_us
     await db.person_merges.insert_one({"merge_id": merge_id, "keep_person_id": keep_id, "merged_person_id": merged_id, "keep_snapshot": keep, "merged_snapshot": merged,
                                        "filled_fields": filled, "reason": payload.reason.strip(), "by_user_id": current_user["user_id"], "at": now, "status": "in_progress"})
     moved, conflict_rows = 0, []
-    for name in sorted(set(await db.list_collection_names()) - SKIP):
-        for field in FIELDS + ARRAY_FIELDS:
-            is_array = field in ARRAY_FIELDS
-            async for doc in db[name].find(_query(field, merged_id), {"_id": 1}):
+    for name, rows in (await scan(merged_id)).items():
+        for doc_id, fields in rows:
+            for field in fields:
+                is_array = field in ARRAY_FIELDS
                 try:
                     update = {"$set": {f"{field}.$": keep_id}} if is_array else {"$set": {field: keep_id}}
-                    result = await db[name].update_one({"_id": doc["_id"], field: merged_id}, update)
+                    result = await db[name].update_one({"_id": doc_id, field: merged_id}, update)
                 except DuplicateKeyError:
                     conflict_rows.append({"collection": name, "field": field})
                     continue
                 if result.modified_count:
                     moved += 1
-                    await db.person_merge_changes.insert_one({"merge_id": merge_id, "collection": name, "doc_id": doc["_id"], "field": field, "array": is_array})
+                    await db.person_merge_changes.insert_one({"merge_id": merge_id, "collection": name, "doc_id": doc_id, "field": field, "array": is_array})
     if filled:
         await db.persons.update_one({"_id": keep["_id"]}, {"$set": {**filled, "updated_at": now}})
     await db.persons.update_one({"_id": merged["_id"]}, {"$set": {"is_archived": True, "archived_at": now, "archived_reason": "Fusionada con otra persona",
