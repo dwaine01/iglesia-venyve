@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import axios from 'axios';
-import { Outlet, NavLink, useLocation } from 'react-router-dom';
+import { Link, Outlet, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { prefetchPages } from '../lib/lazyPage';
 import PageSkeleton from './PageSkeleton';
@@ -9,7 +9,7 @@ import { activeSection, groupNav, matchesQuery } from './navSections';
 import { inHub } from './hubs';
 import {
   FlaskConical, GitMerge, LayoutDashboard, BookOpen, Map, Calendar, Users, BarChart3, LogOut, Menu, ChevronRight,
-  Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
+  ArrowLeft, Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
   Activity, Award, BookHeart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
   PanelLeftClose, PanelLeftOpen, ShieldCheck, Droplets, Baby, Bus, Footprints, ClipboardCheck, Trash2, DatabaseBackup, UserCircle, UserPlus,
   Home as HomeIcon, Gauge, BookMarked, ClipboardList, CircleHelp, ChevronDown, X as XIcon, CalendarCheck, Send,
@@ -328,7 +328,9 @@ function NavItemLink({ item, location, onClose, testIdPrefix }) {
       onClick={onClose}
       data-testid={`${testIdPrefix}${item.testId || `nav-${item.to.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}`}`}
       className={({ isActive }) => {
-        const active = isActive || (item.extraActiveMatch && item.extraActiveMatch(location.pathname));
+        // Entró desde «Mi iglesia»: el menú sigue marcando «Mi iglesia» (no salta a otro centro).
+        const fromChurch = location.state?.fromChurch;
+        const active = fromChurch ? item.to === '/mi-iglesia' : (isActive || (item.extraActiveMatch && item.extraActiveMatch(location.pathname)));
         return `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
           active ? 'bg-[#1B2A4A] text-white shadow-md' : 'text-muted-foreground hover:bg-[#F5F0E8] hover:text-foreground'
         }`;
@@ -566,6 +568,11 @@ export default function AppLayout() {
         {/* Radio global: quién habla / activar audio, en cualquier pantalla. */}
         <RadioBanner />
         <div className={`min-h-0 flex-1 ${isMapRoute ? 'overflow-hidden' : 'overflow-y-auto'}`} data-testid="app-page-scroll-container">
+          {location.state?.fromChurch && location.pathname !== '/mi-iglesia' && (
+            <div className="border-b border-[#E8E5DE] bg-white px-4 py-2" data-print-hide>
+              <Link to="/mi-iglesia" className="inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold text-[#101D36]" data-testid="back-to-church"><ArrowLeft className="h-4 w-4" />Volver a Mi iglesia</Link>
+            </div>
+          )}
           <Suspense fallback={<PageSkeleton />}><Outlet /></Suspense>
         </div>
         {/* Barra inferior tipo app (solo < 1024 px): ocupa su propio espacio, no tapa el contenido. */}

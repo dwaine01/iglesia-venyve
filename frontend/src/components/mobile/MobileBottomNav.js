@@ -83,11 +83,12 @@ export function MobileBottomNav({ isActiveMentor, menuOpen, onOpenMenu, onAddVis
   const path = location.pathname;
   if (isPastoralAuthority(user)) {
     // La pastora: su día, sus líderes, la membresía y lo que le reportan. Siempre sabe dónde está.
+    const fromChurch = Boolean(location.state?.fromChurch);
     const pastoral = [
-      { key: 'home', to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', active: path === '/mi-inicio' || path === '/mi-dia' || path === '/' },
-      { key: 'church', to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', active: path.startsWith('/mi-iglesia') },
-      { key: 'leaders', to: '/como-van-mis-lideres', icon: Network, label: 'Líderes', active: path.startsWith('/como-van-mis-lideres') || path.startsWith('/avance/') },
-      { key: 'people', to: '/personas', icon: IdCard, label: 'Personas', active: path.startsWith('/personas') },
+      { key: 'church', to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', active: path.startsWith('/mi-iglesia') || fromChurch },
+      { key: 'home', to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', active: !fromChurch && (path === '/mi-inicio' || path === '/mi-dia' || path === '/') },
+      { key: 'leaders', to: '/como-van-mis-lideres', icon: Network, label: 'Líderes', active: !fromChurch && (path.startsWith('/como-van-mis-lideres') || path.startsWith('/avance/')) },
+      { key: 'people', to: '/personas', icon: IdCard, label: 'Personas', active: !fromChurch && path.startsWith('/personas') },
       { key: 'more', icon: Menu, label: 'Más', onClick: onOpenMenu, active: menuOpen },
     ];
     return (

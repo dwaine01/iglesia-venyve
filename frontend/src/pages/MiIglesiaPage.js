@@ -102,7 +102,7 @@ function HealthPanel({ health, compact }) {
             <ul className="space-y-1">
               {ranking.map((a) => (
                 <li key={a.key}>
-                  <Link to={a.link} className="grid grid-cols-[minmax(6.5rem,11rem)_1fr_2.75rem] items-center gap-2 rounded-lg px-1 py-1 hover:bg-[#F8F6F0]">
+                  <Link to={a.link} state={{ fromChurch: true }} className="grid grid-cols-[minmax(6.5rem,11rem)_1fr_2.75rem] items-center gap-2 rounded-lg px-1 py-1 hover:bg-[#F8F6F0]">
                     <span className="truncate text-[13px] font-semibold text-[#101D36]">{a.title}</span>
                     <span className="h-3 overflow-hidden rounded-full bg-[#EFECE4]"><span className="block h-3 rounded-full" style={{ width: `${Math.max(2, a.score)}%`, background: (LEVEL[a.level] || LEVEL.none).bar }} /></span>
                     <span className="text-right text-[13px] font-bold text-[#101D36]">{pct(a.score)}</span>
@@ -131,7 +131,7 @@ function Alerts({ alerts, pastoral }) {
             const l = LEVEL[a.level] || LEVEL.yellow;
             return (
               <li key={i}>
-                <Link to={a.link} className={`flex h-full items-start gap-3 rounded-xl border-l-4 ${l.ring} bg-white p-3 shadow-sm transition hover:shadow-md`}>
+                <Link to={a.link} state={{ fromChurch: true }} className={`flex h-full items-start gap-3 rounded-xl border-l-4 ${l.ring} bg-white p-3 shadow-sm transition hover:shadow-md`}>
                   <l.Icon className={`mt-0.5 h-5 w-5 shrink-0 ${l.ink}`} aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[11px] font-bold uppercase tracking-wide text-[#9A7A2F]">{a.area}</span>
@@ -152,7 +152,7 @@ function ModuleCard({ s }) {
   const l = LEVEL[s.level] || LEVEL.none;
   const isInfo = s.score == null && s.level === 'info';
   return (
-    <Link to={s.link} className="group flex h-full flex-col overflow-hidden rounded-2xl border border-[#E8E5DE] bg-white shadow-sm transition hover:border-[#C8A951] hover:shadow-md" data-testid={`church-module-${s.key}`}>
+    <Link to={s.link} state={{ fromChurch: true }} className="group flex h-full flex-col overflow-hidden rounded-2xl border border-[#E8E5DE] bg-white shadow-sm transition hover:border-[#C8A951] hover:shadow-md" data-testid={`church-module-${s.key}`}>
       <span className="h-1.5 w-full" style={{ background: l.bar }} aria-hidden />
       <div className="flex flex-1 flex-col p-4">
         <div className="flex items-start justify-between gap-2">
@@ -173,32 +173,11 @@ function ModuleCard({ s }) {
   );
 }
 
-// Recuadro pequeño de un área (para el inicio).
-function AreaTile({ s }) {
-  const l = LEVEL[s.level] || LEVEL.none;
-  const isInfo = s.score == null && s.level === 'info';
-  return (
-    <Link to={s.link} className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E8E5DE] bg-white shadow-sm transition hover:border-[#C8A951] hover:shadow-md" data-testid={`church-tile-${s.key}`}>
-      <span className="h-1 w-full" style={{ background: l.bar }} aria-hidden />
-      <span className="flex flex-1 flex-col gap-1 p-3">
-        <span className="text-[13px] font-bold leading-tight text-[#101D36]">{s.title}</span>
-        <span className="text-xl font-bold text-[#101D36]">{isInfo ? s.main : pct(s.score)}{isInfo && <span className="ml-1 text-[11px] font-normal text-slate-500">{s.main_label}</span>}</span>
-        {!isInfo && s.total > 0 && (
-          <span className="flex h-1.5 w-full gap-[2px] overflow-hidden rounded-full" aria-hidden>
-            {(s.segments || []).filter((x) => x.count > 0).map((x) => <span key={x.color} style={{ width: `${(100 * x.count) / s.total}%`, background: SEG[x.color] }} />)}
-          </span>
-        )}
-        <span className={`mt-auto inline-flex items-center gap-1 text-[11px] font-bold ${l.ink}`}><l.Icon className="h-3 w-3" aria-hidden />{l.label}</span>
-      </span>
-    </Link>
-  );
-}
-
-function Areas({ sections, small }) {
+function Areas({ sections }) {
   const scored = sections.filter((s) => s.level !== 'info');
   const infos = sections.filter((s) => s.level === 'info');
-  const grid = small ? 'grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6' : 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
-  const Card = small ? AreaTile : ModuleCard;
+  const grid = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+  const Card = ModuleCard;
   return (
     <>
       <section aria-label="Cómo va cada área">
@@ -215,27 +194,27 @@ function Areas({ sections, small }) {
   );
 }
 
-// Resumen para el inicio de la pastora: salud, lo delicado y los recuadros, antes de «Mi día».
+// En «Mi día» solo un aviso corto: la salud y los asuntos delicados, con un botón a «Mi iglesia».
 export function ChurchSnapshot() {
   const { API, getAuthHeaders } = useAuth();
   const [data, setData] = useState(null);
   useEffect(() => {
     axios.get(`${API}/api/my-church/overview`, getAuthHeaders()).then((r) => setData(r.data)).catch(() => setData(false));
   }, [API, getAuthHeaders]);
-  if (data === false) return null;
-  if (!data) return <div className="flex items-center gap-2 rounded-2xl border border-[#E8E5DE] bg-white p-4 text-slate-600"><Loader2 className="h-5 w-5 animate-spin" />Revisando cómo está la iglesia…</div>;
-  const alerts = data.alerts || [];
+  if (!data) return null;
+  const h = data.health || {};
+  const l = LEVEL[h.level] || LEVEL.none;
+  const delicate = (data.alerts || []).length;
   return (
-    <section className="space-y-3" aria-label="Mi iglesia" data-testid="church-snapshot">
-      <div className="flex items-center justify-between px-1">
-        <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500"><Church className="h-4 w-4" />Mi iglesia hoy</h2>
-        <Link to="/mi-iglesia" className="inline-flex items-center gap-1 text-sm font-semibold text-[#0879BE]">Ver todo<ChevronRight className="h-4 w-4" /></Link>
-      </div>
-      <HealthPanel health={data.health} compact />
-      {alerts.length > 0 && <Alerts alerts={alerts.slice(0, 4)} pastoral={data.pastoral_view} />}
-      {alerts.length > 4 && <Link to="/mi-iglesia" className="block px-1 text-sm font-semibold text-[#0879BE]">Ver los otros {alerts.length - 4} asuntos</Link>}
-      <Areas sections={(data.sections || []).filter((s) => s.level !== 'info')} small />
-    </section>
+    <Link to="/mi-iglesia" className={`flex items-center gap-3 rounded-2xl border-l-4 ${l.ring} bg-white p-3 shadow-sm transition hover:shadow-md`} data-testid="church-snapshot">
+      <Gauge score={h.score} level={h.level} size={64} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">Mi iglesia hoy</span>
+        <span className={`flex items-center gap-1 text-[15px] font-bold ${l.ink}`}><l.Icon className="h-4 w-4" aria-hidden />{l.label}</span>
+        <span className="block text-sm text-slate-600">{delicate ? `${delicate} ${delicate === 1 ? 'asunto delicado' : 'asuntos delicados'} · ` : ''}{h.counts ? `${h.counts.red} áreas necesitan atención` : ''}</span>
+      </span>
+      <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-[#0879BE]">Ver<ChevronRight className="h-4 w-4" /></span>
+    </Link>
   );
 }
 
