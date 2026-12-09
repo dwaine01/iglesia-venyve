@@ -444,6 +444,13 @@ ARTICLES = [
         "link": {"to": "/solicitudes", "label": "Abrir Solicitudes"},
     },
     {
+        "id": "mi-iglesia", "category": "coordinacion", "audience": ["coordinacion"],
+        "title": "¿Cómo veo la situación de toda la iglesia? (Mi iglesia)",
+        "keywords": ["mi iglesia", "situacion", "situación", "panorama", "estado de la iglesia", "reporte de la mañana", "salud general", "alertas", "quejas", "problemas", "360"],
+        "answer": "Abre «Mi iglesia». Arriba ves la salud general (el avance promedio de todos los responsables, con cuántos van bien, en atención o necesitan ayuda). Luego «Lo que requiere tu atención»: necesidades urgentes de células (dice en qué célula y en qué rama), casos urgentes de Puertas y de cuidado pastoral, equipos en rojo, células sin reporte, visitas sin mentor y solicitudes vencidas. Abajo, una tarjeta por área: visitas, consolidación, grupos frontales, células, Puertas, cuidado pastoral, reportes, responsables atrasados, exámenes, solicitudes y membresía. Toca cualquiera para ver el detalle.",
+        "link": {"to": "/mi-iglesia", "label": "Abrir Mi iglesia"},
+    },
+    {
         "id": "mi-dia", "category": "coordinacion", "audience": ["coordinacion"],
         "title": "¿Dónde veo lo que tengo que resolver hoy? (Mi día)",
         "keywords": ["mi dia", "mi día", "pendientes", "resolver hoy", "solicitudes de lideres", "atrasado", "prioridad"],

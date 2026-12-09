@@ -678,6 +678,8 @@ from front_group_cells import router as front_group_cells_router
 app.include_router(front_group_cells_router)
 from leadership_requests import router as leadership_requests_router, ensure_indexes as leadership_requests_ensure
 app.include_router(leadership_requests_router)
+from my_church import router as my_church_router
+app.include_router(my_church_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog

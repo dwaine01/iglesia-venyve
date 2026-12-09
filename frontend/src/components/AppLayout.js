@@ -66,6 +66,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     const hub = (key, icon, label) => ({ to: `/centro/${key}`, icon, label, testId: `nav-hub-${key}`, extraActiveMatch: (pathname) => inHub(key, pathname) });
     return [
       { to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', testId: 'nav-mi-inicio' },
+      { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia' },
       hub('supervision', Gauge, 'Supervisión'),
       hub('estructura', IdCard, 'Personas y estructura'),
       hub('ruta', BookHeart, 'Ruta del discípulo'),
@@ -151,7 +152,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     ...visitors,
   ];
   if (isGeneralCoordinator(user)) {
-    items.splice(1, 0, { to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', testId: 'nav-my-day' });
+    items.splice(1, 0, { to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', testId: 'nav-my-day' }, { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia' });
   }
   if (hasAnyCapability(user, ['core.access.manage'])) {
     items.splice(1, 0, { to: '/nucleo', icon: DatabaseZap, label: 'Gestión de accesos', testId: 'nav-core-governance' });
@@ -269,6 +270,7 @@ const breadcrumbMap = {
   '/examenes': 'Exámenes',
   '/mis-celulas': 'Mis células',
   '/mi-dia': 'Mi día',
+  '/mi-iglesia': 'Mi iglesia',
   '/centro/supervision': 'Supervisión',
   '/visitantes-por-dia': 'Visitantes por día',
   '/centro/estructura': 'Personas y estructura',

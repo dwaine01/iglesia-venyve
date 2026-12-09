@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, CalendarCheck, CalendarDays, ChevronRight, ClipboardCheck, ClipboardList, Footprints, Home, IdCard, MapPinned, Menu, Network, Plus, UserCircle } from 'lucide-react';
+import { Activity, CalendarCheck, CalendarDays, ChevronRight, Church, ClipboardCheck, ClipboardList, Footprints, Home, IdCard, MapPinned, Menu, Network, Plus, UserCircle } from 'lucide-react';
 
 import { useAuth } from '../../context/AuthContext';
 import { OUTREACH_CHANGED_EVENT, useInvasionToday } from '../../context/InvasionTodayContext';
@@ -85,9 +85,9 @@ export function MobileBottomNav({ isActiveMentor, menuOpen, onOpenMenu, onAddVis
     // La pastora: su día, sus líderes, la membresía y lo que le reportan. Siempre sabe dónde está.
     const pastoral = [
       { key: 'home', to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', active: path === '/mi-inicio' || path === '/mi-dia' || path === '/' },
+      { key: 'church', to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', active: path.startsWith('/mi-iglesia') },
       { key: 'leaders', to: '/como-van-mis-lideres', icon: Network, label: 'Líderes', active: path.startsWith('/como-van-mis-lideres') || path.startsWith('/avance/') },
       { key: 'people', to: '/personas', icon: IdCard, label: 'Personas', active: path.startsWith('/personas') },
-      { key: 'forms', to: '/formularios', icon: ClipboardList, label: 'Reportes', active: path.startsWith('/formularios') },
       { key: 'more', icon: Menu, label: 'Más', onClick: onOpenMenu, active: menuOpen },
     ];
     return (

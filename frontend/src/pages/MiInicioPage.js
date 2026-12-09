@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
 import {
-  Bell, BookMarked, Check, ChevronDown, ChevronRight, CircleHelp, DoorOpen, GraduationCap, ClipboardList, Home as HomeIcon, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, Phone, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
+  Bell, BookMarked, Check, ChevronDown, ChevronRight, Church, CircleHelp, DoorOpen, GraduationCap, ClipboardList, Home as HomeIcon, Footprints, Gauge, Loader2, MessageCircle, Network, PartyPopper, Phone, PhoneMissed, PhoneCall, Send, Share, Smartphone, TriangleAlert, Users, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -277,7 +277,7 @@ function PastoraHome({ user }) {
   const today = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
   const quick = [
     ['/como-van-mis-lideres', Network, '¿Cómo van mis líderes?', 'Salud de cada equipo frontal, ramas y células'],
-    ['/dashboard-general', Gauge, 'Panel General', 'Cómo va toda la iglesia'],
+    ['/mi-iglesia', Church, 'Mi iglesia', 'La situación actual de toda la iglesia y sus alertas'],
     ['/personas', Users, 'Personas', 'La membresía, una por una'],
     ['/formularios', ClipboardList, 'Rendimiento de reportes', 'Cuánto entrega cada equipo y sus reportes'],
     ['/examenes?tab=resultados', GraduationCap, 'Resultados de exámenes', 'Cómo van aprendiendo'],
