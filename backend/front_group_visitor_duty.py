@@ -202,6 +202,20 @@ def visible_query(group_ids: Optional[set[str]]) -> dict:
     return query
 
 
+_USER_NAMES: dict[str, str] = {}
+
+
+async def user_name(user_id: Optional[str]) -> Optional[str]:
+    """Nombre de quien entregó la visita (para que el equipo vea quién la asignó)."""
+    if not user_id:
+        return None
+    if user_id not in _USER_NAMES:
+        from bson import ObjectId
+        user = await db.users.find_one({"_id": ObjectId(user_id)}, {"nombre": 1}) if ObjectId.is_valid(user_id) else None
+        _USER_NAMES[user_id] = (user or {}).get("nombre") or "Alguien"
+    return _USER_NAMES[user_id]
+
+
 async def visit_item(doc: dict, names: dict, groups: dict) -> dict:
     followup = doc.get("followup") or {}
     status = followup.get("status", "pending")
@@ -212,6 +226,8 @@ async def visit_item(doc: dict, names: dict, groups: dict) -> dict:
         "service": doc.get("service"), "created_at": iso(doc.get("created_at")),
         "duty_group": groups.get(duty.get("group_id")), "duty_week_key": duty.get("week_key"),
         "assigned_person_id": followup.get("assigned_person_id"), "assigned_name": names.get(followup.get("assigned_person_id")),
+        "assigned_by_name": await user_name(duty.get("assigned_by_user_id")) if followup.get("assigned_person_id") else None,
+        "assigned_at": iso(duty.get("assigned_at")) if followup.get("assigned_person_id") else None,
         "followup_status": status, "followup_label": FOLLOWUP_LABELS.get(status, status),
         "stage": await stage_with_steps(doc),
         "steps_done": sorted(key for key, value in (duty.get("steps") or {}).items() if (value or {}).get("done")),

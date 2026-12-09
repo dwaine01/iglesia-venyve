@@ -144,7 +144,7 @@ export function VisitDutyPanel({ groupId }) {
             {day.title} · {day.items.length} {day.items.length === 1 ? 'persona' : 'personas'}{day.unassigned ? ` · ${day.unassigned} sin repartir` : ''}
           </h3>
         <ul className="space-y-2">
-          {day.items.map((item) => (
+          {[...day.items].sort((a, b) => Number(Boolean(a.assigned_person_id)) - Number(Boolean(b.assigned_person_id))).map((item) => (
             <li key={item.registration_id} className={`rounded-lg border p-3 ${item.assigned_person_id ? 'border-[#EEECE6]' : 'border-amber-300 bg-amber-50/40'}`} data-testid={`visit-duty-item-${item.registration_id}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -154,7 +154,7 @@ export function VisitDutyPanel({ groupId }) {
                 </div>
                 <StageChip stage={item.stage} />
               </div>
-              <p className="mt-1 flex items-center gap-1 text-xs text-slate-600"><UserCheck className="h-3.5 w-3.5" />{item.assigned_name ? `A cargo de ${item.assigned_name} · ${item.followup_label}` : 'Sin repartir'}</p>
+              <p className="mt-1 flex items-center gap-1 text-xs text-slate-600"><UserCheck className="h-3.5 w-3.5" />{item.assigned_name ? `Entregada a ${item.assigned_name}${item.assigned_by_name ? ` por ${item.assigned_by_name}` : ''}${item.assigned_at ? ` (${new Date(item.assigned_at).toLocaleDateString('es', { day: 'numeric', month: 'short' })})` : ''} · ${item.followup_label}` : 'Sin entregar todavía'}</p>
               {item.last_report && <div className="mt-1"><ReportLine report={item.last_report} /></div>}
               {!item.stage.delivered && <AssignSelect item={item} onAssigned={replace} />}
             </li>
