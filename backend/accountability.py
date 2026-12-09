@@ -492,7 +492,6 @@ def iso_day(value) -> Optional[str]:
     return value.date().isoformat() if hasattr(value, "date") else (str(value)[:10] if value else None)
 
 
-@router.get("/tree", response_model=dict)
 def is_pastoral_group(group: dict, pastoral: set) -> bool:
     leaders = [x for x in (group.get("primary_leader_person_id"), group.get("co_leader_person_id")) if x]
     return bool(leaders) and all(x in pastoral for x in leaders)
@@ -516,6 +515,7 @@ async def skip_pastoral_groups(groups: list[dict], live: dict) -> list[dict]:
     return [g for g in groups if not (g["front_group_id"] in seen or seen.add(g["front_group_id"]))]
 
 
+@router.get("/tree", response_model=dict)
 async def leaders_tree(group_id: Optional[str] = None, current_user: dict = Depends(get_current_user)):
     """Pastora y coordinación: todos los grupos frontales; cada líder: su rama. Se baja hasta la célula."""
     from cap_forms_schedule import pastoral_person_ids, person_names, viewer_scope
