@@ -68,6 +68,13 @@ async def people_by_id(ids: set) -> dict:
                   "cell": cell_names.get(cells.get(pid))} for pid, doc in out.items()}
 
 
+@router.get("/access")
+async def couples_access(current_user: dict = Depends(get_current_user)):
+    """Para el menú: ¿esta cuenta dirige el ministerio de Parejas (o es pastora/coordinación)?"""
+    leads = await leads_couples_ministry(current_user)
+    return {"can_view": leads or is_global_pastoral_authority(current_user) or is_general_coordinator(current_user), "leads_ministry": leads}
+
+
 @router.get("")
 async def list_couples(current_user: dict = Depends(get_current_user)):
     await require_viewer(current_user)

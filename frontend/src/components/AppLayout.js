@@ -10,7 +10,7 @@ import { HUBS, inHub } from './hubs';
 import {
   FlaskConical, GitMerge, LayoutDashboard, BookOpen, Map, Calendar, Users, BarChart3, LogOut, Menu, ChevronRight,
   ArrowLeft, Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
-  Activity, Award, BookHeart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
+  Activity, Award, BookHeart, Heart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
   PanelLeftClose, PanelLeftOpen, ShieldCheck, Droplets, Baby, Bus, Footprints, ClipboardCheck, Trash2, DatabaseBackup, UserCircle, UserPlus,
   Home as HomeIcon, Gauge, BookMarked, ClipboardList, CircleHelp, ChevronDown, X as XIcon, CalendarCheck, Send,
 } from 'lucide-react';
@@ -95,7 +95,7 @@ export function navAllowed(user, to, boardAllowed = false, isActiveMentor = fals
   );
 }
 
-const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisitorAssignments = false) => {
+const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisitorAssignments = false, leadsCouples = false) => {
   if (isPastoralAuthority(user)) {
     // La pastora: 8 centros en vez de 47 botones. Cada centro abre todos los módulos de su tema
     // (no se pierde ningún dato) y resalta lo que necesita atención.
@@ -146,6 +146,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
       { to: '/mis-celulas', icon: HomeIcon, label: 'Mis células', testId: 'nav-my-cells', section: 'Mi equipo' },
       ...(outreach ? [{ to: '/mentoria/visitas', icon: Footprints, label: 'Mis visitas', testId: 'nav-outreach', section: 'Mi equipo' }] : []),
       ...(hasVisitorAssignments ? [{ to: '/visitantes?tab=seguimiento', icon: UserPlus, label: 'Mis visitantes asignados', testId: 'nav-visitors', section: 'Mi equipo' }] : []),
+      ...(leadsCouples ? [{ to: '/parejas', icon: Heart, label: 'Ministerio de Parejas', testId: 'nav-couples', section: 'Mi equipo' }] : []),
       ...(isActiveMentor ? [{ to: '/procesos/consolidacion/mi-panel', icon: Activity, label: 'Mis personas en Consolidación', testId: 'nav-mentor-panel', section: 'Mi equipo' }] : []),
       { to: '/formularios', icon: ClipboardList, label: 'Formularios', testId: 'nav-cap-forms', section: 'Mis tareas' },
       { to: '/examenes', icon: GraduationCap, label: 'Exámenes', testId: 'nav-exams', section: 'Mis tareas' },
@@ -362,6 +363,24 @@ const breadcrumbMap = {
   '/junta/minutas': 'Libro de Minutas',
 };
 
+// ¿Dirige el ministerio de Parejas? (una sola consulta por sesión)
+let couplesCache = { userId: null, promise: null };
+function useLeadsCouples(user) {
+  const { API, getAuthHeaders } = useAuth();
+  const [value, setValue] = useState(false);
+  useEffect(() => {
+    if (!user?.id && !user?.user_id) return undefined;
+    const userId = user.id || user.user_id;
+    if (couplesCache.userId !== userId) {
+      couplesCache = { userId, promise: axios.get(`${API}/api/couples/access`, getAuthHeaders()).then((response) => Boolean(response.data.leads_ministry)).catch(() => false) };
+    }
+    let alive = true;
+    couplesCache.promise.then((result) => { if (alive) setValue(result); });
+    return () => { alive = false; };
+  }, [API, getAuthHeaders, user?.id, user?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return value;
+}
+
 // ¿Tiene visitantes asignados para seguimiento? (una sola consulta por sesión)
 let visitorAssignmentsCache = { userId: null, promise: null };
 function useVisitorAssignments(user) {
@@ -476,7 +495,8 @@ function SidebarContent({ onClose, testIdPrefix = '', boardAllowed = false, isAc
   const { user, logout } = useAuth();
   const location = useLocation();
   const hasVisitorAssignments = useVisitorAssignments(user);
-  const navItems = getNavItems(user, boardAllowed, isActiveMentor, hasVisitorAssignments);
+  const leadsCouples = useLeadsCouples(user);
+  const navItems = getNavItems(user, boardAllowed, isActiveMentor, hasVisitorAssignments, leadsCouples);
 
   const getRolLabel = () => {
     if (isPastoralAuthority(user)) return 'Pastor (Acceso Maestro)';
