@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
-import { BriefcaseBusiness, Church, Plus, RefreshCw } from 'lucide-react';
+import { BriefcaseBusiness, Church, Heart, Plus, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
+import { isGeneralCoordinator, isPastoralAuthority } from '../lib/accessControl';
 import { MinistryCatalogCard } from '../components/ministries/MinistryCatalogCard';
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
 import { Button } from '../components/ui/button';
@@ -16,7 +17,7 @@ import { Textarea } from '../components/ui/textarea';
 const detailText = (error, fallback) => typeof error?.response?.data?.detail === 'string' ? error.response.data.detail : fallback;
 
 export default function MinisteriosPage() {
-  const { API, getAuthHeaders } = useAuth();
+  const { API, getAuthHeaders, user } = useAuth();
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ nombre: '', descripcion: '' });
@@ -60,6 +61,14 @@ export default function MinisteriosPage() {
           <div><p className="mb-2 text-xs font-semibold uppercase text-amber-700">Dominio central</p><h1 className="flex items-center gap-3 text-4xl font-bold text-slate-950 sm:text-5xl" data-testid="ministries-title"><Church className="h-9 w-9 text-amber-700" />Ministerios</h1><p className="mt-2 text-sm text-slate-600 sm:text-base">Un catálogo central; muchas Personas y funciones.</p></div>
           <div className="flex flex-col gap-2 sm:flex-row"><Button variant="outline" asChild><Link to="/directorio" data-testid="ministries-open-directory-link"><BriefcaseBusiness className="mr-2 h-4 w-4" />Abrir directorio</Link></Button><Button onClick={() => setOpen(true)} data-testid="create-ministry-button" className="bg-slate-900 text-white hover:bg-slate-800"><Plus className="mr-2 h-4 w-4" />Crear Ministerio</Button></div>
         </header>
+
+        {(isPastoralAuthority(user) || isGeneralCoordinator(user)) && (
+          <Link to="/parejas" className="flex items-center gap-4 rounded-2xl border border-[#E8E5DE] bg-white p-4 shadow-sm hover:border-[#b42324]" data-testid="ministries-couples-card">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#FBEAEA] text-[#b42324]"><Heart className="h-6 w-6" /></span>
+            <span className="min-w-0"><span className="block text-lg font-semibold text-slate-950">Ministerio de Parejas</span>
+              <span className="block text-sm text-slate-600">Todas las parejas de la iglesia, «Por unir» y unir esposo con esposa</span></span>
+          </Link>
+        )}
 
         {error ? <Alert variant="destructive" data-testid="ministries-error-alert"><AlertTitle>No pudimos cargar los Ministerios</AlertTitle><AlertDescription className="flex items-center justify-between gap-3"><span>{error}</span><Button variant="outline" size="sm" onClick={load} data-testid="ministries-retry-button"><RefreshCw className="mr-2 h-4 w-4" />Reintentar</Button></AlertDescription></Alert> : loading ? <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" data-testid="ministries-loading-state">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-56 rounded-lg" />)}</div> : items.length === 0 ? <div className="rounded-lg border border-dashed bg-white px-6 py-16 text-center" data-testid="ministries-empty-state"><Church className="mx-auto h-10 w-10 text-amber-700" /><p className="mt-4 font-semibold text-slate-900">Aún no hay Ministerios activos</p><Button className="mt-5 bg-slate-900" onClick={() => setOpen(true)} data-testid="ministries-empty-create-button">Crear el primero</Button></div> : <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" data-testid="ministries-catalog-grid">{items.map((item) => <MinistryCatalogCard key={item.ministry_id} ministry={item} onArchive={archive} />)}</div>}
 
