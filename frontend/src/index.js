@@ -8,6 +8,7 @@ import { installViewportVars } from "@/lib/visualViewport";
 import { captureInstallPrompt } from "@/lib/installPrompt";
 import { installSafeToast } from "@/lib/safeToast";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
+import { startUpdateWatcher } from "@/lib/appUpdate";
 
 // Teclado del celular: diálogos y hojas se ajustan al área visible real.
 installViewportVars();
@@ -42,6 +43,7 @@ try { window.localStorage.removeItem('venyve_display_scale'); } catch (storageEr
 document.documentElement.style.removeProperty('zoom');
 delete document.documentElement.dataset.displayScale;
 
+startUpdateWatcher();
 const root = ReactDOM.createRoot(document.getElementById("root"));
 root.render(
   <React.StrictMode>

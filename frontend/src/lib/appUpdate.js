@@ -1,0 +1,37 @@
+/* Mantener la app al día: el celular deja la app guardada en memoria y puede seguir mostrando una versión
+ * vieja por días (menús y permisos viejos). Cada vez que la app vuelve a primer plano, y cada 5 minutos,
+ * se compara el archivo principal publicado con el que está corriendo; si cambió, se recarga sola en ese
+ * momento (al volver a abrirla), sin perder la sesión. */
+const CHECK_MS = 5 * 60 * 1000;
+
+function currentMain() {
+  const script = Array.from(document.scripts).find((s) => /\/static\/js\/main\.[^/]+\.js/.test(s.src || ''));
+  return script ? new URL(script.src).pathname : null;
+}
+
+async function publishedMain() {
+  const res = await fetch(`/asset-manifest.json?t=${Date.now()}`, { cache: 'no-store' });
+  if (!res.ok) return null;
+  const body = await res.json();
+  return body?.files?.['main.js'] || null;
+}
+
+export function startUpdateWatcher() {
+  const running = currentMain();
+  if (!running || process.env.NODE_ENV !== 'production') return;
+  let pending = false;
+  let lastCheck = 0;
+  const check = async () => {
+    if (Date.now() - lastCheck < 30000) return;
+    lastCheck = Date.now();
+    try {
+      const published = await publishedMain();
+      if (published && published !== running) pending = true;
+    } catch { /* sin red: se intenta luego */ }
+    // Se recarga solo al volver a abrir la app (nunca en medio de algo que la persona está escribiendo).
+    if (pending && document.visibilityState === 'visible' && !document.querySelector('input:focus, textarea:focus')) window.location.reload();
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  window.addEventListener('focus', check);
+  setInterval(() => { if (document.visibilityState === 'hidden') check(); }, CHECK_MS);
+}
