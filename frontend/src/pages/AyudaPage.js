@@ -27,14 +27,15 @@ export function spokenText(data) {
   return data.fallback || '';
 }
 
-function speak(text) {
-  if (!canSpeak || !text) return;
+function speak(text, onEnd) {
+  if (!canSpeak || !text) { onEnd?.(); return; }
   window.speechSynthesis.cancel();
   const utterance = new window.SpeechSynthesisUtterance(text.slice(0, 1800));
   utterance.lang = 'es-ES';
   const voice = window.speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith('es'));
   if (voice) utterance.voice = voice;
   utterance.rate = 1;
+  if (onEnd) { utterance.onend = onEnd; utterance.onerror = onEnd; }
   window.speechSynthesis.speak(utterance);
 }
 
@@ -96,6 +97,9 @@ export default function AyudaPage() {
   const [voiceOn, setVoiceOn] = useState(() => { try { return localStorage.getItem('venyve.help.voice') !== 'off'; } catch { return true; } });
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef(null);
+  const [talking, setTalking] = useState(false); // modo conversación (manos libres)
+  const talkRef = useRef(false);
+  const startRef = useRef(null);
   const toggleVoice = () => { const next = !voiceOn; setVoiceOn(next); if (!next && canSpeak) window.speechSynthesis.cancel(); try { localStorage.setItem('venyve.help.voice', next ? 'on' : 'off'); } catch { /* sin almacenamiento */ } };
   const [openGroup, setOpenGroup] = useState(null);
   const [unanswered, setUnanswered] = useState([]);
@@ -118,16 +122,17 @@ export default function AyudaPage() {
     try {
       const res = await axios.post(`${API}/api/help/ask`, { question: value, context_path: fromPath || null }, getAuthHeaders());
       setThread((current) => [...current, { q: value, data: res.data }]);
-      if (voiceOn) speak(spokenText(res.data)); // contesta en voz alta
+      // Modo conversación: contesta en voz alta y vuelve a escuchar solo, como una llamada.
+      if (talkRef.current) speak(spokenText(res.data), () => { if (talkRef.current) startRef.current?.(); });
+      else if (voiceOn) speak(spokenText(res.data)); // contesta en voz alta
     } catch {
       setThread((current) => [...current, { q: value, data: { question_id: '', fallback: 'No pude buscar ahora. Revisa tu conexión e intenta otra vez.', related: [] } }]);
     } finally { setAsking(false); }
   }, [API, asking, fromPath, getAuthHeaders, voiceOn]);
 
   // Hablarle: el teléfono escucha y pregunta solo al terminar de hablar.
-  const listen = () => {
+  const startListening = () => {
     if (!Recognition) return;
-    if (listening) { recognitionRef.current?.stop(); return; }
     if (canSpeak) window.speechSynthesis.cancel();
     const rec = new Recognition();
     rec.lang = 'es-ES'; rec.interimResults = true; rec.maxAlternatives = 1;
@@ -137,9 +142,27 @@ export default function AyudaPage() {
       setQuestion(text);
       if (event.results[event.results.length - 1].isFinal) finalText = text;
     };
-    rec.onend = () => { setListening(false); if (finalText.trim()) ask(finalText); };
-    rec.onerror = () => setListening(false);
-    recognitionRef.current = rec; setListening(true); rec.start();
+    rec.onend = () => {
+      setListening(false);
+      if (finalText.trim()) ask(finalText);
+      else if (talkRef.current) setTimeout(() => { if (talkRef.current) startListening(); }, 400); // silencio: sigue escuchando
+    };
+    rec.onerror = (event) => { setListening(false); if (event?.error === 'not-allowed') { talkRef.current = false; setTalking(false); } };
+    recognitionRef.current = rec; setListening(true);
+    try { rec.start(); } catch { setListening(false); }
+  };
+  startRef.current = startListening;
+  // Al salir de la página se corta la conversación.
+  useEffect(() => () => { talkRef.current = false; recognitionRef.current?.stop?.(); if (canSpeak) window.speechSynthesis.cancel(); }, []);
+  const listen = () => { if (listening) { recognitionRef.current?.stop(); return; } startListening(); };
+  const toggleTalk = () => {
+    if (talkRef.current) {
+      talkRef.current = false; setTalking(false);
+      recognitionRef.current?.stop(); if (canSpeak) window.speechSynthesis.cancel();
+      return;
+    }
+    talkRef.current = true; setTalking(true);
+    speak('Hola, te escucho. ¿Qué quieres saber?', () => { if (talkRef.current) startListening(); });
   };
 
   const openArticle = async (id) => {
@@ -191,6 +214,11 @@ export default function AyudaPage() {
     </main>
 
     <form onSubmit={(e) => { e.preventDefault(); ask(question); }} className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 border-t border-[#E8E5DE] bg-white/95 px-3 py-3 backdrop-blur lg:bottom-0" data-testid="help-ask-form">
+      {Recognition && canSpeak && <div className="mx-auto mb-2 max-w-xl">
+        <button type="button" onClick={toggleTalk} className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold ${talking ? 'bg-[#b42324] text-white' : 'bg-[#C8A951] text-[#101D36]'}`} data-testid="help-talk">
+          {talking ? <><MicOff className="h-5 w-5" />{listening ? 'Te escucho… (toca para terminar)' : 'Hablando… (toca para terminar)'}</> : <><Mic className="h-5 w-5" />Conversar en vivo (manos libres)</>}
+        </button>
+      </div>}
       <div className="mx-auto flex max-w-xl gap-2">
         <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={listening ? "Te escucho…" : "Escribe o toca el micrófono y pregunta"} className="min-h-12 flex-1 rounded-xl border border-slate-300 px-3 text-base outline-none focus:border-[#C8A951]" aria-label="Escribe tu pregunta" data-testid="help-question-input" />
         {canSpeak && <button type="button" onClick={toggleVoice} className="flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-slate-300 text-[#101D36]" aria-label={voiceOn ? 'No leer las respuestas en voz alta' : 'Leer las respuestas en voz alta'} title={voiceOn ? 'Respuestas en voz alta: sí' : 'Respuestas en voz alta: no'} data-testid="help-voice-toggle">{voiceOn ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}</button>}
