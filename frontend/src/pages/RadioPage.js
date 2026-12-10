@@ -218,7 +218,7 @@ function ChannelManager({ radio }) {
   const { API, getAuthHeaders } = useAuth();
   const [editing, setEditing] = useState(null); // { channel_id?, name, all_church, members, speakers }
   const [busy, setBusy] = useState(false);
-  const channels = radio.churchChannels || [];
+  const channels = (radio.churchChannels || []).filter((ch) => !ch.ministry_id); // los de ministerio se administran dentro del ministerio
   const open = (ch) => setEditing(ch ? { channel_id: ch.channel_id, name: ch.name, all_church: ch.all_church, everyone_talks: ch.everyone_talks, members: ch.member_ids || [], speakers: ch.speaker_ids || [] }
     : { name: '', all_church: false, everyone_talks: false, members: [], speakers: [] });
   const save = async () => {

@@ -5,6 +5,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { MinistryAssignmentPanel } from '../components/ministries/MinistryAssignmentPanel';
+import { MinistryRadioCard } from '../components/ministries/MinistryRadioCard';
 import { MinistryMemberCard } from '../components/ministries/MinistryMemberCard';
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
@@ -57,6 +58,7 @@ export default function MinisterioDetailPage() {
           <div className="flex flex-wrap gap-2"><Badge variant="outline" className="border-slate-300 bg-white" data-testid="ministry-detail-people-count"><UsersRound className="mr-1 h-4 w-4" />{ministry.active_people_count} personas</Badge><Badge variant="outline" className={ministry.leadership_vacancy ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700'} data-testid="ministry-detail-leadership-status">{ministry.leadership_vacancy ? 'Liderazgo vacante' : 'Liderazgo activo'}</Badge></div>
         </header>
 
+        <MinistryRadioCard ministryId={ministryId} />
         {ministry.can_manage !== false && <MinistryAssignmentPanel ministryId={ministryId} roles={roles} API={API} getAuthHeaders={getAuthHeaders} onAssigned={load} />}
         <section><div className="mb-4 flex items-center gap-2"><UsersRound className="h-5 w-5 text-amber-700" /><h2 className="text-xl font-bold text-slate-950">Equipo ministerial</h2></div>{ministry.members.length === 0 ? <div className="rounded-lg border border-dashed bg-white px-6 py-14 text-center text-sm text-slate-500" data-testid="ministry-members-empty-state">Este Ministerio todavía no tiene Personas asignadas.</div> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="ministry-members-grid">{ministry.members.map((member) => <MinistryMemberCard key={member.assignment_id} member={member} onDeactivate={ministry.can_manage !== false ? deactivate : undefined} />)}</div>}</section>
       </div>

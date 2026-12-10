@@ -82,11 +82,39 @@ def is_radio_manager(user: dict) -> bool:
 
 
 async def church_channel(channel_id: str) -> Optional[dict]:
+    if channel_id.startswith(MINISTRY_PREFIX):
+        return await ministry_channel(channel_id)
     doc = await db.radio_channels.find_one({"channel_id": channel_id, "active": {"$ne": False}}, {"_id": 0})
     if not doc and channel_id in DEFAULT_CHANNELS:  # «Toda la iglesia» y «Canal libre» existen siempre
         doc = {"channel_id": channel_id, **DEFAULT_CHANNELS[channel_id], "member_ids": [], "speaker_ids": [], "active": True}
         await db.radio_channels.update_one({"channel_id": channel_id}, {"$setOnInsert": {**doc, "created_at": now_utc()}}, upsert=True)
     return doc
+
+
+MINISTRY_PREFIX = "ch-min-"
+
+
+async def ministry_channel(channel_id: str) -> Optional[dict]:
+    """Canal de un ministerio: lo escuchan solo sus integrantes; su líder lo administra."""
+    ministry_id = channel_id[len(MINISTRY_PREFIX):]
+    ministry = await db.ministry_catalog.find_one({"_id": ministry_id, "activo": True}, {"nombre": 1})
+    if not ministry:
+        return None
+    settings = await db.radio_channels.find_one({"channel_id": channel_id}, {"_id": 0}) or {}
+    from ministries import leadership_role_ids
+    leaders = set(await leadership_role_ids())
+    members, heads = set(), set()
+    async for a in db.ministry_assignments.find({"ministry_id": ministry_id, "activo": True}, {"_id": 0, "person_id": 1, "role_id": 1}):
+        members.add(a["person_id"])
+        if a["role_id"] in leaders:
+            heads.add(a["person_id"])
+    return {"channel_id": channel_id, "name": f"Radio {ministry['nombre']}", "ministry_id": ministry_id, "all_church": False,
+            "everyone_talks": settings.get("everyone_talks", True), "member_ids": sorted(members),
+            "speaker_ids": sorted(heads | set(settings.get("speaker_ids") or [])), "leader_ids": sorted(heads), "active": True}
+
+
+def can_manage_channel(channel: dict, user: dict) -> bool:
+    return is_radio_manager(user) or (bool(channel.get("ministry_id")) and user.get("person_id") in (channel.get("leader_ids") or []))
 
 
 def channel_can_talk(channel: dict, user: dict) -> bool:
@@ -283,7 +311,7 @@ async def my_channels(current_user: dict = Depends(get_current_user)):
     manager = is_radio_manager(current_user)
     person_id = current_user.get("person_id")
     items = []
-    async for ch in db.radio_channels.find({"active": {"$ne": False}}, {"_id": 0}).sort([("all_church", -1), ("name", 1)]):
+    async for ch in db.radio_channels.find({"active": {"$ne": False}, "ministry_id": {"$exists": False}}, {"_id": 0}).sort([("all_church", -1), ("name", 1)]):
         inside = ch.get("all_church") or person_id in (ch.get("member_ids") or []) or person_id in (ch.get("speaker_ids") or [])
         if not (inside or manager):
             continue
@@ -293,6 +321,16 @@ async def my_channels(current_user: dict = Depends(get_current_user)):
         if manager:
             item.update({"member_ids": await names_of(ch.get("member_ids") or []), "speaker_ids": await names_of(ch.get("speaker_ids") or [])})
         items.append(item)
+    if person_id:  # canales de los ministerios donde sirve
+        ministry_ids = await db.ministry_assignments.distinct("ministry_id", {"person_id": person_id, "activo": True})
+        for ministry_id in ministry_ids:
+            ch = await ministry_channel(f"{MINISTRY_PREFIX}{ministry_id}")
+            if not ch:
+                continue
+            room = ROOMS.get(ch["channel_id"])
+            items.append({"channel_id": ch["channel_id"], "name": ch["name"], "all_church": False, "everyone_talks": ch["everyone_talks"], "ministry_id": ministry_id,
+                          "can_talk": channel_can_talk(ch, current_user), "online": room.presence()["count"] if room else 0, "members": len(ch["member_ids"]),
+                          "can_manage": can_manage_channel(ch, current_user)})
     return {"items": items, "can_manage": manager}
 
 
@@ -311,6 +349,8 @@ async def create_channel(payload: ChannelInput, current_user: dict = Depends(get
 async def update_channel(channel_id: str, payload: ChannelInput, current_user: dict = Depends(get_current_user)):
     if not is_radio_manager(current_user):
         raise HTTPException(status_code=403, detail="Solo la pastora o la coordinación cambia los canales")
+    if channel_id.startswith(MINISTRY_PREFIX):
+        raise HTTPException(status_code=409, detail="El canal de un ministerio se administra dentro del ministerio")
     await church_channel(channel_id)
     update = {"name": payload.name.strip(), "everyone_talks": payload.everyone_talks, "member_ids": sorted(set(payload.member_ids)), "speaker_ids": sorted(set(payload.speaker_ids)), "updated_at": now_utc()}
     if channel_id != CHURCH_CHANNEL:
@@ -329,12 +369,48 @@ def is_radio_manager_cached(member) -> bool:
     return getattr(member, "manager", False)
 
 
+class MinistryChannelInput(BaseModel):
+    everyone_talks: bool = True
+    speaker_ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+@router.get("/ministry/{ministry_id}", response_model=dict)
+async def get_ministry_channel(ministry_id: str, current_user: dict = Depends(get_current_user)):
+    ch = await ministry_channel(f"{MINISTRY_PREFIX}{ministry_id}")
+    if not ch:
+        raise HTTPException(status_code=404, detail="Ministerio no encontrado")
+    if not (current_user.get("person_id") in ch["member_ids"] or is_radio_manager(current_user)):
+        raise HTTPException(status_code=403, detail="Este canal es solo para los integrantes del ministerio")
+    room = ROOMS.get(ch["channel_id"])
+    extra = [pid for pid in ch["speaker_ids"] if pid not in ch["leader_ids"]]
+    return {"channel_id": ch["channel_id"], "name": ch["name"], "everyone_talks": ch["everyone_talks"], "members": len(ch["member_ids"]),
+            "online": room.presence()["count"] if room else 0, "can_manage": can_manage_channel(ch, current_user), "speaker_ids": await names_of(extra)}
+
+
+@router.put("/ministry/{ministry_id}", response_model=dict)
+async def set_ministry_channel(ministry_id: str, payload: MinistryChannelInput, current_user: dict = Depends(get_current_user)):
+    channel_id = f"{MINISTRY_PREFIX}{ministry_id}"
+    ch = await ministry_channel(channel_id)
+    if not ch:
+        raise HTTPException(status_code=404, detail="Ministerio no encontrado")
+    if not can_manage_channel(ch, current_user):
+        raise HTTPException(status_code=403, detail="Solo el líder del ministerio, la pastora o la coordinación administra este canal")
+    await db.radio_channels.update_one({"channel_id": channel_id}, {"$set": {"channel_id": channel_id, "ministry_id": ministry_id, "everyone_talks": payload.everyone_talks,
+                                                                            "speaker_ids": sorted(set(payload.speaker_ids)), "active": True, "updated_at": now_utc()}}, upsert=True)
+    fresh = await ministry_channel(channel_id)
+    room = ROOMS.get(channel_id)
+    if room:
+        for m in room.members.values():
+            m.can_talk = fresh["everyone_talks"] or is_radio_manager_cached(m) or m.person_id in fresh["speaker_ids"]
+    return {"ok": True}
+
+
 @router.delete("/channels/{channel_id}", response_model=dict)
 async def delete_channel(channel_id: str, current_user: dict = Depends(get_current_user)):
     if not is_radio_manager(current_user):
         raise HTTPException(status_code=403, detail="Solo la pastora o la coordinación borra canales")
-    if channel_id in DEFAULT_CHANNELS:
-        raise HTTPException(status_code=409, detail="Los canales «Toda la iglesia» y «Canal libre» no se borran")
+    if channel_id in DEFAULT_CHANNELS or channel_id.startswith(MINISTRY_PREFIX):
+        raise HTTPException(status_code=409, detail="Este canal no se borra (los de toda la iglesia y los de cada ministerio existen siempre)")
     await db.radio_channels.update_one({"channel_id": channel_id}, {"$set": {"active": False, "updated_at": now_utc()}})
     return {"ok": True}
 
