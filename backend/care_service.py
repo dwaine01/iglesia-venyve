@@ -47,7 +47,8 @@ def is_care_authority(user: dict) -> bool:
 
 
 def has_care_entry(user: dict) -> bool:
-    return is_care_authority(user) or has_capability(user, CARE_ASSIGNED_READ)
+    """Cuidado pastoral es solo de la pastora (decisión de la iglesia): ningún líder ve el módulo."""
+    return is_global_pastoral_authority(user)
 
 
 async def validate_person(db, person_id: str) -> dict:

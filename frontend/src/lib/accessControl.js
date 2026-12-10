@@ -125,7 +125,8 @@ export const canIssueDedicationCertificates = (user) => (
 export const canViewOperations = (user) => Boolean(user) && (isPastoralAuthority(user) || hasCapability(user, 'operations.view'));
 export const canManageOperations = (user) => isPastoralAuthority(user) || hasCapability(user, 'operations.manage');
 export const canCheckInOperations = (user) => canManageOperations(user) || hasCapability(user, 'operations.checkin');
-export const canViewCare = (user) => Boolean(user) && (isPastoralAuthority(user) || hasAnyCapability(user, ['care.assigned.read', 'care.manage']));
+// Cuidado pastoral: solo la pastora (ningún líder ni la coordinación ve el módulo).
+export const canViewCare = (user) => Boolean(user) && isPastoralAuthority(user);
 export const canManageCare = (user) => isPastoralAuthority(user) || hasCapability(user, 'care.manage');
 export const canReadCareVault = (user) => isPastoralAuthority(user) || hasCapability(user, 'care.confidential.read');
 
