@@ -27,7 +27,7 @@ AREA_LINKS = {"direccion": "/liderazgo", "finanzas": "/finanzas", "consolidacion
 def area_health(leaders: list[dict]) -> tuple[str, Optional[float]]:
     if not leaders:
         return "red", None  # sin responsable asignado (falta la estructura, como una Puerta sin encargado)
-    values = [x["overall"] for x in leaders if x.get("overall") is not None and x.get("color") != "none"]
+    values = [x["overall"] for x in leaders if x.get("overall") is not None and x.get("color") not in ("none", "pending")]
     if not values:
         return "none", None
     avg = round(sum(values) / len(values), 1)
@@ -102,7 +102,7 @@ async def leader_areas(current_user: dict = Depends(get_current_user)):
             state = person_state(progress.get(pid))
             leaders.append({"person_id": pid, "name": names.get(pid) or "Persona", "role": role,
                             "overall": p.get("overall"), "band": p.get("band"), "color": state})
-        leaders.sort(key=lambda x: ({"red": 0, "yellow": 1, "green": 2}.get(x["color"], 3), x["name"]))
+        leaders.sort(key=lambda x: ({"red": 0, "yellow": 1, "pending": 2, "green": 3}.get(x["color"], 4), x["name"]))
         health, avg = area_health(leaders)
         out.append({"key": r["key"], "kind": r["kind"], "name": r["name"], "link": r["link"], "leaders": leaders, "overall": avg, "health": health,
                     "note": "Sin responsable asignado" if not leaders else None, "extra": r["extra"]})

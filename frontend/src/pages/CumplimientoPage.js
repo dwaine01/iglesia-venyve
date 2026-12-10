@@ -10,13 +10,15 @@ import { apiErrorMessage } from '../lib/apiErrors';
 const STATUS = {
   red: { label: 'Atrasado', icon: AlertOctagon, text: 'text-[#b42324]', bg: 'bg-[#fdecec]', border: 'border-[#dc3c3d]' },
   yellow: { label: 'Atención', icon: TriangleAlert, text: 'text-[#8a5a00]', bg: 'bg-[#fff6dd]', border: 'border-[#fbb315]' },
-  green: { label: 'Al día', icon: CheckCircle2, text: 'text-[#067a19]', bg: 'bg-[#e8f8eb]', border: 'border-[#0aac23]' },
+  green: { label: 'Cumplió', icon: CheckCircle2, text: 'text-[#067a19]', bg: 'bg-[#e8f8eb]', border: 'border-[#0aac23]' },
+  pending: { label: 'Por entregar', icon: CircleDashed, text: 'text-[#3d4a63]', bg: 'bg-[#eef1f6]', border: 'border-[#9aa7bd]' },
   none: { label: 'Sin tareas aún', icon: CircleDashed, text: 'text-slate-600', bg: 'bg-slate-100', border: 'border-slate-300' },
 };
 const TILE_HELP = {
   red: 'Tienen algo vencido',
   yellow: 'Entregaron tarde o justificaron',
-  green: 'Tienen tareas y todo al día',
+  green: 'Ya entregaron o hicieron lo que les tocaba',
+  pending: 'Les toca y están a tiempo, pero todavía no han hecho nada',
   none: 'Todavía no se les ha asignado nada',
 };
 const ITEM_STATUS = { overdue: 'Vencido', excused: 'Justificado', not_done: 'Dijo que no lo hizo', red: 'Rojo', yellow: 'Amarillo', stalled: 'Parado (7 días sin actividad)', no_next: 'Sin próxima acción' };
@@ -61,7 +63,8 @@ function PersonCard({ row }) {
             <Chip n={row.exams.reinforce} label="examen por reforzar" />
             <Chip n={row.forms.excused + row.work.excused} label="justificados" />
             <Chip n={row.visits.yellow} label="seguimientos en amarillo" />
-            {row.color === 'green' && <span className="text-xs text-slate-500">Todo entregado y al día</span>}
+            {row.color === 'green' && <span className="text-xs text-slate-500">Cumplió: entregó o hizo lo que le tocaba</span>}
+            {row.color === 'pending' && <span className="text-xs text-slate-500">Le toca y está a tiempo, pero todavía no ha entregado ni hecho nada</span>}
             {row.color === 'none' && <span className="text-xs text-slate-500">Todavía no tiene formularios, seguimientos, Consolidación, trabajos ni exámenes asignados</span>}
           </div>
         </div>
@@ -76,6 +79,8 @@ function PersonCard({ row }) {
             <div className="rounded-lg bg-[#F8F6F0] p-2"><b className="block text-lg text-[#101D36]">{row.requests.overdue}</b>pedidos vencidos</div>
           </div>
           <ItemList title="Formularios del calendario" items={row.forms.items} render={(i) => <><b>{i.form_code}</b> {i.title} · {i.period_label}{i.ctx_label ? ` · ${i.ctx_label}` : ''} · <span className={i.status === 'overdue' ? 'font-semibold text-[#b42324]' : 'text-[#8a5a00]'}>{ITEM_STATUS[i.status]}</span> (vencía {fmtDay(i.due)})</>} />
+          <ItemList title="Lo que ya entregó" items={row.forms.done_items || []} render={(i) => <><b>{i.form_code}</b> {i.title} · {i.period_label}{i.late ? ' · entregado tarde' : ''}</>} />
+          <ItemList title="Le toca entregar (todavía a tiempo)" items={row.forms.pending_items || []} render={(i) => <><b>{i.form_code}</b> {i.title} · {i.period_label} · vence {fmtDay(i.due)}</>} />
           <ItemList title="Formularios que le pidieron" items={row.requests.items} render={(i) => <><b>{i.form_code}</b> {i.title} · vencía {fmtDay(i.due)}{i.requested_by ? ` · lo pidió ${i.requested_by}` : ''}</>} />
           <ItemList title="Seguimiento a personas" items={row.visits.items} render={(i) => <><b>{i.name}</b> · <span className={i.color === 'red' ? 'font-semibold text-[#b42324]' : 'text-[#8a5a00]'}>{ITEM_STATUS[i.color]}</span> · {i.reason}</>} />
           <ItemList title="Consolidación y Mi Trabajo" items={row.consolidation.items} render={(i) => <><b>{i.title}</b> · {KIND[i.kind] || i.kind}{i.stage ? ` (${i.stage})` : ''} · <span className={i.status === 'no_next' ? 'text-[#8a5a00]' : 'font-semibold text-[#b42324]'}>{ITEM_STATUS[i.status]}</span>{i.next_action ? ` · ${i.next_action}` : ''}{i.due ? ` · ${fmtDay(i.due)}` : ''}</>} />
@@ -89,7 +94,7 @@ function PersonCard({ row }) {
 }
 
 const FILTERS = [
-  ['behind', 'Atrasados'], ['on_time', 'Al día'], ['no_tasks', 'Sin tareas aún'], ['forms', 'Formularios'], ['visits', 'Seguimiento'], ['consolidation', 'Consolidación'], ['exams', 'Exámenes'], ['work', 'Trabajos'], ['all', 'Todos'],
+  ['behind', 'Atrasados'], ['on_time', 'Cumplieron'], ['pending', 'Por entregar'], ['no_tasks', 'Sin tareas aún'], ['forms', 'Formularios'], ['visits', 'Seguimiento'], ['consolidation', 'Consolidación'], ['exams', 'Exámenes'], ['work', 'Trabajos'], ['all', 'Todos'],
 ];
 
 export default function CumplimientoPage() {
@@ -115,6 +120,7 @@ export default function CumplimientoPage() {
       if (q && !fold(`${row.name} ${row.groups.join(' ')}`).includes(q)) return false;
       if (filter === 'behind') return row.color === 'red' || row.color === 'yellow';
       if (filter === 'on_time') return row.color === 'green';
+      if (filter === 'pending') return row.color === 'pending';
       if (filter === 'no_tasks') return row.color === 'none';
       if (filter === 'forms') return row.forms.overdue + row.forms.excused + row.requests.overdue > 0;
       if (filter === 'visits') return row.visits.red + row.visits.yellow > 0;
@@ -142,8 +148,8 @@ export default function CumplimientoPage() {
           <section className="rounded-2xl bg-white p-3 text-sm text-slate-700 shadow-sm">
             Aquí ves a <b>{t.people}</b> responsables (líderes, mentores, encargados e integrantes de grupos frontales). Cada uno está en una sola casilla según lo que se le asignó: formularios, pedidos, seguimiento a personas, Consolidación, trabajos y exámenes.
           </section>
-          <section className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="acc-totals">
-            {[['red', 'behind'], ['yellow', 'behind'], ['green', 'on_time'], ['none', 'no_tasks']].map(([color, f]) => { const s = STATUS[color]; const Icon = s.icon; return (
+          <section className="grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="acc-totals">
+            {[['red', 'behind'], ['yellow', 'behind'], ['pending', 'pending'], ['green', 'on_time'], ['none', 'no_tasks']].map(([color, f]) => { const s = STATUS[color]; const Icon = s.icon; return (
               <button type="button" key={color} onClick={() => setFilter(f)} className={`rounded-2xl border-2 bg-white p-3 text-left ${s.border}`}>
                 <span className={`flex items-center gap-1 text-xs font-bold ${s.text}`}><Icon className="h-4 w-4" />{s.label}</span>
                 <b className="mt-1 block text-3xl text-[#101D36]">{t[color] ?? 0}</b><span className="text-xs text-slate-500">{TILE_HELP[color]}</span>

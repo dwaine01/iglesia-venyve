@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { AlertOctagon, ArrowLeft, Briefcase, CheckCircle2, ChevronRight, CircleDashed, HeartHandshake, Home, Loader2, Network, TriangleAlert, Users } from 'lucide-react';
+import { AlertOctagon, ArrowLeft, Briefcase, CheckCircle2, ChevronRight, CircleDashed, Clock3, HeartHandshake, Home, Loader2, Network, TriangleAlert, Users } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
@@ -9,12 +9,13 @@ import { ProgressCard } from '../components/progress/ProgressCard';
 
 // Salud con ícono y texto (nunca solo color).
 const HEALTH = {
-  green: { label: 'Va bien', icon: CheckCircle2, cls: 'bg-[#e8f8eb] text-[#067a19]', border: 'border-[#0aac23]' },
+  green: { label: 'Cumplió', icon: CheckCircle2, cls: 'bg-[#e8f8eb] text-[#067a19]', border: 'border-[#0aac23]' },
   yellow: { label: 'Atención', icon: TriangleAlert, cls: 'bg-[#fff6dd] text-[#8a5a00]', border: 'border-[#fbb315]' },
   red: { label: 'Necesita ayuda', icon: AlertOctagon, cls: 'bg-[#fdecec] text-[#b42324]', border: 'border-[#dc3c3d]' },
+  pending: { label: 'Por entregar', icon: Clock3, cls: 'bg-[#eef1f6] text-[#3d4a63]', border: 'border-[#9aa7bd]' },
   none: { label: 'Sin tareas aún', icon: CircleDashed, cls: 'bg-slate-100 text-slate-600', border: 'border-slate-300' },
 };
-const SEG = { green: '#0aac23', yellow: '#fbb315', red: '#dc3c3d', none: '#cbd5e1' };
+const SEG = { green: '#0aac23', pending: '#9aa7bd', yellow: '#fbb315', red: '#dc3c3d', none: '#e2e8f0' };
 
 function HealthBadge({ health }) {
   const h = HEALTH[health] || HEALTH.none; const Icon = h.icon;
@@ -24,14 +25,15 @@ function HealthBadge({ health }) {
 // Barra apilada: cuántas personas van bien / atención / necesitan ayuda (con números visibles).
 function PeopleBar({ counts, total }) {
   if (!total) return <p className="text-xs text-slate-500">Sin integrantes todavía</p>;
-  const parts = ['green', 'yellow', 'red', 'none'].filter((k) => counts[k] > 0);
+  const parts = ['green', 'pending', 'yellow', 'red', 'none'].filter((k) => counts[k] > 0);
   return (
     <div>
-      <div className="flex h-3 gap-[2px] overflow-hidden rounded-full" role="img" aria-label={`${counts.green} van bien, ${counts.yellow} en atención, ${counts.red} necesitan ayuda, ${counts.none || 0} sin tareas aún`}>
+      <div className="flex h-3 gap-[2px] overflow-hidden rounded-full" role="img" aria-label={`${counts.green} cumplieron, ${counts.pending || 0} por entregar, ${counts.yellow} en atención, ${counts.red} necesitan ayuda, ${counts.none || 0} sin tareas aún`}>
         {parts.map((k) => <div key={k} style={{ width: `${(100 * counts[k]) / total}%`, background: SEG[k] }} className="h-3 first:rounded-l-full last:rounded-r-full" />)}
       </div>
       <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-600">
-        <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3 text-[#067a19]" />{counts.green} bien</span>
+        <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3 text-[#067a19]" />{counts.green} cumplieron</span>
+        {counts.pending > 0 && <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3 text-[#3d4a63]" />{counts.pending} por entregar</span>}
         <span className="inline-flex items-center gap-1"><TriangleAlert className="h-3 w-3 text-[#8a5a00]" />{counts.yellow} atención</span>
         <span className="inline-flex items-center gap-1"><AlertOctagon className="h-3 w-3 text-[#b42324]" />{counts.red} necesitan ayuda</span>
         {counts.none > 0 && <span className="inline-flex items-center gap-1"><CircleDashed className="h-3 w-3 text-slate-500" />{counts.none} sin tareas aún</span>}
@@ -195,7 +197,7 @@ export default function LideresPage() {
         </section>}
         {data?.whole_church && !groupId && <OtherLeaders />}
         {data && !data.groups.length && !data.members.length && !(data.cells || []).length && <p className="rounded-2xl bg-white p-4 text-slate-600">No hay equipos para mostrar.</p>}
-        <p className="text-xs text-slate-500">El porcentaje de cada equipo es cuánta de su gente con tareas está al día: quien no tiene nada vencido cuenta completo, quien tiene algo tarde cuenta la mitad y quien tiene algo vencido no cuenta. Quien todavía no tiene tareas sale en gris («sin tareas aún») y no cuenta ni a favor ni en contra. Rojo: menos de 70% o un tercio del equipo necesita ayuda. Amarillo: menos de 80% o alguien necesita ayuda. Al tocar una persona ves su avance completo (exámenes, formularios, seguimiento, Consolidación y trabajos). Una célula activa sin reporte B-02 en 14 días sale en rojo. En ministerios y departamentos, la salud sale del avance de sus líderes; si no tiene líder asignado, sale en rojo.</p>
+        <p className="text-xs text-slate-500">El porcentaje de cada equipo es cuánta de su gente con tareas ya cumplió: quien entregó o hizo lo que le tocaba (y no tiene nada vencido) cuenta completo, quien tiene algo tarde cuenta la mitad, y no cuentan quien tiene algo vencido ni quien está «por entregar» (le toca y todavía está a tiempo, pero no ha hecho nada). Quien todavía no tiene tareas sale aparte («sin tareas aún») y no cuenta ni a favor ni en contra. Rojo: menos de 70% o un tercio del equipo necesita ayuda. Amarillo: menos de 80% o alguien necesita ayuda. Al tocar una persona ves su avance completo (exámenes, formularios, seguimiento, Consolidación y trabajos). Una célula activa sin reporte B-02 en 14 días sale en rojo. En ministerios y departamentos, la salud sale del avance de sus líderes; si no tiene líder asignado, sale en rojo.</p>
       </main>
     </div>
   );

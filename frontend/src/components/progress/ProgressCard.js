@@ -58,6 +58,18 @@ export function ProgressCard({ personId, title }) {
         ))}</ul>
         <p className="mt-1 text-[11px] text-slate-500">Cada examen: 20 por presentarlo + 20 por hacerlo a tiempo + 60 × la nota.</p>
       </div>}
+      {row && (row.forms.done_items?.length > 0 || row.visits.green > 0 || row.work.done > 0) && <div className="mt-3 rounded-xl bg-[#e8f8eb] p-3 text-sm text-[#067a19]">
+        <p className="flex items-center gap-1 font-semibold"><CheckCircle2 className="h-4 w-4" />{own ? 'Lo que ya hiciste' : 'Lo que ya hizo'}</p>
+        <ul className="mt-1 list-disc pl-5">
+          {(row.forms.done_items || []).map((i, n) => <li key={`f${n}`}>Entregó {i.form_code} · {i.period_label}{i.late ? ' (tarde)' : ''}</li>)}
+          {row.visits.green > 0 && <li>{row.visits.green} persona(s) con seguimiento al día</li>}
+          {row.work.done > 0 && <li>{row.work.done} trabajo(s) hecho(s)</li>}
+        </ul>
+      </div>}
+      {row?.forms.pending_items?.length > 0 && <div className="mt-3 rounded-xl bg-[#eef1f6] p-3 text-sm text-[#3d4a63]">
+        <p className="flex items-center gap-1 font-semibold"><Clock className="h-4 w-4" />{own ? 'Te toca entregar (todavía a tiempo)' : 'Le toca entregar (todavía a tiempo)'}</p>
+        <ul className="mt-1 list-disc pl-5">{row.forms.pending_items.map((i, n) => <li key={n}>{i.form_code} · {i.period_label}</li>)}</ul>
+      </div>}
       {pending.length > 0 && <div className="mt-3 rounded-xl bg-[#fff6dd] p-3 text-sm text-[#8a5a00]">
         <p className="flex items-center gap-1 font-semibold"><TriangleAlert className="h-4 w-4" />{own ? 'Te falta' : 'Le falta'}</p>
         <ul className="mt-1 list-disc pl-5">{pending.map(([n, label]) => <li key={label}>{n} {label}</li>)}</ul>

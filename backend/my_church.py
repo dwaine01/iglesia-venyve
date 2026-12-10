@@ -206,8 +206,9 @@ async def compute_raw() -> dict:
         no_tasks = states.count("none")
         S["leaders_on_time"] = measured("Líderes al día", "/cumplimiento",
                                         "Responsables con tareas (líderes, mentores, encargados) que las tienen al día: reportes, seguimiento, consolidación, trabajos y exámenes.",
-                                        {"green": states.count("green"), "yellow": states.count("yellow"), "red": states.count("red")}, ("al día", "algo tarde", "con tareas vencidas"),
-                                        [f"{tot['forms_overdue']} reportes vencidos", f"{tot['work_overdue']} trabajos sin hacer", f"{tot['exams_overdue']} exámenes sin presentar", f"{no_tasks} sin tareas aún"], "responsables")
+                                        {"green": states.count("green"), "yellow": states.count("yellow") + states.count("pending"), "red": states.count("red")},
+                                        ("cumplieron", "por entregar o algo tarde", "con tareas vencidas"),
+                                        [f"{states.count('pending')} por entregar (a tiempo, sin hacer nada todavía)", f"{tot['forms_overdue']} reportes vencidos", f"{tot['work_overdue']} trabajos sin hacer", f"{tot['exams_overdue']} exámenes sin presentar", f"{no_tasks} sin tareas aún"], "responsables")
     except Exception:  # noqa: BLE001
         logger.exception("Mi iglesia: cumplimiento")
 

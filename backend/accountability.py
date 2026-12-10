@@ -34,7 +34,7 @@ def aware(value) -> Optional[datetime]:
 def blank(pid: str) -> dict:
     return {
         "person_id": pid, "name": None, "groups": [],
-        "forms": {"overdue": 0, "excused": 0, "late": 0, "delivered": 0, "expected": 0, "pending": 0, "items": []},
+        "forms": {"overdue": 0, "excused": 0, "late": 0, "delivered": 0, "expected": 0, "pending": 0, "items": [], "done_items": [], "pending_items": []},
         "requests": {"overdue": 0, "items": []},
         "visits": {"red": 0, "yellow": 0, "green": 0, "total": 0, "items": []},
         "work": {"overdue": 0, "not_done": 0, "excused": 0, "done": 0, "items": []},
@@ -50,8 +50,9 @@ def has_tasks(row: dict) -> bool:
 
 
 def classify_person(row: dict) -> tuple[str, int]:
-    """red: algo vencido · yellow: algo tarde o justificado · green: tiene tareas y todo al día ·
-    none: todavía no tiene nada asignado que medir (no se cuenta como «al día»)."""
+    """red: algo vencido · yellow: algo tarde o justificado · green: cumplió (entregó o hizo algo y nada vencido) ·
+    pending: le toca y está a tiempo, pero todavía no ha hecho nada (no cuenta como «bien») ·
+    none: todavía no tiene nada asignado que medir."""
     if not has_tasks(row):
         return "none", 0
     c = row["consolidation"]
@@ -61,7 +62,12 @@ def classify_person(row: dict) -> tuple[str, int]:
         return "red", red * 10 + yellow
     if yellow:
         return "yellow", yellow
-    return "green", 0
+    # Verde = CUMPLIÓ: ya entregó o hizo algo de lo que le tocaba. Tener tareas a tiempo sin haber
+    # hecho nada todavía no es «bien»: es «por entregar» (gris).
+    done = row["forms"]["delivered"] + row["visits"]["green"] + row["work"]["done"] + row["exams"]["passed"]
+    if done:
+        return "green", 0
+    return "pending", 0
 
 
 @router.get("", response_model=dict)
@@ -94,6 +100,8 @@ async def build(scope: Optional[set], current_user: dict) -> dict:
                     r = row(pid)
                     if r:
                         r["forms"]["pending"] += 1
+                        r["forms"]["pending_items"].append({"form_code": item["form_code"], "title": FORMS_BY_CODE[item["form_code"]]["title"],
+                                                            "period_label": item["period_label"], "due": item["due"]})
                 continue
             for pid in item["people"]:
                 r = row(pid)
@@ -103,6 +111,8 @@ async def build(scope: Optional[set], current_user: dict) -> dict:
                 f["expected"] += 1
                 if item["status"] in ("on_time", "late"):
                     f["delivered"] += 1
+                    f["done_items"].append({"form_code": item["form_code"], "title": FORMS_BY_CODE[item["form_code"]]["title"], "period_label": item["period_label"],
+                                            "late": item["status"] == "late"})
                 if item["status"] in ("overdue", "excused", "late"):
                     f[item["status"]] += 1
                 if item["status"] in ("overdue", "excused"):
@@ -283,12 +293,13 @@ async def build(scope: Optional[set], current_user: dict) -> dict:
         r["groups"] = by_person.get(pid, [])
         r["color"], r["weight"] = classify_person(r)
         rows.append(r)
-    order = {"red": 0, "yellow": 1, "green": 2, "none": 3}
+    order = {"red": 0, "yellow": 1, "pending": 2, "green": 3, "none": 4}
     rows.sort(key=lambda item: (order[item["color"]], -item["weight"], item["name"]))
 
     totals = {
         "people": len(rows), "red": sum(1 for r in rows if r["color"] == "red"), "yellow": sum(1 for r in rows if r["color"] == "yellow"),
-        "green": sum(1 for r in rows if r["color"] == "green"), "none": sum(1 for r in rows if r["color"] == "none"),
+        "green": sum(1 for r in rows if r["color"] == "green"), "pending": sum(1 for r in rows if r["color"] == "pending"),
+        "none": sum(1 for r in rows if r["color"] == "none"),
         "forms_overdue": sum(r["forms"]["overdue"] for r in rows), "requests_overdue": sum(r["requests"]["overdue"] for r in rows),
         "visits_red": sum(r["visits"]["red"] for r in rows), "work_overdue": sum(r["work"]["overdue"] + r["work"]["not_done"] for r in rows),
         "exams_overdue": sum(r["exams"]["overdue"] for r in rows), "exams_reinforce": sum(r["exams"]["reinforce"] for r in rows),
@@ -465,10 +476,11 @@ def person_state(p: Optional[dict]) -> str:
 def summarize(person_ids: list[str], progress: dict) -> dict:
     """Salud de un grupo = cuánta de su gente CON TAREAS está al día: verdes cuentan completo,
     amarillos la mitad, rojos nada. Quien aún no tiene tareas va aparte («sin tareas aún»)."""
-    counts = {"red": 0, "yellow": 0, "green": 0, "none": 0}
+    counts = {"red": 0, "yellow": 0, "green": 0, "pending": 0, "none": 0}
     for pid in person_ids:
         counts[person_state(progress.get(pid))] += 1
-    measured = counts["green"] + counts["yellow"] + counts["red"]
+    # «Por entregar» cuenta como medido pero no suma: solo lo cumplido sube el porcentaje.
+    measured = counts["green"] + counts["yellow"] + counts["red"] + counts["pending"]
     overall = round(100 * (counts["green"] + 0.5 * counts["yellow"]) / measured, 1) if measured else None
     return {"overall": overall, "counts": counts, "total": len(person_ids), "measured": measured, "health": health_of(overall, counts, measured)}
 
@@ -557,7 +569,7 @@ async def leaders_tree(group_id: Optional[str] = None, current_user: dict = Depe
         members = [m for m in await db.front_group_assignments.distinct("person_id", {"front_group_id": group_id, "active": True}) if m]
         names = await person_names(set(members))
         member_rows = sorted([{**(progress.get(pid) or {"person_id": pid, "overall": None, "band": None}), "color": person_state(progress.get(pid)), "name": names.get(pid) or "Persona"} for pid in members],
-                             key=lambda x: ({"red": 0, "yellow": 1, "green": 2, "none": 3}[x["color"]], x["overall"] if x["overall"] is not None else 101))
+                             key=lambda x: ({"red": 0, "yellow": 1, "pending": 2, "green": 3, "none": 4}[x["color"]], x["overall"] if x["overall"] is not None else 101))
         cells = await db.cells.find({"front_group_id": group_id, "status": {"$in": ["planned", "active", "paused"]}}, {"_id": 0}).to_list(100)
         parent = group.get("parent_group_id")
         if parent and whole:
