@@ -690,6 +690,8 @@ from couples import router as couples_router
 app.include_router(couples_router)
 from person_functions import router as person_functions_router
 app.include_router(person_functions_router)
+from precell_work import router as precell_router
+app.include_router(precell_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog

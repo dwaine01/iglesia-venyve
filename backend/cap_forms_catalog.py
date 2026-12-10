@@ -100,7 +100,7 @@ FORMS = [
         F("contexto", "multiselect", "3. Contexto de la actividad", opts=["Comunidad", "Trabajo", "Iglesia", "Célula", "Ministerio"]),
         # Evangelismo casa por casa para una célula o precélula: sigue siendo trabajo PERSONAL (cada quien reporta lo suyo).
         F("dias_salida", "multiselect", "Días que salí a evangelizar", opts=DAYS),
-        F("celula", "cell", "Célula o precélula para la que invité (si aplica)"),
+        F("celula", "cell", "Célula o precélula para la que invité (su líder y su supervisión reciben este reporte)"),
         F("lugar_celula", "text", "Casa de la reunión a la que invité: dirección y anfitrión (si aplica)"),
         F("calles", "textarea", "Calles y sectores que recorrí"),
         F("casas", "number", "Casas que toqué"),

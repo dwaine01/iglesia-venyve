@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
 import { PersonSearch } from '../components/cells/PersonSearch';
 import { CellDeleteControl } from '../components/cells/CellDeleteControl';
+import { PrecellWeekCard } from '../components/cells/PrecellWeekCard';
 import { CellStatus } from './MisCelulasPage';
 
 const ROLE = { leader: 'Líder', host: 'Anfitrión', member: 'Integrante', assistant: 'Colíder' };
@@ -139,6 +140,7 @@ export default function MiCelulaDetallePage() {
           </div>}
           {cell.status === 'planned' && !isManager && <p className="mt-3 rounded-xl bg-[#fff6dd] p-3 text-sm text-[#8a5a00]">Según el Manual CAP (B-01), la pastora o la coordinación general aprueban la apertura. Mientras tanto ya puedes agregar integrantes y reportar reuniones.</p>}
         </section>
+        <PrecellWeekCard cellId={cell.cell_id} />
 
         <section className="space-y-2 rounded-2xl bg-white p-4 shadow-sm" data-testid="cell-reports">
           <h2 className="flex items-center gap-2 text-lg font-bold text-[#101D36]"><ClipboardList className="h-5 w-5 text-[#9A7A2F]" />Reportar lo que pasó</h2>

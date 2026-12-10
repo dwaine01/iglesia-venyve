@@ -272,7 +272,9 @@ async def load_submission(submission_id: str, user: dict, write: bool = False) -
         raise HTTPException(status_code=404, detail="Formulario no encontrado")
     mine = doc["author_user_id"] == user["user_id"]
     if not mine and not is_manager(user):
-        raise HTTPException(status_code=403, detail="Este formulario no es tuyo")
+        from precell_work import can_read_precell
+        if write or not await can_read_precell(user, doc):  # el líder/supervisión de la célula lee el trabajo de precélula
+            raise HTTPException(status_code=403, detail="Este formulario no es tuyo")
     if write and (not mine or doc["status"] not in ("draft", "returned")):
         raise HTTPException(status_code=409, detail="Este formulario ya fue enviado; solo se puede corregir si la coordinación lo devuelve")
     return doc
@@ -567,6 +569,11 @@ async def start_submission(payload: StartInput, current_user: dict = Depends(get
     now = now_utc()
     submission_id = str(uuid4())
     answers = {**dict((request or {}).get("prefill") or {}), **clean_answers(form, payload.prefill or {})}
+    if form["code"] == "B-002" and not answers.get("celula") and current_user.get("person_id"):
+        # Trabajo de precélula: se propone la célula a la que pertenece (la puede cambiar o dejar vacía).
+        membership = await db.cell_memberships.find_one({"person_id": current_user["person_id"], "membership_type": "primary", "active": True}, {"_id": 0, "cell_id": 1})
+        if membership:
+            answers["celula"] = membership["cell_id"]
     doc = {"_id": submission_id, "submission_id": submission_id, "form_code": form["code"], "form_version": "cuaderno-2026-11-28", "request_id": (request or {}).get("request_id"),
            "author_user_id": current_user["user_id"], "author_person_id": current_user.get("person_id"), "author_name": current_user.get("nombre"),
            "status": "draft", "answers": answers, "derived": {}, "computed": {}, "findings": [], "reviews": [], "summary": await summary_label(form, answers),
@@ -632,7 +639,11 @@ async def submit(submission_id: str, current_user: dict = Depends(get_current_us
                            f"/formularios/ver/{submission_id}", {"submission_id": submission_id})
     except Exception:  # noqa: BLE001 — el formulario ya quedó guardado
         pass
-    return submission_view(await db.cap_form_submissions.find_one({"submission_id": submission_id}, {"_id": 0}))
+    final = await db.cap_form_submissions.find_one({"submission_id": submission_id}, {"_id": 0})
+    if form["code"] == "B-002":
+        from precell_work import notify_overseers
+        await notify_overseers(final, current_user.get("nombre"))
+    return submission_view(final)
 
 
 class ReviewInput(BaseModel):
