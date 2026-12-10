@@ -20,7 +20,7 @@ export const MinistryMemberCard = ({ member, onDeactivate }) => (
           {member.fecha_inicio && <span className="flex items-center gap-1 text-xs text-slate-500"><CalendarDays className="h-3.5 w-3.5" />Desde {member.fecha_inicio}</span>}
         </div>
       </div>
-      <Button
+      {onDeactivate && <Button
         variant="ghost"
         size="icon"
         aria-label={`Retirar a ${member.nombre_completo}`}
@@ -29,7 +29,7 @@ export const MinistryMemberCard = ({ member, onDeactivate }) => (
         className="shrink-0 text-slate-400 hover:text-red-700"
       >
         <UserMinus className="h-4 w-4" />
-      </Button>
+      </Button>}
     </CardContent>
   </Card>
 );

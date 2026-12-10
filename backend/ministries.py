@@ -335,13 +335,24 @@ async def update_assignment(
 
 @router.get("/mine")
 async def my_ministries(current_user: dict = Depends(require_person_profile_user)):
-    """Los ministerios que esta persona dirige (para su menú «Mi ministerio»)."""
+    """«Mis ministerios»: todos los ministerios donde esta persona está asignada (dirige o sirve)."""
     person_id = current_user.get("person_id")
     if not person_id:
         return {"items": []}
-    ids = await db.ministry_assignments.distinct("ministry_id", {"person_id": person_id, "activo": True, "role_id": {"$in": await leadership_role_ids()}})
-    docs = await db.ministry_catalog.find({"_id": {"$in": ids}, "activo": True}).sort("nombre", 1).to_list(50)
-    return {"items": [{"ministry_id": d["_id"], "nombre": d["nombre"]} for d in docs]}
+    leadership = set(await leadership_role_ids())
+    mine: dict = {}
+    async for a in db.ministry_assignments.find({"person_id": person_id, "activo": True}, {"_id": 0, "ministry_id": 1, "role_id": 1}):
+        entry = mine.setdefault(a["ministry_id"], {"is_leader": False, "role_ids": []})
+        entry["role_ids"].append(a["role_id"])
+        entry["is_leader"] = entry["is_leader"] or a["role_id"] in leadership
+    roles = {r["_id"]: r.get("nombre") async for r in db.ministry_roles.find({"_id": {"$in": [rid for e in mine.values() for rid in e["role_ids"]]}}, {"nombre": 1})}
+    docs = await db.ministry_catalog.find({"_id": {"$in": list(mine)}, "activo": True}).sort("nombre", 1).to_list(50)
+    items = []
+    for d in docs:
+        members = await db.ministry_assignments.count_documents({"ministry_id": d["_id"], "activo": True})
+        items.append({"ministry_id": d["_id"], "nombre": d["nombre"], "is_leader": mine[d["_id"]]["is_leader"],
+                      "roles": [roles.get(rid) for rid in mine[d["_id"]]["role_ids"] if roles.get(rid)], "members": members})
+    return {"items": items}
 
 
 @router.get("/{ministry_id}")
@@ -350,7 +361,9 @@ async def get_ministry(
     current_user: dict = Depends(require_person_profile_user),
 ):
     leader = await leads_ministry(current_user, ministry_id)
-    if not leader and not has_capability(current_user, PERSON_MINISTRIES_READ):
+    can_read = has_capability(current_user, PERSON_MINISTRIES_READ)
+    member = bool(current_user.get("person_id") and await db.ministry_assignments.find_one({"person_id": current_user.get("person_id"), "ministry_id": ministry_id, "activo": True}, {"_id": 1}))
+    if not (leader or can_read or member):
         raise HTTPException(status_code=403, detail="Ministerios restringidos")
     ministry = await db.ministry_catalog.find_one({"_id": ministry_id})
     if not ministry:
@@ -372,7 +385,7 @@ async def get_ministry(
     for assignment in assignments:
         person = people.get(assignment["person_id"], {})
         person["person_id"] = assignment["person_id"]
-        if not leader and not can_access_person(current_user, person):
+        if not (leader or member) and not can_access_person(current_user, person):
             continue
         role = roles.get(assignment["role_id"], {})
         members.append({
@@ -386,7 +399,8 @@ async def get_ministry(
             "canonical_profile_path": f"/personas/{assignment['person_id']}",
         })
     has_leader = any(normalize(item.get("role_name", "")) in LEADERSHIP_NAMES for item in members)
-    return {**serialize_ministry(ministry, len(members), has_leader), "members": members}
+    can_manage = leader or has_capability(current_user, PERSON_MINISTRIES_WRITE)
+    return {**serialize_ministry(ministry, len(members), has_leader), "members": members, "can_manage": can_manage, "i_lead": leader}
 
 
 async def ensure_indexes_and_seed() -> None:

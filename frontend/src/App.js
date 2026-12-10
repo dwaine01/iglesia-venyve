@@ -68,6 +68,7 @@ const MiDiaPage = lazyPage(() => import('./pages/MiDiaPage'));
 const MiIglesiaPage = lazyPage(() => import('./pages/MiIglesiaPage'));
 const ActivarLideresPage = lazyPage(() => import('./pages/ActivarLideresPage'));
 const ParejasPage = lazyPage(() => import('./pages/ParejasPage'));
+const MisMinisteriosPage = lazyPage(() => import('./pages/MisMinisteriosPage'));
 const HubPage = lazyPage(() => import('./pages/HubPage'));
 const VisitantesPorDiaPage = lazyPage(() => import('./pages/VisitantesPorDiaPage'));
 const VisitanteDetallePage = lazyPage(() => import('./pages/VisitantesPorDiaPage').then((m) => ({ default: m.VisitanteDetallePage })));
@@ -436,6 +437,7 @@ function App() {
             <Route path="activar-lideres" element={<ActivarLideresPage />} />
             <Route path="parejas" element={<ParejasPage />} />
             <Route path="mi-ministerio/:ministryId" element={<MinisterioDetailPage />} />
+            <Route path="mis-ministerios" element={<MisMinisteriosPage />} />
             <Route path="centro/:hubKey" element={<HubPage />} />
             <Route path="visitantes-por-dia" element={<VisitantesPorDiaPage />} />
             <Route path="visitantes-por-dia/:registrationId" element={<VisitanteDetallePage />} />
