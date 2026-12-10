@@ -688,6 +688,8 @@ from cell_deletion import router as cell_deletion_router
 app.include_router(cell_deletion_router)
 from couples import router as couples_router
 app.include_router(couples_router)
+from person_functions import router as person_functions_router
+app.include_router(person_functions_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog

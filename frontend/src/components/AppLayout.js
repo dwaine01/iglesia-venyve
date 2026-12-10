@@ -393,17 +393,18 @@ function useMyMinistries(user) {
 let doorsCache = { userId: null, promise: null };
 function useLeadsDoor(user) {
   const { API, getAuthHeaders } = useAuth();
+  const location = useLocation();
   const [value, setValue] = useState(false);
   useEffect(() => {
     if (!user?.id && !user?.user_id) return undefined;
     const userId = user.id || user.user_id;
-    if (doorsCache.userId !== userId) {
-      doorsCache = { userId, promise: axios.get(`${API}/api/front-group-home/my-doors`, getAuthHeaders()).then((response) => Boolean(response.data.leads_door)).catch(() => { doorsCache.userId = null; return false; }) };
+    if (doorsCache.userId !== userId || Date.now() - (doorsCache.at || 0) > 60000) {
+      doorsCache = { userId, at: Date.now(), promise: axios.get(`${API}/api/front-group-home/my-doors`, getAuthHeaders()).then((response) => Boolean(response.data.leads_door)).catch(() => { doorsCache.userId = null; return false; }) };
     }
     let alive = true;
     doorsCache.promise.then((result) => { if (alive) setValue(result); });
     return () => { alive = false; };
-  }, [API, getAuthHeaders, user?.id, user?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [API, getAuthHeaders, user?.id, user?.user_id, location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   return value;
 }
 

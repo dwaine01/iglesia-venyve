@@ -9,6 +9,7 @@ import PersonContactSection from '../components/PersonContactSection';
 import PersonProfileHeader from '../components/PersonProfileHeader';
 import PersonProfileEditor from '../components/PersonProfileEditor';
 import Profile360Summary from '../components/Profile360Summary';
+import { PersonFunctionsCard } from '../components/PersonFunctionsCard';
 import CanonicalFamilySection from '../components/CanonicalFamilySection';
 import MentorBadgeSection from '../components/MentorBadgeSection';
 import MentorDisciplesSection from '../components/MentorDisciplesSection';
@@ -228,6 +229,7 @@ export default function PersonaPerfilPage({ personId: personIdProp, ownProfileEx
         <PersonJourneyStatusStrip status={profile.journey_status} contact={origin} />
         <ContactOriginCard personId={personId} origin={origin} onAssigned={() => { refreshOrigin(); refreshProfile().catch(() => {}); }} />
         {ownProfileExtra}
+        <PersonFunctionsCard personId={personId} personName={profile.header?.nombre_completo} />
         <ProgressCard personId={personId} />
         <ExamResultsCard personId={personId} />
         {profile.profile_can_write && (
