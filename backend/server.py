@@ -872,20 +872,18 @@ async def startup():
         app.state.my_church_warm = _asyncio.create_task(warm_loop())  # «Mi iglesia» abre al instante
     except Exception:  # noqa: BLE001
         logging.getLogger(__name__).exception("No se pudo precalentar Mi iglesia")
-    try:
-        from cell_deletion import purge_soft_deleted
-        await purge_soft_deleted()
-    except Exception:  # noqa: BLE001
-        logging.getLogger(__name__).exception("No se pudieron borrar las células marcadas como eliminadas")
-    try:
-        from person_merge import fix_double_principal_contacts
-        await fix_double_principal_contacts()
-        from person_domains import backfill_phone_normalized
-        await backfill_phone_normalized()
-        from cap_forms import hide_submitted_from_non_managers
-        await hide_submitted_from_non_managers()
-    except Exception:  # noqa: BLE001
-        logging.getLogger(__name__).exception("No se pudo arreglar contactos principales dobles")
+    # Arreglos de datos de una sola vez: corren EN SEGUNDO PLANO para que la plataforma abra enseguida
+    # después de cada publicación (antes se esperaban y la página tardaba en abrir).
+    async def _one_time_fixes() -> None:
+        log = logging.getLogger(__name__)
+        for module, name in (("cell_deletion", "purge_soft_deleted"), ("person_merge", "fix_double_principal_contacts"),
+                             ("person_domains", "backfill_phone_normalized"), ("cap_forms", "hide_submitted_from_non_managers")):
+            try:
+                await getattr(__import__(module), name)()
+            except Exception:  # noqa: BLE001
+                log.exception("Arreglo de datos falló: %s.%s", module, name)
+    import asyncio as _asyncio_fix
+    app.state.one_time_fixes = _asyncio_fix.create_task(_one_time_fixes())
     await ensure_front_group_work_indexes()
     await ensure_front_group_routing_indexes()
     await ensure_front_group_duty_indexes()
