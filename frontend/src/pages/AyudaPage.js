@@ -142,7 +142,7 @@ export default function AyudaPage() {
     rec.onresult = (event) => {
       const text = Array.from(event.results).map((r) => r[0].transcript).join(' ');
       setQuestion(text);
-      if (event.results[event.results.length - 1].isFinal) finalText = text;
+      finalText = text; // el iPhone a veces termina sin marcar «final»: se usa lo último que oyó
     };
     let failed = false;
     rec.onend = () => {
@@ -151,7 +151,7 @@ export default function AyudaPage() {
       if (failed || !talkRef.current) return;
       // Silencio: vuelve a escuchar unas pocas veces; después se detiene (nunca queda parpadeando).
       silentRounds.current += 1;
-      if (silentRounds.current > 3) { stopTalk('No te escuché. Toca «Conversar en vivo» cuando quieras seguir.'); return; }
+      if (silentRounds.current > 3) { stopTalk('No te escuché. Si estás en una llamada, termínala (la llamada ocupa el micrófono) y toca «Conversar en vivo» otra vez.'); return; }
       setTimeout(() => { if (talkRef.current) startListening(); }, 600);
     };
     rec.onerror = (event) => {
