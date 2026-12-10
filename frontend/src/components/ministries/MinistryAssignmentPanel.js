@@ -23,10 +23,17 @@ export const MinistryAssignmentPanel = ({ ministryId, roles, API, getAuthHeaders
   const search = async () => {
     setSearching(true);
     try {
-      const response = await axios.get(`${API}/api/core/persons/directory/search`, {
-        ...getAuthHeaders(), params: { q: query.trim() || undefined, limit: 20 },
-      });
-      setCandidates(response.data.items || []);
+      try {
+        const response = await axios.get(`${API}/api/core/persons/directory/search`, {
+          ...getAuthHeaders(), params: { q: query.trim() || undefined, limit: 20 },
+        });
+        setCandidates(response.data.items || []);
+      } catch (error) {
+        // Líder de un ministerio sin acceso al directorio: buscador sencillo de Persona 360 (solo nombre).
+        if (error?.response?.status !== 403 || query.trim().length < 2) throw error;
+        const response = await axios.get(`${API}/api/cap-forms/options/persons`, { ...getAuthHeaders(), params: { q: query.trim() } });
+        setCandidates((response.data.items || []).map((p) => ({ ...p, nombre_completo: p.name })));
+      }
     } catch (error) {
       toast.error(messageFrom(error));
     } finally {

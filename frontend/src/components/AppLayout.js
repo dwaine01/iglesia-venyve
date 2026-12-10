@@ -95,7 +95,7 @@ export function navAllowed(user, to, boardAllowed = false, isActiveMentor = fals
   );
 }
 
-const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisitorAssignments = false, leadsCouples = false) => {
+const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisitorAssignments = false, myMinistries = []) => {
   if (isPastoralAuthority(user)) {
     // La pastora: 8 centros en vez de 47 botones. Cada centro abre todos los módulos de su tema
     // (no se pierde ningún dato) y resalta lo que necesita atención.
@@ -146,7 +146,8 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
       { to: '/mis-celulas', icon: HomeIcon, label: 'Mis células', testId: 'nav-my-cells', section: 'Mi equipo' },
       ...(outreach ? [{ to: '/mentoria/visitas', icon: Footprints, label: 'Mis visitas', testId: 'nav-outreach', section: 'Mi equipo' }] : []),
       ...(hasVisitorAssignments ? [{ to: '/visitantes?tab=seguimiento', icon: UserPlus, label: 'Mis visitantes asignados', testId: 'nav-visitors', section: 'Mi equipo' }] : []),
-      ...(leadsCouples ? [{ to: '/parejas', icon: Heart, label: 'Ministerio de Parejas', testId: 'nav-couples', section: 'Mi equipo' }] : []),
+      ...myMinistries.map((m) => ({ to: `/mi-ministerio/${m.ministry_id}`, icon: Church, label: `Mi ministerio: ${m.nombre}`, testId: `nav-my-ministry-${m.ministry_id}`, section: 'Mi equipo' })),
+      ...(myMinistries.some((m) => /pareja|matrimon/i.test(m.nombre || '')) ? [{ to: '/parejas', icon: Heart, label: 'Todas las parejas', testId: 'nav-couples', section: 'Mi equipo' }] : []),
       ...(isActiveMentor ? [{ to: '/procesos/consolidacion/mi-panel', icon: Activity, label: 'Mis personas en Consolidación', testId: 'nav-mentor-panel', section: 'Mi equipo' }] : []),
       { to: '/formularios', icon: ClipboardList, label: 'Formularios', testId: 'nav-cap-forms', section: 'Mis tareas' },
       { to: '/examenes', icon: GraduationCap, label: 'Exámenes', testId: 'nav-exams', section: 'Mis tareas' },
@@ -333,6 +334,7 @@ const breadcrumbMap = {
   '/mi-iglesia': 'Mi iglesia',
   '/activar-lideres': 'Activar líderes',
   '/parejas': 'Ministerio de Parejas',
+  '/mi-ministerio': 'Mi ministerio',
   '/centro/supervision': 'Supervisión',
   '/visitantes-por-dia': 'Visitantes por día',
   '/centro/estructura': 'Personas y estructura',
@@ -363,19 +365,19 @@ const breadcrumbMap = {
   '/junta/minutas': 'Libro de Minutas',
 };
 
-// ¿Dirige el ministerio de Parejas? (una sola consulta por sesión)
-let couplesCache = { userId: null, promise: null };
-function useLeadsCouples(user) {
+// Ministerios que dirige (una sola consulta por sesión): «Mi ministerio» en su menú.
+let ministriesCache = { userId: null, promise: null };
+function useMyMinistries(user) {
   const { API, getAuthHeaders } = useAuth();
-  const [value, setValue] = useState(false);
+  const [value, setValue] = useState([]);
   useEffect(() => {
     if (!user?.id && !user?.user_id) return undefined;
     const userId = user.id || user.user_id;
-    if (couplesCache.userId !== userId) {
-      couplesCache = { userId, promise: axios.get(`${API}/api/couples/access`, getAuthHeaders()).then((response) => Boolean(response.data.leads_ministry)).catch(() => false) };
+    if (ministriesCache.userId !== userId) {
+      ministriesCache = { userId, promise: axios.get(`${API}/api/ministries/mine`, getAuthHeaders()).then((response) => response.data.items || []).catch(() => []) };
     }
     let alive = true;
-    couplesCache.promise.then((result) => { if (alive) setValue(result); });
+    ministriesCache.promise.then((result) => { if (alive) setValue(result); });
     return () => { alive = false; };
   }, [API, getAuthHeaders, user?.id, user?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
   return value;
@@ -495,8 +497,8 @@ function SidebarContent({ onClose, testIdPrefix = '', boardAllowed = false, isAc
   const { user, logout } = useAuth();
   const location = useLocation();
   const hasVisitorAssignments = useVisitorAssignments(user);
-  const leadsCouples = useLeadsCouples(user);
-  const navItems = getNavItems(user, boardAllowed, isActiveMentor, hasVisitorAssignments, leadsCouples);
+  const myMinistries = useMyMinistries(user);
+  const navItems = getNavItems(user, boardAllowed, isActiveMentor, hasVisitorAssignments, myMinistries);
 
   const getRolLabel = () => {
     if (isPastoralAuthority(user)) return 'Pastor (Acceso Maestro)';

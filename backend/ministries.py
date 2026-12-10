@@ -78,6 +78,19 @@ async def load_person(person_id: str) -> dict:
     return person
 
 
+async def leadership_role_ids() -> list:
+    return [r["_id"] async for r in db.ministry_roles.find({}, {"nombre": 1}) if normalize(r.get("nombre")) in LEADERSHIP_NAMES]
+
+
+async def leads_ministry(user: dict, ministry_id: Optional[str]) -> bool:
+    """¿Esta cuenta dirige ese ministerio (líder, director/a o coordinador/a)? Puede administrarlo."""
+    person_id = user.get("person_id")
+    if not person_id or not ministry_id:
+        return False
+    return bool(await db.ministry_assignments.find_one({"person_id": person_id, "ministry_id": ministry_id, "activo": True,
+                                                        "role_id": {"$in": await leadership_role_ids()}}, {"_id": 1}))
+
+
 async def authorize_person_ministry(person_id: str, user: dict, capability: str) -> dict:
     person = await load_person(person_id)
     authorize_person(user, person, capability)
@@ -221,7 +234,8 @@ async def list_ministry_roles(
     ministry_id: Optional[str] = None,
     current_user: dict = Depends(require_person_profile_user),
 ):
-    if not has_capability(current_user, PERSON_MINISTRIES_READ):
+    leader = await leads_ministry(current_user, ministry_id)
+    if not leader and not has_capability(current_user, PERSON_MINISTRIES_READ):
         raise HTTPException(status_code=403, detail="Ministerios restringidos")
     query = {"activo": True, "$or": [{"ministry_id": None}, {"ministry_id": ministry_id}]}
     docs = await db.ministry_roles.find(query).sort("nombre", 1).to_list(500)
@@ -265,7 +279,13 @@ async def add_person_assignment(
     payload: AssignmentPayload,
     current_user: dict = Depends(require_person_profile_user),
 ):
-    await authorize_person_ministry(person_id, current_user, PERSON_MINISTRIES_WRITE)
+    if await leads_ministry(current_user, payload.ministry_id):
+        # El líder agrega gente a SU ministerio; nombrar otro líder lo hace la pastora/coordinación.
+        if payload.role_id in await leadership_role_ids():
+            raise HTTPException(status_code=403, detail="Nombrar líderes del ministerio lo hace la pastora o la coordinación")
+        await load_person(person_id)
+    else:
+        await authorize_person_ministry(person_id, current_user, PERSON_MINISTRIES_WRITE)
     if payload.person_id != person_id:
         raise HTTPException(status_code=400, detail="person_id inconsistente")
     ministry = await db.ministry_catalog.find_one({"_id": payload.ministry_id, "activo": True})
@@ -299,9 +319,11 @@ async def update_assignment(
     assignment = await db.ministry_assignments.find_one({"_id": assignment_id})
     if not assignment:
         raise HTTPException(status_code=404, detail="Asignación no encontrada")
-    await authorize_person_ministry(
-        assignment["person_id"], current_user, PERSON_MINISTRIES_WRITE
-    )
+    if await leads_ministry(current_user, assignment.get("ministry_id")) and assignment.get("role_id") not in await leadership_role_ids() \
+            and payload.role_id not in await leadership_role_ids():
+        pass  # el líder administra a los integrantes de su ministerio (no a otros líderes)
+    else:
+        await authorize_person_ministry(assignment["person_id"], current_user, PERSON_MINISTRIES_WRITE)
     update = payload.model_dump(exclude_none=True)
     update["updated_at"] = now_utc()
     await db.ministry_assignments.update_one(
@@ -311,12 +333,24 @@ async def update_assignment(
     return {"message": "Asignación actualizada"}
 
 
+@router.get("/mine")
+async def my_ministries(current_user: dict = Depends(require_person_profile_user)):
+    """Los ministerios que esta persona dirige (para su menú «Mi ministerio»)."""
+    person_id = current_user.get("person_id")
+    if not person_id:
+        return {"items": []}
+    ids = await db.ministry_assignments.distinct("ministry_id", {"person_id": person_id, "activo": True, "role_id": {"$in": await leadership_role_ids()}})
+    docs = await db.ministry_catalog.find({"_id": {"$in": ids}, "activo": True}).sort("nombre", 1).to_list(50)
+    return {"items": [{"ministry_id": d["_id"], "nombre": d["nombre"]} for d in docs]}
+
+
 @router.get("/{ministry_id}")
 async def get_ministry(
     ministry_id: str,
     current_user: dict = Depends(require_person_profile_user),
 ):
-    if not has_capability(current_user, PERSON_MINISTRIES_READ):
+    leader = await leads_ministry(current_user, ministry_id)
+    if not leader and not has_capability(current_user, PERSON_MINISTRIES_READ):
         raise HTTPException(status_code=403, detail="Ministerios restringidos")
     ministry = await db.ministry_catalog.find_one({"_id": ministry_id})
     if not ministry:
@@ -338,7 +372,7 @@ async def get_ministry(
     for assignment in assignments:
         person = people.get(assignment["person_id"], {})
         person["person_id"] = assignment["person_id"]
-        if not can_access_person(current_user, person):
+        if not leader and not can_access_person(current_user, person):
             continue
         role = roles.get(assignment["role_id"], {})
         members.append({

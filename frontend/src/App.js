@@ -435,6 +435,7 @@ function App() {
             <Route path="mi-iglesia" element={<MiIglesiaPage />} />
             <Route path="activar-lideres" element={<ActivarLideresPage />} />
             <Route path="parejas" element={<ParejasPage />} />
+            <Route path="mi-ministerio/:ministryId" element={<MinisterioDetailPage />} />
             <Route path="centro/:hubKey" element={<HubPage />} />
             <Route path="visitantes-por-dia" element={<VisitantesPorDiaPage />} />
             <Route path="visitantes-por-dia/:registrationId" element={<VisitanteDetallePage />} />
