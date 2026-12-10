@@ -37,6 +37,7 @@ from uuid import uuid4
 from bson import ObjectId
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 
 from invasion_alerts import is_participant
@@ -67,15 +68,44 @@ async def person_name(person_id: Optional[str], fallback: str = "Participante") 
     return (await person_display_name(person_id) if person_id else None) or fallback
 
 
+CHURCH_CHANNEL = "ch-iglesia"
+
+
+def is_radio_manager(user: dict) -> bool:
+    from access_control import is_general_coordinator, is_global_pastoral_authority
+    return is_global_pastoral_authority(user) or is_general_coordinator(user)
+
+
+async def church_channel(channel_id: str) -> Optional[dict]:
+    doc = await db.radio_channels.find_one({"channel_id": channel_id, "active": {"$ne": False}}, {"_id": 0})
+    if not doc and channel_id == CHURCH_CHANNEL:  # el canal de toda la iglesia existe siempre
+        doc = {"channel_id": CHURCH_CHANNEL, "name": "Toda la iglesia", "all_church": True, "member_ids": [], "speaker_ids": [], "active": True}
+        await db.radio_channels.update_one({"channel_id": CHURCH_CHANNEL}, {"$setOnInsert": {**doc, "created_at": now_utc()}}, upsert=True)
+    return doc
+
+
+def channel_can_talk(channel: dict, user: dict) -> bool:
+    """Hablan la pastora y la coordinación, y las personas que ellas pongan como «puede hablar»."""
+    return is_radio_manager(user) or (user.get("person_id") in (channel.get("speaker_ids") or []))
+
+
 async def radio_access(campaign_id: str, user: dict) -> dict:
-    """Devuelve la invasión si la persona puede usar su canal; si no, 403/404/409."""
+    """Devuelve el canal (invasión o canal de la iglesia) si la persona puede usarlo; si no, 403/404/409."""
+    if campaign_id.startswith("ch-"):
+        channel = await church_channel(campaign_id)
+        if not channel:
+            raise HTTPException(status_code=404, detail="Canal no encontrado")
+        if not (channel.get("all_church") or is_radio_manager(user) or user.get("person_id") in (channel.get("member_ids") or [])
+                or user.get("person_id") in (channel.get("speaker_ids") or [])):
+            raise HTTPException(status_code=403, detail="No estás en este canal de radio")
+        return {"campaign_id": campaign_id, "name": channel["name"], "church_channel": channel, "can_talk": channel_can_talk(channel, user)}
     campaign = await db.outreach_campaigns.find_one({"campaign_id": campaign_id}, {"_id": 0})
     if not campaign:
         raise HTTPException(status_code=404, detail="Invasión no encontrada")
     if campaign.get("status") == "closed":
         raise HTTPException(status_code=409, detail="La invasión está cerrada")
     if can_edit_participants(user, campaign):
-        return campaign
+        return {**campaign, "can_talk": True}
     if not await is_participant(campaign, user.get("person_id")):
         raise HTTPException(status_code=403, detail="El canal de radio es solo para los participantes de esta invasión")
     today = date.today()
@@ -83,7 +113,7 @@ async def radio_access(campaign_id: str, user: dict) -> dict:
     end = date.fromisoformat(campaign.get("end_date") or campaign["start_date"])
     if not (start <= today <= end):
         raise HTTPException(status_code=409, detail="El canal de radio se abre el día antes de la invasión y se cierra al terminar")
-    return campaign
+    return {**campaign, "can_talk": True}
 
 
 # ------------------------------------------------------------------ salas en memoria
@@ -96,6 +126,7 @@ class Member:
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_LIMIT)
         self.sender: Optional[asyncio.Task] = None
         self.listen = True  # False = audio bloqueado o silenciado: no se le manda audio
+        self.can_talk = True
 
     def offer(self, item) -> None:
         try:
@@ -143,6 +174,9 @@ class Room:
             member.offer(message)
 
     async def start_talk(self, member: Member) -> bool:
+        if not member.can_talk:
+            member.offer({"type": "no_talk", "detail": "En este canal solo escuchas. Hablan la pastora, la coordinación y quienes ellas elijan."})
+            return False
         if self.speaker and self.speaker is not member:
             member.offer({"type": "busy", "speaker": self.speaker.name})
             return False
@@ -197,13 +231,20 @@ async def push_speaking(room: Room, member: Member) -> None:
     _last_push[room.campaign_id] = now_utc()
     try:
         from push_notifications import send_push_background
-        campaign = await db.outreach_campaigns.find_one({"campaign_id": room.campaign_id}, {"_id": 0, "assigned_mentor_ids": 1})
-        person_ids = set(await db.invasion_participants.distinct("person_id", {"campaign_id": room.campaign_id, "status": {"$ne": "declined"}})) | set((campaign or {}).get("assigned_mentor_ids") or [])
         connected = {item.user_id for item in room.members.values()}
-        users = [str(doc["_id"]) async for doc in db.users.find({"person_id": {"$in": list(person_ids)}, "is_active": {"$ne": False}}, {"_id": 1})]
+        if room.campaign_id.startswith("ch-"):
+            channel = await church_channel(room.campaign_id) or {}
+            query = {"is_active": {"$ne": False}} if channel.get("all_church") else {"is_active": {"$ne": False}, "person_id": {"$in": list(set(channel.get("member_ids") or []) | set(channel.get("speaker_ids") or []))}}
+            title, link = f"Radio · {channel.get('name') or 'Iglesia'}", f"/radio/{room.campaign_id}"
+        else:
+            campaign = await db.outreach_campaigns.find_one({"campaign_id": room.campaign_id}, {"_id": 0, "assigned_mentor_ids": 1})
+            person_ids = set(await db.invasion_participants.distinct("person_id", {"campaign_id": room.campaign_id, "status": {"$ne": "declined"}})) | set((campaign or {}).get("assigned_mentor_ids") or [])
+            query = {"person_id": {"$in": list(person_ids)}, "is_active": {"$ne": False}}
+            title, link = "Radio de la invasión", f"/invasiones/{room.campaign_id}/radio"
+        users = [str(doc["_id"]) async for doc in db.users.find(query, {"_id": 1})]
         recipients = [user_id for user_id in users if user_id not in connected]
         if recipients:
-            send_push_background(recipients, "Radio de la invasión", f"{member.name} está hablando en el radio", f"/invasiones/{room.campaign_id}/radio")
+            send_push_background(recipients, title, f"{member.name} está hablando en el radio", link)
     except Exception:  # noqa: BLE001 — el aviso nunca frena el turno
         logger.warning("radio: no se pudo enviar el aviso push", exc_info=True)
 
@@ -212,6 +253,83 @@ def room_for(campaign_id: str) -> Room:
     if campaign_id not in ROOMS:
         ROOMS[campaign_id] = Room(campaign_id)
     return ROOMS[campaign_id]
+
+
+# ------------------------------------------------------------------ canales de la iglesia (fuera de invasiones)
+class ChannelInput(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    all_church: bool = False
+    member_ids: list[str] = Field(default_factory=list, max_length=2000)
+    speaker_ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+async def names_of(person_ids: list) -> list:
+    oids = [ObjectId(pid) for pid in person_ids if ObjectId.is_valid(pid)]
+    names = {str(d["_id"]): " ".join(filter(None, [d.get("nombre"), d.get("apellido")])) async for d in db.persons.find({"_id": {"$in": oids}}, {"nombre": 1, "apellido": 1})}
+    return [{"person_id": pid, "name": names.get(pid) or "Persona"} for pid in person_ids if pid in names]
+
+
+@router.get("/channels/mine", response_model=dict)
+async def my_channels(current_user: dict = Depends(get_current_user)):
+    """Canales de la iglesia donde está esta persona (el de toda la iglesia siempre)."""
+    await church_channel(CHURCH_CHANNEL)
+    manager = is_radio_manager(current_user)
+    person_id = current_user.get("person_id")
+    items = []
+    async for ch in db.radio_channels.find({"active": {"$ne": False}}, {"_id": 0}).sort([("all_church", -1), ("name", 1)]):
+        inside = ch.get("all_church") or person_id in (ch.get("member_ids") or []) or person_id in (ch.get("speaker_ids") or [])
+        if not (inside or manager):
+            continue
+        room = ROOMS.get(ch["channel_id"])
+        item = {"channel_id": ch["channel_id"], "name": ch["name"], "all_church": bool(ch.get("all_church")), "can_talk": channel_can_talk(ch, current_user),
+                "online": room.presence()["count"] if room else 0, "members": len(ch.get("member_ids") or [])}
+        if manager:
+            item.update({"member_ids": await names_of(ch.get("member_ids") or []), "speaker_ids": await names_of(ch.get("speaker_ids") or [])})
+        items.append(item)
+    return {"items": items, "can_manage": manager}
+
+
+@router.post("/channels", response_model=dict, status_code=201)
+async def create_channel(payload: ChannelInput, current_user: dict = Depends(get_current_user)):
+    if not is_radio_manager(current_user):
+        raise HTTPException(status_code=403, detail="Solo la pastora o la coordinación crea canales")
+    channel_id = f"ch-{uuid4().hex[:10]}"
+    doc = {"channel_id": channel_id, "name": payload.name.strip(), "all_church": payload.all_church, "member_ids": sorted(set(payload.member_ids)),
+           "speaker_ids": sorted(set(payload.speaker_ids)), "active": True, "created_by": current_user["user_id"], "created_at": now_utc()}
+    await db.radio_channels.insert_one(doc)
+    return {"channel_id": channel_id}
+
+
+@router.put("/channels/{channel_id}", response_model=dict)
+async def update_channel(channel_id: str, payload: ChannelInput, current_user: dict = Depends(get_current_user)):
+    if not is_radio_manager(current_user):
+        raise HTTPException(status_code=403, detail="Solo la pastora o la coordinación cambia los canales")
+    await church_channel(channel_id)
+    update = {"name": payload.name.strip(), "member_ids": sorted(set(payload.member_ids)), "speaker_ids": sorted(set(payload.speaker_ids)), "updated_at": now_utc()}
+    if channel_id != CHURCH_CHANNEL:
+        update["all_church"] = payload.all_church
+    result = await db.radio_channels.update_one({"channel_id": channel_id, "active": {"$ne": False}}, {"$set": update})
+    if not result.matched_count:
+        raise HTTPException(status_code=404, detail="Canal no encontrado")
+    room = ROOMS.get(channel_id)  # quien ya está conectado recibe el permiso nuevo al momento
+    if room:
+        for m in room.members.values():
+            m.can_talk = is_radio_manager_cached(m) or m.person_id in update["speaker_ids"]
+    return {"ok": True}
+
+
+def is_radio_manager_cached(member) -> bool:
+    return getattr(member, "manager", False)
+
+
+@router.delete("/channels/{channel_id}", response_model=dict)
+async def delete_channel(channel_id: str, current_user: dict = Depends(get_current_user)):
+    if not is_radio_manager(current_user):
+        raise HTTPException(status_code=403, detail="Solo la pastora o la coordinación borra canales")
+    if channel_id == CHURCH_CHANNEL:
+        raise HTTPException(status_code=409, detail="El canal de toda la iglesia no se borra")
+    await db.radio_channels.update_one({"channel_id": channel_id}, {"$set": {"active": False, "updated_at": now_utc()}})
+    return {"ok": True}
 
 
 TICKET_SECONDS = 60
@@ -248,7 +366,7 @@ async def radio_socket(websocket: WebSocket, campaign_id: str, ticket: Optional[
         user = await user_from_ticket(ticket, campaign_id)
         if user.get("must_change_password") or (user.get("onboarding_required") and not user.get("onboarding_completed_at")):
             raise HTTPException(status_code=403, detail="Complete el ingreso antes de usar la radio")
-        await radio_access(campaign_id, user)
+        access = await radio_access(campaign_id, user)
     except HTTPException as exc:
         await websocket.accept()
         await websocket.send_json({"type": "error", "status": exc.status_code, "detail": exc.detail})
@@ -257,9 +375,11 @@ async def radio_socket(websocket: WebSocket, campaign_id: str, ticket: Optional[
     await websocket.accept()
     room = room_for(campaign_id)
     member = Member(websocket, user, await person_name(user.get("person_id"), user.get("nombre") or "Participante"))
+    member.can_talk = bool(access.get("can_talk", True))
+    member.manager = is_radio_manager(user)
     room.members[id(member)] = member
     member.sender = asyncio.create_task(member.pump())
-    member.offer({"type": "welcome", "name": member.name, "sample_rate": 16000, "max_seconds": MAX_TALK_SECONDS})
+    member.offer({"type": "welcome", "name": member.name, "sample_rate": 16000, "max_seconds": MAX_TALK_SECONDS, "can_talk": member.can_talk})
     room.broadcast(room.presence())
     try:
         while True:
@@ -312,14 +432,17 @@ async def radio_state(campaign_id: str, current_user: dict = Depends(get_current
     messages = await db.radio_voice_messages.find({"campaign_id": campaign_id, "expires_at": {"$gt": now_utc()}}, {"_id": 0}).sort("created_at", -1).limit(50).to_list(50)
     return {"campaign_id": campaign_id, "name": campaign.get("name"), "online": room.presence() if room else {"count": 0, "names": [], "speaker": None},
             "talk_log": [voice_view(item) for item in log], "voice_messages": [voice_view(item) for item in messages],
-            "retention_days": VOICE_RETENTION_DAYS, "max_talk_seconds": MAX_TALK_SECONDS, "max_voice_seconds": MAX_VOICE_SECONDS}
+            "retention_days": VOICE_RETENTION_DAYS, "max_talk_seconds": MAX_TALK_SECONDS, "max_voice_seconds": MAX_VOICE_SECONDS,
+            "can_talk": bool(campaign.get("can_talk", True)), "church_channel": campaign_id.startswith("ch-"), "can_manage": is_radio_manager(current_user)}
 
 
 @router.post("/{campaign_id}/messages", response_model=dict, status_code=201)
 async def post_voice_message(campaign_id: str, audio: UploadFile = File(...), duration_seconds: float = Form(0), client_request_id: str = Form(...),
                              current_user: dict = Depends(get_current_user)):
     """Mensaje de voz explícito (queda en el canal 30 días). Idempotente por clave."""
-    await radio_access(campaign_id, current_user)
+    access = await radio_access(campaign_id, current_user)
+    if not access.get("can_talk", True):
+        raise HTTPException(status_code=403, detail="En este canal solo escuchas")
     existing = await db.radio_voice_messages.find_one({"client_request_id": client_request_id}, {"_id": 0})
     if existing:
         return {**voice_view(existing), "duplicate": True}

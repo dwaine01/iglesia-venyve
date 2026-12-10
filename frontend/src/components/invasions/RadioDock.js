@@ -60,7 +60,7 @@ export function RadioBanner() {
   const radio = useRadio();
   const location = useLocation();
   if (!radio?.channel || !radio.prefs.enabled || radio.status === 'error' || radio.status === 'off') return null;
-  const onRadioPage = location.pathname.endsWith('/radio');
+  const onRadioPage = (location.pathname.endsWith('/radio') || location.pathname.startsWith('/radio/'));
   if (radio.needsUnlock && !onRadioPage) {
     return (
       <button type="button" onClick={() => radio.activate({ withMic: true })} className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 px-3 text-[15px] font-semibold text-amber-900" data-testid="radio-unlock" data-print-hide>
@@ -101,13 +101,13 @@ export function RadioPTT() {
   const keyboard = useKeyboardOpen();
   const [bottom, setBottom] = useState(() => { try { return Number(localStorage.getItem(POSITION_KEY)) || 0; } catch (error) { return 0; } });
   const drag = useRef(null);
-  const visible = Boolean(radio?.channel && radio.prefs.enabled && radio.status !== 'error' && radio.status !== 'off' && !location.pathname.endsWith('/radio'));
+  const visible = Boolean(radio?.channel && radio.canTalk !== false && radio.prefs.enabled && radio.status !== 'error' && radio.status !== 'off' && !(location.pathname.endsWith('/radio') || location.pathname.startsWith('/radio/')));
   // Espacio extra al final de la página para que ningún botón quede atrapado bajo el micrófono.
   useEffect(() => {
     if (visible) document.documentElement.dataset.radioPtt = 'on'; else delete document.documentElement.dataset.radioPtt;
     return () => { delete document.documentElement.dataset.radioPtt; };
   }, [visible]);
-  if (!radio?.channel || !radio.prefs.enabled || radio.status === 'error' || radio.status === 'off' || keyboard || location.pathname.endsWith('/radio')) return null;
+  if (!radio?.channel || radio.canTalk === false || !radio.prefs.enabled || radio.status === 'error' || radio.status === 'off' || keyboard || (location.pathname.endsWith('/radio') || location.pathname.startsWith('/radio/'))) return null;
   const talking = radio.talk === 'talking';
   const othersSpeaking = radio.speaker && !talking;
   const disabled = radio.status !== 'online';

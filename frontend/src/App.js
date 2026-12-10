@@ -457,6 +457,7 @@ function App() {
             <Route path="invasiones/:campaignId/programa" element={<InvasionProgramPage />} />
             <Route path="invasiones/:campaignId/ayuda" element={<InvasionHelpPage />} />
             <Route path="invasiones/:campaignId/radio" element={<RadioPage />} />
+            <Route path="radio/:campaignId" element={<RadioPage />} />
             
             {/* Persona routes */}
             <Route path="mi-progreso" element={<Navigate to="/procesos/dashboard" replace />} />

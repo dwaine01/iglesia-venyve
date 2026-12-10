@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2, Mic, MicOff, Pause, Speaker, Play, Radio as RadioIcon, Send, Square, Trash2, Users, Volume2, VolumeX } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -9,6 +9,7 @@ import { useRadio } from '../context/RadioContext';
 import { apiErrorMessage } from '../lib/apiErrors';
 import { encodeWav } from '../lib/radioAudio';
 import { LevelBar, MicStatus, useLiveLevel } from '../components/invasions/RadioDock';
+import { PersonSearch } from '../components/cells/PersonSearch';
 
 const VOICE_MAX_SECONDS = 60;
 const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' }) : '');
@@ -96,9 +97,11 @@ export default function RadioPage() {
   return (
     <div className="mx-auto w-full max-w-xl space-y-4 p-4 sm:p-6" data-testid="radio-page">
       <header className="flex items-start justify-between gap-2">
-        <div className="min-w-0"><p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-[0.2em] text-[#7A5F22]"><RadioIcon className="h-4 w-4" />Radio de la invasión</p><h1 className="truncate font-['Spectral'] text-2xl font-semibold text-[#101D36]">{state.name}</h1></div>
+        <div className="min-w-0"><p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-[0.2em] text-[#7A5F22]"><RadioIcon className="h-4 w-4" />{state.church_channel ? 'Radio de la iglesia' : 'Radio de la invasión'}</p><h1 className="truncate font-['Spectral'] text-2xl font-semibold text-[#101D36]">{state.name}</h1></div>
         {sameChannel && <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${radio.status === 'online' && radio.audioReady && radio.prefs.enabled ? 'border-[#bcd8c4] bg-[#eef5f0] text-[#2f6e47]' : 'border-amber-200 bg-amber-50 text-amber-800'}`} data-testid="radio-status">{statusLabel}</span>}
       </header>
+      {state.church_channel && <ChannelPicker radio={radio} current={campaignId} />}
+      {state.church_channel && !state.can_talk && <p className="rounded-xl border border-[#c9d6ee] bg-[#eef3fb] p-3 text-sm text-[#1d3a6e]" data-testid="radio-listen-only">En este canal <b>escuchas</b>. Hablan la pastora, la coordinación y las personas que ellas elijan.</p>}
       <div className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="radio-notice">
         <p>Escuchas el radio en <b>cualquier pantalla</b> de la plataforma mientras esté abierta; para responder, mantén presionado el micrófono.</p>
         {radio.ios
@@ -107,10 +110,10 @@ export default function RadioPage() {
         <p>El audio en vivo no se guarda; solo quién habló y cuándo.</p>
       </div>
 
-      {!sameChannel && <p className="rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-600">El radio en vivo está conectado a la invasión de hoy{radio.channel ? ` («${radio.channel.name}»)` : ''}. Aquí puedes escuchar los mensajes de voz de este canal.</p>}
+      {!sameChannel && <p className="rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-600">El radio en vivo está conectado a {radio.channel?.invasion ? 'la invasión de hoy' : 'otro canal'}{radio.channel ? ` («${radio.channel.name}»)` : ''}. Aquí puedes escuchar los mensajes de voz de este canal.</p>}
 
-      {sameChannel && !radio.prefs.enabled && <button type="button" onClick={() => { radio.setPrefs({ enabled: true }); radio.activate({ withMic: true }); }} className="inline-flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl bg-[#132443] text-lg font-semibold text-white shadow" data-testid="radio-enable"><Volume2 className="h-6 w-6" />Encender radio</button>}
-      {live && radio.needsUnlock && <button type="button" onClick={() => radio.activate({ withMic: true })} className="inline-flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl bg-[#132443] text-lg font-semibold text-white shadow" data-testid="radio-join"><Volume2 className="h-6 w-6" />Activar radio</button>}
+      {sameChannel && !radio.prefs.enabled && <button type="button" onClick={() => { radio.setPrefs({ enabled: true }); radio.activate({ withMic: state.can_talk !== false }); }} className="inline-flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl bg-[#132443] text-lg font-semibold text-white shadow" data-testid="radio-enable"><Volume2 className="h-6 w-6" />Encender radio</button>}
+      {live && radio.needsUnlock && <button type="button" onClick={() => radio.activate({ withMic: state.can_talk !== false })} className="inline-flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl bg-[#132443] text-lg font-semibold text-white shadow" data-testid="radio-join"><Volume2 className="h-6 w-6" />Activar radio</button>}
 
       {live && <>
         <div className="flex items-center justify-between gap-2 text-sm text-slate-600"><span className="flex items-center gap-1" data-testid="radio-presence"><Users className="h-4 w-4" />{radio.presence.count} conectado(s)</span>
@@ -119,14 +122,14 @@ export default function RadioPage() {
         <div className={`flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-3 text-center text-base font-semibold ${talking ? 'border-[#b91c1c] bg-[#fef2f2] text-[#7f1d1d]' : othersSpeaking ? 'border-[#2563eb] bg-[#e8eefb] text-[#1d4ed8]' : 'border-[#E8E5DE] bg-white text-slate-600'}`} data-testid="radio-speaker" aria-live="polite">
           {talking ? <><Mic className="h-5 w-5" />Estás hablando · {Math.max(0, state.max_talk_seconds - radio.seconds)} s</> : othersSpeaking ? <><Volume2 className="h-5 w-5 animate-pulse" />{radio.speaker} está hablando…</> : 'Canal libre'}
         </div>
-        <div className="flex justify-center py-2">
+        {state.can_talk !== false && <div className="flex justify-center py-2">
           <button type="button" disabled={pttDisabled} onPointerDown={startPress} onPointerUp={radio.pressEnd} onPointerCancel={radio.pressEnd} onLostPointerCapture={radio.pressEnd} onContextMenu={(event) => event.preventDefault()}
             className={`flex h-48 w-48 touch-none select-none flex-col items-center justify-center gap-2 rounded-full text-lg font-bold text-white shadow-xl transition ${talking ? 'scale-105 bg-[#b91c1c]' : radio.talk === 'requesting' ? 'bg-[#7f1d1d]' : 'bg-[#132443]'} disabled:bg-slate-400`} data-testid="radio-ptt" aria-label="Mantén presionado para hablar">
             {!micReady ? <MicOff className="h-12 w-12" /> : <Mic className="h-12 w-12" />}
             <span className="px-6 text-center text-[15px] leading-5">{!micReady && !talking ? 'Toca para activar el micrófono' : talking ? 'Suelta para terminar' : othersSpeaking ? 'Espera tu turno' : 'Mantén presionado para hablar'}</span>
           </button>
-        </div>
-        <MicStatus />
+        </div>}
+        {state.can_talk !== false && <MicStatus />}
         <OutputStatus radio={radio} />
 
         <section className="space-y-1 rounded-2xl border border-[#E8E5DE] bg-white p-3" data-testid="radio-settings">
@@ -138,13 +141,13 @@ export default function RadioPage() {
           <button type="button" onClick={() => radio.setPrefs({ enabled: false })} className="min-h-11 text-[15px] font-semibold text-[#8f382f] underline" data-testid="radio-leave">Apagar radio en este dispositivo</button>
         </section>
 
-        <section className="space-y-2 rounded-2xl border border-[#E8E5DE] bg-white p-3" data-testid="radio-voice">
+        {state.can_talk !== false && <section className="space-y-2 rounded-2xl border border-[#E8E5DE] bg-white p-3" data-testid="radio-voice">
           <p className="text-base font-semibold text-[#101D36]">Mensaje de voz</p>
           <p className="text-sm text-slate-600">Queda en el canal {state.retention_days} días para quien no estaba conectado (máx. {VOICE_MAX_SECONDS} s).</p>
           {!recording && <button type="button" onClick={startRecording} disabled={radio.talk !== 'idle'} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-[#132443] bg-white text-base font-semibold text-[#132443] disabled:opacity-50" data-testid="radio-record"><Mic className="h-5 w-5" />Grabar mensaje de voz</button>}
           {recording?.started && <button type="button" onClick={stopRecording} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#b91c1c] text-base font-semibold text-white" data-testid="radio-record-stop"><Square className="h-5 w-5" />Detener ({recSeconds} s)</button>}
           {recording?.blob && <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setRecording(null)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#D9D4C7] text-base font-semibold text-[#101D36]" data-testid="radio-record-discard"><Trash2 className="h-5 w-5" />Descartar</button><button type="button" onClick={sendRecording} disabled={busy === 'voice'} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#132443] text-base font-semibold text-white" data-testid="radio-record-send">{busy === 'voice' ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}Enviar ({recording.duration} s)</button></div>}
-        </section>
+        </section>}
       </>}
 
       <section className="space-y-2" data-testid="radio-messages">
@@ -155,6 +158,7 @@ export default function RadioPage() {
             <button type="button" onClick={() => playMessage(message)} className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#132443] text-white" aria-label={playing === message.message_id ? 'Pausar' : 'Escuchar'} data-testid={`radio-play-${message.message_id}`}>{playing === message.message_id ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</button>
           </li>))}</ul>}
       </section>
+      {state.church_channel && state.can_manage && <ChannelManager radio={radio} />}
       {state.talk_log.length > 0 && <details className="text-sm text-slate-600"><summary className="min-h-10 cursor-pointer py-2 font-semibold text-[#101D36]">Quién habló ({state.talk_log.length})</summary><ul className="space-y-1">{state.talk_log.map((item, index) => <li key={`${item.started_at}-${index}`}>{fmtTime(item.started_at)} · {item.name} · {item.seconds} s</li>)}</ul></details>}
     </div>
   );
@@ -175,5 +179,89 @@ function OutputStatus({ radio }) {
         <span className="text-xs text-slate-500">Sube el volumen de medios del teléfono si suena bajo.{radio.ios ? ' En iPhone (iOS 16.4 o más reciente) suena aunque el interruptor de silencio esté activado.' : ''}</span>
       </div>
     </div>
+  );
+}
+
+
+/** Escoger el canal de la iglesia que se escucha en vivo (la invasión de hoy, si hay, tiene prioridad). */
+function ChannelPicker({ radio, current }) {
+  const navigate = useNavigate();
+  const channels = radio.churchChannels || [];
+  if (channels.length < 2) return null;
+  return (
+    <div className="flex gap-2 overflow-x-auto pb-1" data-testid="radio-channels">
+      {channels.map((ch) => (
+        <button type="button" key={ch.channel_id} onClick={() => { radio.selectChannel(ch.channel_id); navigate(`/radio/${ch.channel_id}`); }}
+          className={`shrink-0 rounded-full border-2 px-4 py-2 text-sm font-semibold ${ch.channel_id === current ? 'border-[#132443] bg-[#132443] text-white' : 'border-[#D9D4C7] bg-white text-[#101D36]'}`}>
+          {ch.name}{ch.online ? ` · ${ch.online}` : ''}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PeoplePicker({ label, people, onChange, testId }) {
+  return (
+    <div className="space-y-1">
+      <p className="text-sm font-semibold text-[#101D36]">{label}</p>
+      <div className="flex flex-wrap gap-1">{people.map((p) => (
+        <span key={p.person_id} className="inline-flex items-center gap-1 rounded-full bg-[#F5F0E8] px-3 py-1 text-sm">{p.name}
+          <button type="button" aria-label={`Quitar a ${p.name}`} onClick={() => onChange(people.filter((x) => x.person_id !== p.person_id))} className="font-bold">×</button></span>
+      ))}</div>
+      <PersonSearch onPick={(p) => onChange([...people, p])} exclude={people.map((p) => p.person_id)} placeholder="Buscar persona" testId={testId} />
+    </div>
+  );
+}
+
+/** Pastora y coordinación: crear canales, escoger quién está y quién puede hablar. */
+function ChannelManager({ radio }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [editing, setEditing] = useState(null); // { channel_id?, name, all_church, members, speakers }
+  const [busy, setBusy] = useState(false);
+  const channels = radio.churchChannels || [];
+  const open = (ch) => setEditing(ch ? { channel_id: ch.channel_id, name: ch.name, all_church: ch.all_church, members: ch.member_ids || [], speakers: ch.speaker_ids || [] }
+    : { name: '', all_church: false, members: [], speakers: [] });
+  const save = async () => {
+    setBusy(true);
+    const body = { name: editing.name, all_church: editing.all_church, member_ids: editing.members.map((p) => p.person_id), speaker_ids: editing.speakers.map((p) => p.person_id) };
+    try {
+      if (editing.channel_id) await axios.put(`${API}/api/radio/channels/${editing.channel_id}`, body, getAuthHeaders());
+      else await axios.post(`${API}/api/radio/channels`, body, getAuthHeaders());
+      toast.success('Canal guardado'); setEditing(null); radio.reloadChannels();
+    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar el canal')); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!window.confirm(`¿Borrar el canal «${editing.name}»?`)) return;
+    try { await axios.delete(`${API}/api/radio/channels/${editing.channel_id}`, getAuthHeaders()); toast.success('Canal borrado'); setEditing(null); radio.reloadChannels(); }
+    catch (error) { toast.error(apiErrorMessage(error, 'No se pudo borrar el canal')); }
+  };
+  return (
+    <section className="space-y-3 rounded-2xl border border-[#E8E5DE] bg-white p-3" data-testid="radio-manage">
+      <p className="text-base font-semibold text-[#101D36]">Canales (pastora y coordinación)</p>
+      {!editing ? (
+        <>
+          <ul className="divide-y">{channels.map((ch) => (
+            <li key={ch.channel_id} className="flex items-center justify-between gap-2 py-2 text-sm">
+              <span><b>{ch.name}</b><span className="block text-xs text-slate-500">{ch.all_church ? 'Toda la iglesia escucha' : `${ch.members} personas`} · Hablan: {(ch.speaker_ids || []).length ? ch.speaker_ids.map((p) => p.name).join(', ') : 'solo pastora y coordinación'}</span></span>
+              <button type="button" onClick={() => open(ch)} className="min-h-11 rounded-lg border px-3 font-semibold">Editar</button>
+            </li>))}</ul>
+          <button type="button" onClick={() => open(null)} className="min-h-11 w-full rounded-xl bg-[#132443] font-semibold text-white" data-testid="radio-new-channel">Crear canal nuevo</button>
+        </>
+      ) : (
+        <div className="space-y-3">
+          <label className="block text-sm font-semibold text-[#101D36]">Nombre del canal
+            <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} disabled={editing.channel_id === 'ch-iglesia'} className="mt-1 min-h-11 w-full rounded-xl border px-3 font-normal" placeholder="Ej.: Ujieres, Líderes, Alabanza" />
+          </label>
+          {editing.channel_id !== 'ch-iglesia' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.all_church} onChange={(e) => setEditing({ ...editing, all_church: e.target.checked })} className="h-5 w-5" />Que toda la iglesia escuche este canal</label>}
+          {!editing.all_church && <PeoplePicker label="Quiénes están en el canal (escuchan)" people={editing.members} onChange={(members) => setEditing({ ...editing, members })} testId="radio-members" />}
+          <PeoplePicker label="Quiénes pueden hablar (además de la pastora y la coordinación)" people={editing.speakers} onChange={(speakers) => setEditing({ ...editing, speakers })} testId="radio-speakers" />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy || editing.name.trim().length < 2} onClick={save} className="min-h-11 rounded-lg bg-[#132443] px-4 font-semibold text-white disabled:opacity-40">Guardar</button>
+            <button type="button" onClick={() => setEditing(null)} className="min-h-11 rounded-lg border px-4">Cancelar</button>
+            {editing.channel_id && editing.channel_id !== 'ch-iglesia' && <button type="button" onClick={remove} className="min-h-11 rounded-lg border border-red-300 px-4 text-red-700">Borrar canal</button>}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

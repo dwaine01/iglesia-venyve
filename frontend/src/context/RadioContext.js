@@ -43,16 +43,35 @@ function readPrefs() {
   try { return { ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')) }; } catch (error) { return DEFAULT_PREFS; }
 }
 
+const CHANNEL_KEY = 'venyve.radio.channel';
+/** Canal en vivo: la invasión de hoy tiene prioridad; si no hay, el canal de la iglesia que la persona eligió
+ * (por defecto «Toda la iglesia»). */
 export function useRadioChannel() {
   const { data, current } = useInvasionToday();
+  const { API, getAuthHeaders, user } = useAuth();
+  const [churchChannels, setChurchChannels] = useState([]);
+  const [selected, setSelected] = useState(() => { try { return localStorage.getItem(CHANNEL_KEY) || 'ch-iglesia'; } catch (error) { return 'ch-iglesia'; } });
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    if (!user) return undefined;
+    let alive = true;
+    fetch(`${API}/api/radio/channels/mine`, { headers: getAuthHeaders().headers }).then((res) => (res.ok ? res.json() : { items: [] }))
+      .then((body) => { if (alive) setChurchChannels(body.items || []); }).catch(() => {});
+    return () => { alive = false; };
+  }, [API, user, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selectChannel = useCallback((id) => { try { localStorage.setItem(CHANNEL_KEY, id); } catch (error) { /* sin almacenamiento */ } setSelected(id); }, []);
+  const reloadChannels = useCallback(() => setVersion((v) => v + 1), []);
   const target = current || data?.active?.[0] || (data?.managed || []).find((item) => item.active_today);
-  return target ? { campaign_id: target.campaign_id, name: target.name } : null;
+  if (target) return { channel: { campaign_id: target.campaign_id, name: target.name, invasion: true }, churchChannels, selectChannel, reloadChannels };
+  const church = churchChannels.find((item) => item.channel_id === selected) || churchChannels[0];
+  return { channel: church ? { campaign_id: church.channel_id, name: church.name, church: true, can_talk: church.can_talk } : null, churchChannels, selectChannel, reloadChannels };
 }
 
 export function RadioProvider({ children }) {
   const { API, user } = useAuth();
-  const channel = useRadioChannel();
+  const { channel, churchChannels, selectChannel, reloadChannels } = useRadioChannel();
   const channelId = channel?.campaign_id || null;
+  const [canTalk, setCanTalk] = useState(true);
   const [prefs, setPrefsState] = useState(readPrefs);
   const [status, setStatus] = useState('off'); // off | connecting | online | offline | error
   const [error, setError] = useState('');
@@ -255,12 +274,13 @@ export function RadioProvider({ children }) {
       let data;
       try { data = JSON.parse(event.data); } catch (error) { return; }
       const ping = (frequency, duration) => { if (r.ctx && r.prefs.sound && !r.prefs.muted) beep(r.ctx, frequency, duration, r.out?.node); };
-      if (data.type === 'welcome') { setStatus('online'); setError(''); ws.send(JSON.stringify({ type: 'listen', on: Boolean(r.ctx?.state === 'running' && !r.prefs.muted && r.prefs.enabled) })); }
+      if (data.type === 'welcome') { setCanTalk(data.can_talk !== false); setStatus('online'); setError(''); ws.send(JSON.stringify({ type: 'listen', on: Boolean(r.ctx?.state === 'running' && !r.prefs.muted && r.prefs.enabled) })); }
       else if (data.type === 'presence') { setPresence(data); setSpeaker(data.speaker); }
       else if (data.type === 'speaking') {
         setSpeaker(data.name); ping(660);
         if (r.prefs.vibrate && navigator.vibrate) { try { navigator.vibrate(60); } catch (error) { /* nada */ } }
       } else if (data.type === 'stopped') { setSpeaker(null); r.player?.reset(); setEventsVersion((value) => value + 1); }
+      else if (data.type === 'no_talk') { r.mode = 'off'; r.holding = false; r.mic?.setSending(false); setTalk('idle'); toast.message(data.detail || 'En este canal solo escuchas', { id: 'radio-no-talk' }); }
       else if (data.type === 'busy') { setTalk('idle'); toast.message(`${data.speaker} está hablando; espera a que termine`, { id: 'radio-busy', duration: 2000 }); }
       else if (data.type === 'talk_granted') {
         if (!r.holding) { ws.send(JSON.stringify({ type: 'ptt_end' })); setTalk('idle'); return; }
@@ -385,11 +405,11 @@ export function RadioProvider({ children }) {
   }, [r, activate]);
 
   const value = useMemo(() => ({
-    channel, status, error, presence, speaker, talk, seconds, audioReady, micState, prefs, setPrefs, activate, pressStart, pressEnd, prepareMic,
+    channel, churchChannels, selectChannel, reloadChannels, canTalk, status, error, presence, speaker, talk, seconds, audioReady, micState, prefs, setPrefs, activate, pressStart, pressEnd, prepareMic,
     micLevel, outputLevel, testSpeaker, inApp: inAppBrowser(), outputMode: r.out?.mode || null,
     recordStart, recordStop, eventsVersion, lastVoice, ios: isIOS(), connected: status === 'online',
     needsUnlock: Boolean(channelId && prefs.enabled && status !== 'error' && !audioReady),
-  }), [channel, channelId, status, error, presence, speaker, talk, seconds, audioReady, micState, prefs, setPrefs, activate, pressStart, pressEnd, prepareMic, micLevel, outputLevel, testSpeaker, recordStart, recordStop, eventsVersion, lastVoice, r]);
+  }), [channel, churchChannels, selectChannel, reloadChannels, canTalk, channelId, status, error, presence, speaker, talk, seconds, audioReady, micState, prefs, setPrefs, activate, pressStart, pressEnd, prepareMic, micLevel, outputLevel, testSpeaker, recordStart, recordStop, eventsVersion, lastVoice, r]);
   return <RadioContext.Provider value={value}>{children}</RadioContext.Provider>;
 }
 

@@ -592,7 +592,7 @@ export default function AppLayout() {
     if (path.startsWith('/invasiones/') && path.endsWith('/asistencia')) return 'Asistencia de invasión';
     if (path.startsWith('/invasiones/') && path.endsWith('/programa')) return 'Programa de invasión';
     if (path.startsWith('/invasiones/') && path.endsWith('/ayuda')) return 'Alertas de ayuda';
-    if (path.startsWith('/invasiones/') && path.endsWith('/radio')) return 'Radio';
+    if ((path.startsWith('/invasiones/') && path.endsWith('/radio')) || path.startsWith('/radio/')) return 'Radio';
     return 'Página';
   };
   const currentBreadcrumb = getBreadcrumb();
