@@ -275,7 +275,7 @@ ARTICLES = [
         "keywords": ["cada cuanto", "semanal", "mensual", "quincenal", "frecuencia", "atrasado", "atrasada", "vence", "fecha", "obligatorio", "calendario"],
         "answer": "No hay que esperar a que te lo pidan: cada formulario tiene su frecuencia. Si pasa la fecha más los días de gracia y no lo enviaste, queda «atrasado» y lo ven coordinación general, el líder general y el pastor.",
         "steps": [
-            "B-002 Evangelismo táctico: cada semana, cada integrante de grupo frontal (2 días de gracia).",
+            "B-002 Evangelismo táctico: cada semana, cada integrante de grupo frontal (2 días de gracia). Si salieron en grupo casa por casa alrededor de una célula o precélula, se marca «Salida en grupo» y se anotan los días, las calles, las casas tocadas y los invitados.",
             "B-02 Reporte semanal de célula: cada semana, el líder de cada célula (2 días).",
             "C-001 Evaluación celular: cada semana, el supervisor de cada célula (3 días).",
             "C-01 Reporte del supervisor: cada dos semanas, cada supervisor (3 días).",

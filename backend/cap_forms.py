@@ -185,10 +185,16 @@ def clean_answers(form: dict, answers: dict) -> dict:
     return cleaned
 
 
+def field_visible(field: dict, answers: dict) -> bool:
+    """Campos que solo aplican según otra respuesta (p. ej. la salida en grupo del B-002)."""
+    cond = field.get("show_if")
+    return not cond or answers.get(cond["k"]) == cond["eq"]
+
+
 def missing_required(form: dict, answers: dict) -> list[str]:
     missing = []
     for field in form["fields"]:
-        if not field.get("req") or field["t"] == "derived":
+        if not field.get("req") or field["t"] == "derived" or not field_visible(field, answers):
             continue
         value = answers.get(field["k"])
         if field["t"] == "period":

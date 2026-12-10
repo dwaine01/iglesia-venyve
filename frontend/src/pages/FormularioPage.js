@@ -215,7 +215,8 @@ export default function FormularioPage({ mode = 'fill' }) {
         {lastReturn && doc.status === 'returned' && <p className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[15px] text-amber-900"><RotateCcw className="mt-0.5 h-5 w-5 shrink-0" /><span><b>Para corregir ({lastReturn.by_name}):</b> {lastReturn.comment}</span></p>}
         <PaperHeader form={form} doc={doc} answers={answers} />
         {(form.paper_items?.length ? form.paper_items : [{ n: null, text: '', has_fields: true }]).map((entry) => {
-          const fields = form.fields.filter((field) => (entry.n === null ? field.k !== 'nota' : field.item === entry.n));
+          const fields = form.fields.filter((field) => (entry.n === null ? field.k !== 'nota' : field.item === entry.n))
+            .filter((field) => !field.show_if || answers[field.show_if.k] === field.show_if.eq); // p. ej. salida en grupo del B-002
           return (
             <section key={entry.n ?? 'all'} className="rounded-2xl bg-white p-4 shadow-sm" data-testid={`cap-item-${entry.n ?? 'all'}`}>
               {entry.n !== null && <h2 className="mb-3 border-b border-[#EEECE6] pb-2 text-[17px] font-bold leading-snug text-[#101D36]"><span className="text-[#9A7A2F]">{entry.n}.</span> {entry.text}</h2>}
