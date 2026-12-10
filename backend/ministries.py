@@ -381,6 +381,8 @@ async def get_ministry(
                 "_id": {"$in": [ObjectId(item["person_id"]) for item in assignments]}
             })
         }
+    # Una sola consulta para las fotos (antes: una por integrante, lento en ministerios grandes).
+    with_photo = set(await db.person_photos.distinct("person_id", {"person_id": {"$in": [a["person_id"] for a in assignments]}})) if assignments else set()
     members = []
     for assignment in assignments:
         person = people.get(assignment["person_id"], {})
@@ -395,7 +397,7 @@ async def get_ministry(
             "nombre_completo": f"{person.get('nombre', '')} {person.get('apellido', '')}".strip(),
             "role_id": assignment["role_id"], "role_name": role.get("nombre"),
             "fecha_inicio": assignment.get("fecha_inicio"),
-            "photo_available": bool(await db.person_photos.find_one({"person_id": assignment["person_id"]}, {"_id": 1})),
+            "photo_available": assignment["person_id"] in with_photo,
             "canonical_profile_path": f"/personas/{assignment['person_id']}",
         })
     has_leader = any(normalize(item.get("role_name", "")) in LEADERSHIP_NAMES for item in members)
@@ -411,6 +413,8 @@ async def ensure_indexes_and_seed() -> None:
     await db.ministry_assignments.create_index(
         [("person_id", 1), ("ministry_id", 1), ("role_id", 1), ("activo", 1)]
     )
+    # Abrir un ministerio, su radio y «Mis ministerios» buscan por ministerio: sin este índice se leía toda la colección.
+    await db.ministry_assignments.create_index([("ministry_id", 1), ("activo", 1)])
     seed_dir = Path(__file__).parent / "seed_data"
     ministries = json.loads((seed_dir / "ministries.json").read_text(encoding="utf-8"))
     roles = json.loads((seed_dir / "ministry_roles.json").read_text(encoding="utf-8"))
