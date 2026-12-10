@@ -101,7 +101,7 @@ export default function RadioPage() {
         {sameChannel && <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${radio.status === 'online' && radio.audioReady && radio.prefs.enabled ? 'border-[#bcd8c4] bg-[#eef5f0] text-[#2f6e47]' : 'border-amber-200 bg-amber-50 text-amber-800'}`} data-testid="radio-status">{statusLabel}</span>}
       </header>
       {state.church_channel && <ChannelPicker radio={radio} current={campaignId} />}
-      {state.church_channel && !state.can_talk && <p className="rounded-xl border border-[#c9d6ee] bg-[#eef3fb] p-3 text-sm text-[#1d3a6e]" data-testid="radio-listen-only">En este canal <b>escuchas</b>. Hablan la pastora, la coordinación y las personas que ellas elijan.</p>}
+      {state.church_channel && !state.can_talk && <p className="rounded-xl border border-[#c9d6ee] bg-[#eef3fb] p-3 text-sm text-[#1d3a6e]" data-testid="radio-listen-only">En este canal <b>escuchas</b>. Hablan la pastora, la coordinación y las personas que ellas elijan. Para hablar con todos, entra al «Canal libre».</p>}
       <div className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="radio-notice">
         <p>Escuchas el radio en <b>cualquier pantalla</b> de la plataforma mientras esté abierta; para responder, mantén presionado el micrófono.</p>
         {radio.ios
@@ -219,11 +219,11 @@ function ChannelManager({ radio }) {
   const [editing, setEditing] = useState(null); // { channel_id?, name, all_church, members, speakers }
   const [busy, setBusy] = useState(false);
   const channels = radio.churchChannels || [];
-  const open = (ch) => setEditing(ch ? { channel_id: ch.channel_id, name: ch.name, all_church: ch.all_church, members: ch.member_ids || [], speakers: ch.speaker_ids || [] }
-    : { name: '', all_church: false, members: [], speakers: [] });
+  const open = (ch) => setEditing(ch ? { channel_id: ch.channel_id, name: ch.name, all_church: ch.all_church, everyone_talks: ch.everyone_talks, members: ch.member_ids || [], speakers: ch.speaker_ids || [] }
+    : { name: '', all_church: false, everyone_talks: false, members: [], speakers: [] });
   const save = async () => {
     setBusy(true);
-    const body = { name: editing.name, all_church: editing.all_church, member_ids: editing.members.map((p) => p.person_id), speaker_ids: editing.speakers.map((p) => p.person_id) };
+    const body = { name: editing.name, all_church: editing.all_church, everyone_talks: Boolean(editing.everyone_talks), member_ids: editing.members.map((p) => p.person_id), speaker_ids: editing.speakers.map((p) => p.person_id) };
     try {
       if (editing.channel_id) await axios.put(`${API}/api/radio/channels/${editing.channel_id}`, body, getAuthHeaders());
       else await axios.post(`${API}/api/radio/channels`, body, getAuthHeaders());
@@ -242,7 +242,7 @@ function ChannelManager({ radio }) {
         <>
           <ul className="divide-y">{channels.map((ch) => (
             <li key={ch.channel_id} className="flex items-center justify-between gap-2 py-2 text-sm">
-              <span><b>{ch.name}</b><span className="block text-xs text-slate-500">{ch.all_church ? 'Toda la iglesia escucha' : `${ch.members} personas`} · Hablan: {(ch.speaker_ids || []).length ? ch.speaker_ids.map((p) => p.name).join(', ') : 'solo pastora y coordinación'}</span></span>
+              <span><b>{ch.name}</b><span className="block text-xs text-slate-500">{ch.all_church ? 'Toda la iglesia escucha' : `${ch.members} personas`} · Hablan: {ch.everyone_talks ? 'todos' : (ch.speaker_ids || []).length ? ch.speaker_ids.map((p) => p.name).join(', ') : 'solo pastora y coordinación'}</span></span>
               <button type="button" onClick={() => open(ch)} className="min-h-11 rounded-lg border px-3 font-semibold">Editar</button>
             </li>))}</ul>
           <button type="button" onClick={() => open(null)} className="min-h-11 w-full rounded-xl bg-[#132443] font-semibold text-white" data-testid="radio-new-channel">Crear canal nuevo</button>
@@ -254,11 +254,12 @@ function ChannelManager({ radio }) {
           </label>
           {editing.channel_id !== 'ch-iglesia' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.all_church} onChange={(e) => setEditing({ ...editing, all_church: e.target.checked })} className="h-5 w-5" />Que toda la iglesia escuche este canal</label>}
           {!editing.all_church && <PeoplePicker label="Quiénes están en el canal (escuchan)" people={editing.members} onChange={(members) => setEditing({ ...editing, members })} testId="radio-members" />}
-          <PeoplePicker label="Quiénes pueden hablar (además de la pastora y la coordinación)" people={editing.speakers} onChange={(speakers) => setEditing({ ...editing, speakers })} testId="radio-speakers" />
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(editing.everyone_talks)} onChange={(e) => setEditing({ ...editing, everyone_talks: e.target.checked })} className="h-5 w-5" />Canal libre: todos los que están en el canal pueden hablar</label>
+          {!editing.everyone_talks && <PeoplePicker label="Quiénes pueden hablar (además de la pastora y la coordinación)" people={editing.speakers} onChange={(speakers) => setEditing({ ...editing, speakers })} testId="radio-speakers" />}
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy || editing.name.trim().length < 2} onClick={save} className="min-h-11 rounded-lg bg-[#132443] px-4 font-semibold text-white disabled:opacity-40">Guardar</button>
             <button type="button" onClick={() => setEditing(null)} className="min-h-11 rounded-lg border px-4">Cancelar</button>
-            {editing.channel_id && editing.channel_id !== 'ch-iglesia' && <button type="button" onClick={remove} className="min-h-11 rounded-lg border border-red-300 px-4 text-red-700">Borrar canal</button>}
+            {editing.channel_id && !['ch-iglesia', 'ch-libre'].includes(editing.channel_id) && <button type="button" onClick={remove} className="min-h-11 rounded-lg border border-red-300 px-4 text-red-700">Borrar canal</button>}
           </div>
         </div>
       )}
