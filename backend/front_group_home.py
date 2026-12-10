@@ -192,6 +192,15 @@ async def doors_for_person(person_id: Optional[str]) -> list[dict]:
     return sorted(result.values(), key=lambda d: d.get("number") or 99)
 
 
+@router.get("/my-doors", response_model=dict)
+async def my_doors(current_user: dict = Depends(get_current_user)):
+    """Para el menú: el botón «9 Puertas» solo lo tienen el supervisor y el líder de una Puerta
+    (y la pastora/coordinación); un líder que no es de Puerta no lo ve."""
+    person_id = current_user.get("person_id")
+    leads = bool(person_id and await db.door_assignments.find_one({"person_id": person_id, "active": True, "role": {"$in": ["supervisor", "door_leader"]}}, {"_id": 1}))
+    return {"leads_door": leads}
+
+
 # ------------------------------------------------------------------ recuadro de seguimiento
 class StepInput(BaseModel):
     done: bool

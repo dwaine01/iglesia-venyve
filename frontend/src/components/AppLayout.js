@@ -95,7 +95,7 @@ export function navAllowed(user, to, boardAllowed = false, isActiveMentor = fals
   );
 }
 
-const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisitorAssignments = false, myMinistries = []) => {
+const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisitorAssignments = false, myMinistries = [], leadsDoor = false) => {
   if (isPastoralAuthority(user)) {
     // La pastora: 8 centros en vez de 47 botones. Cada centro abre todos los módulos de su tema
     // (no se pierde ningún dato) y resalta lo que necesita atención.
@@ -161,6 +161,8 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     const extras = legacyNavItems(user, boardAllowed, isActiveMentor, hasVisitorAssignments)
       .filter((i) => i.type !== 'separator' && i.to && !taken.has(i.to) && !notForLeaders.has(i.to.split('?')[0])
         && !['/mi-inicio', '/manual-cap', '/formularios', '/examenes', '/mis-celulas', '/solicitudes', '/mi-perfil', '/ayuda', '/mi-trabajo', '/procesos/consolidacion/mi-panel', '/grupo-frontal', '/mentoria/visitas', '/como-van-mis-lideres', '/cumplimiento', '/seguimiento-visitas'].includes(i.to.split('?')[0]))
+      // «9 Puertas» solo para el supervisor o el líder de una Puerta (o quien administra las Puertas).
+      .filter((i) => i.to !== '/puertas/dashboard' || leadsDoor || hasCapability(user, 'doors.manage'))
       .map((i) => ({ ...i, section: 'Otras áreas a tu cargo' }));
     return [
       ...core,
@@ -387,6 +389,24 @@ function useMyMinistries(user) {
   return value;
 }
 
+// ¿Es supervisor o líder de alguna Puerta? (para el botón «9 Puertas»)
+let doorsCache = { userId: null, promise: null };
+function useLeadsDoor(user) {
+  const { API, getAuthHeaders } = useAuth();
+  const [value, setValue] = useState(false);
+  useEffect(() => {
+    if (!user?.id && !user?.user_id) return undefined;
+    const userId = user.id || user.user_id;
+    if (doorsCache.userId !== userId) {
+      doorsCache = { userId, promise: axios.get(`${API}/api/front-group-home/my-doors`, getAuthHeaders()).then((response) => Boolean(response.data.leads_door)).catch(() => { doorsCache.userId = null; return false; }) };
+    }
+    let alive = true;
+    doorsCache.promise.then((result) => { if (alive) setValue(result); });
+    return () => { alive = false; };
+  }, [API, getAuthHeaders, user?.id, user?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return value;
+}
+
 // ¿Tiene visitantes asignados para seguimiento? (una sola consulta por sesión)
 let visitorAssignmentsCache = { userId: null, promise: null };
 function useVisitorAssignments(user) {
@@ -502,7 +522,8 @@ function SidebarContent({ onClose, testIdPrefix = '', boardAllowed = false, isAc
   const location = useLocation();
   const hasVisitorAssignments = useVisitorAssignments(user);
   const myMinistries = useMyMinistries(user);
-  const navItems = getNavItems(user, boardAllowed, isActiveMentor, hasVisitorAssignments, myMinistries);
+  const leadsDoor = useLeadsDoor(user);
+  const navItems = getNavItems(user, boardAllowed, isActiveMentor, hasVisitorAssignments, myMinistries, leadsDoor);
 
   const getRolLabel = () => {
     if (isPastoralAuthority(user)) return 'Pastor (Acceso Maestro)';
