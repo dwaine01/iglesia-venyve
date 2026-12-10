@@ -243,7 +243,9 @@ async def build(scope: Optional[set], current_user: dict) -> dict:
                 if status:
                     c[status] += 1
                     c["items"].append({"title": item.get("title"), "kind": item.get("kind"), "status": status, "next_action": item.get("next_action"),
-                                       "due": item.get("due_date"), "stage": item.get("subtitle") if item.get("kind") == "person" else None})
+                                       "due": item.get("due_date"), "stage": item.get("subtitle") if item.get("kind") == "person" else None,
+                                       # Para ir directo al caso desde «Le falta».
+                                       "link": f"/procesos/consolidacion/{item['enrollment_id']}" if item.get("kind") == "person" and item.get("enrollment_id") else "/procesos/consolidacion/mi-panel"})
     except Exception:  # noqa: BLE001
         logger.exception("accountability: consolidación")
 

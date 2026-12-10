@@ -19,6 +19,21 @@ function Bar({ label, value }) {
   );
 }
 
+const CONS_STATUS = { overdue: 'vencido', stalled: '7 días o más sin actividad', no_next: 'sin próximo paso' };
+
+/** Lo vencido, cosa por cosa, con el lugar donde se resuelve. */
+function missingLinks(row) {
+  if (!row) return [];
+  const out = [];
+  (row.consolidation.items || []).forEach((i) => out.push({ to: i.link || '/procesos/consolidacion/mi-panel', label: `Consolidación · ${i.title || 'Caso'}`, hint: [CONS_STATUS[i.status], i.next_action].filter(Boolean).join(' · ') }));
+  (row.visits.items || []).filter((i) => i.color === 'red').forEach((i) => out.push({ to: i.registration_id ? `/visitantes-por-dia/${i.registration_id}` : '/visitantes?tab=seguimiento', label: `Seguimiento · ${i.name}`, hint: i.reason }));
+  (row.forms.items || []).filter((i) => i.status === 'overdue').forEach((i) => out.push({ to: '/formularios', label: `${i.form_code} · ${i.title}`, hint: `vencido · ${i.period_label}` }));
+  (row.requests.items || []).forEach((i) => out.push({ to: '/formularios', label: `${i.form_code} · ${i.title}`, hint: 'te lo pidieron y venció' }));
+  (row.work.items || []).filter((i) => i.status !== 'excused').forEach((i) => out.push({ to: '/mi-inicio', label: `Trabajo · ${i.title}`, hint: 'sin hacer' }));
+  (row.exams.items || []).filter((i) => i.status === 'overdue').forEach((i) => out.push({ to: '/examenes', label: `Examen · ${i.title}`, hint: 'vencido sin presentar' }));
+  return out.slice(0, 20);
+}
+
 export function ProgressCard({ personId, title }) {
   const { API, getAuthHeaders, user } = useAuth();
   const [data, setData] = useState(null);
@@ -73,6 +88,11 @@ export function ProgressCard({ personId, title }) {
       {pending.length > 0 && <div className="mt-3 rounded-xl bg-[#fff6dd] p-3 text-sm text-[#8a5a00]">
         <p className="flex items-center gap-1 font-semibold"><TriangleAlert className="h-4 w-4" />{own ? 'Te falta' : 'Le falta'}</p>
         <ul className="mt-1 list-disc pl-5">{pending.map(([n, label]) => <li key={label}>{n} {label}</li>)}</ul>
+        {/* Cada cosa vencida con su enlace: un toque y estás en el caso. */}
+        {missingLinks(row).length > 0 && <ul className="mt-2 space-y-1.5">{missingLinks(row).map((item, i) => (
+          <li key={i}><Link to={item.to} className="flex min-h-11 items-center justify-between gap-2 rounded-lg bg-white px-3 text-[14px] font-medium text-[#101D36] shadow-sm" data-testid="progress-missing-link">
+            <span className="min-w-0"><span className="block truncate">{item.label}</span>{item.hint && <span className="block truncate text-xs font-normal text-slate-500">{item.hint}</span>}</span>
+            <span className="shrink-0 text-xs font-semibold text-[#8a5a00]">Ir →</span></Link></li>))}</ul>}
         {own && <Link to="/mi-inicio" className="mt-1 inline-block font-semibold underline">Ir a Mi inicio</Link>}
       </div>}
     </section>
