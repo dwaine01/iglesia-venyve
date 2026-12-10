@@ -1,5 +1,6 @@
 import React from 'react';
 import { TriangleAlert } from 'lucide-react';
+import { VerseCard } from '../components/common/VerseCard';
 import { useAuth } from '../context/AuthContext';
 import { MyFrontGroupsCard } from '../components/front-groups/MyFrontGroupsCard';
 import { MyInvasionsCard } from '../components/invasions/MyInvasionsCard';
@@ -20,7 +21,7 @@ export default function MiPerfilPage() {
 
   return (
     <div data-testid="mi-perfil-page">
-      <PersonaPerfilPage personId={user.person_id} ownProfileExtra={<><MyInvasionsCard /><MyFrontGroupsCard /></>} />
+      <PersonaPerfilPage personId={user.person_id} ownProfileExtra={<><VerseCard /><MyInvasionsCard /><MyFrontGroupsCard /></>} />
     </div>
   );
 }

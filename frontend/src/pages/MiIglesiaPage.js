@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Link } from 'react-router-dom';
 import { AlertOctagon, CheckCircle2, ChevronDown, ChevronRight, Church, CircleDashed, Info, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
 
+import { VerseCard } from '../components/common/VerseCard';
 import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
 
@@ -264,6 +265,7 @@ export default function MiIglesiaPage() {
         </div>
       </header>
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-4 lg:px-8">
+        <VerseCard />
         {error && <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {!data && loading && <div className="flex items-center gap-2 p-6 text-slate-600"><Loader2 className="h-5 w-5 animate-spin" />Reuniendo los datos de todos los módulos…</div>}
         {data && (

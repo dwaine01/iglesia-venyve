@@ -7,6 +7,7 @@ import {
 import { toast } from 'sonner';
 
 import { ChurchSnapshot } from './MiIglesiaPage';
+import { VerseCard } from '../components/common/VerseCard';
 import { useAuth } from '../context/AuthContext';
 import { ContactActions } from '../components/visitors/ContactActions';
 import { apiErrorMessage } from '../lib/apiErrors';
@@ -286,6 +287,7 @@ function PastoraHome({ user }) {
         </div>
       </header>
       <main className="mx-auto max-w-xl space-y-5 px-4 py-4 lg:max-w-6xl lg:px-8">
+        <VerseCard />
         <div className="space-y-3 lg:hidden"><InstallCard /><PushCard /></div>
         <nav aria-label="Accesos rápidos">
           <p className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Accesos rápidos</p>
@@ -346,6 +348,7 @@ export default function MiInicioPage() {
       </header>
       <main className="mx-auto max-w-xl lg:max-w-5xl space-y-4 px-4 py-4">
         {error && <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
+        <VerseCard />
         {!data && !error && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>}
         <InstallCard />
         <PushCard />

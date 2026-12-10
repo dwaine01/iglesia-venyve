@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { AlertOctagon, CalendarCheck, CheckCircle2, ChevronRight, Clock, Inbox, Loader2, Phone, RefreshCw, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { VerseCard } from '../components/common/VerseCard';
 import { useAuth } from '../context/AuthContext';
 import { apiErrorMessage } from '../lib/apiErrors';
 
@@ -128,7 +129,7 @@ export default function MiDiaPage() {
           <p className="mt-1 text-sm text-white/70">{total === null ? 'Lo que espera tu respuesta.' : total ? `${user?.nombre?.split(' ')[0] || ''}, tienes ${total} ${total === 1 ? 'cosa' : 'cosas'} por resolver.` : 'No tienes nada pendiente. ¡Bendiciones!'}</p>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl px-4 py-4 lg:max-w-6xl lg:px-8"><MyDayBoard onTotal={setTotal} /></main>
+      <main className="mx-auto max-w-2xl space-y-4 px-4 py-4 lg:max-w-6xl lg:px-8"><VerseCard /><MyDayBoard onTotal={setTotal} /></main>
     </div>
   );
 }
