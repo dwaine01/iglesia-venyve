@@ -164,6 +164,46 @@ def search(query: str, tags: set[str], context_path: Optional[str] = None, limit
     return ranked[:limit]
 
 
+# ------------------------------------------------------------------ manual CAP (para responder «como alguien que sabe todo»)
+def _manual_sections() -> list[dict]:
+    try:
+        import json
+        data = json.load(open(os.path.join(os.path.dirname(__file__), "manual_cap", "manual_cap.json"), encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for part in data.get("parts", []):
+        for chapter in part.get("chapters", []):
+            for section in chapter.get("sections", []):
+                text = " ".join(b.get("text", "") for b in section.get("blocks", []) if isinstance(b, dict) and b.get("text"))
+                if text.strip():
+                    title = f"{chapter.get('title')} · {section.get('title')}" if section.get("title") != chapter.get("title") else chapter.get("title")
+                    out.append({"id": section["id"], "chapter_id": chapter["id"], "title": title, "page": section.get("page"), "text": text,
+                                "t_title": set(tokens(title)), "t_body": set(tokens(text))})
+    return out
+
+
+MANUAL = _manual_sections()
+
+
+def search_manual(query: str, limit: int = 3) -> list[dict]:
+    q = set(tokens(query))
+    if not q:
+        return []
+    ranked = []
+    for sec in MANUAL:
+        hit_title, hit_body = len(q & sec["t_title"]), len(q & sec["t_body"])
+        if hit_title or hit_body:
+            ranked.append((hit_title * 3 + hit_body + (hit_body / len(q)), sec))
+    ranked.sort(key=lambda item: -item[0])
+    return [sec for score_, sec in ranked[:limit] if score_ >= 2]
+
+
+def manual_public(sec: dict) -> dict:
+    return {"id": sec["id"], "title": sec["title"], "page": sec.get("page"), "excerpt": sec["text"][:600],
+            "link": {"to": f"/manual-cap?cap={sec['chapter_id']}&sec={sec['id']}", "label": f"Abrir el manual (pág. {sec.get('page')})" if sec.get("page") else "Abrir el manual"}}
+
+
 def ai_provider():
     try:
         from board_ai_provider import BoardAIProvider, get_board_ai_provider
@@ -178,21 +218,24 @@ def ai_provider():
 
 
 SYSTEM_PROMPT = (
-    "Eres el asistente de la plataforma de la iglesia Casa de Oración Ven y Ve. Respondes en español sencillo, "
-    "con cariño y en pocas líneas, a servidores de la iglesia que usan el celular. Usa SOLO la información de los "
-    "artículos que se te dan; si no alcanza, dilo y sugiere preguntar a coordinación general. Nunca inventes botones "
-    "ni pantallas. Devuelve JSON: {\"answer\": \"texto\", \"steps\": [\"paso\", ...], \"article_ids\": [\"id\", ...]}."
+    "Eres el asistente de la iglesia Casa de Oración Ven y Ve: conoces la plataforma y el Manual del Modelo CAP "
+    "(Consolidación y Activación por Puertas). Respondes en español sencillo, con cariño y en pocas líneas (se leerá en voz alta), "
+    "a servidores de la iglesia que usan el celular. Solo explicas: no cambias nada ni prometes hacer cosas. Usa SOLO la información "
+    "de los artículos y de las secciones del manual que se te dan; si no alcanza, dilo y sugiere preguntar a coordinación general. "
+    "Nunca inventes botones, pantallas ni reglas. Devuelve JSON: {\"answer\": \"texto\", \"steps\": [\"paso\", ...], \"article_ids\": [\"id\", ...]}."
 )
 
 
-async def ai_answer(question: str, found: list[dict]) -> Optional[dict]:
+async def ai_answer(question: str, found: list[dict], manual: Optional[list[dict]] = None) -> Optional[dict]:
     provider = ai_provider()
-    if not provider or not provider.is_configured() or not found:
+    if not provider or not provider.is_configured() or not (found or manual):
         return None
     context = "\n\n".join(
         f"[{a['id']}] {a['title']}\n{a.get('answer', '')}\nPasos: " + " | ".join(a.get("steps", [])) + (f"\nNota: {a['notes']}" if a.get("notes") else "")
         for a in found
     )
+    if manual:
+        context += "\n\nManual CAP:\n" + "\n\n".join(f"[manual {m['id']}, pág. {m.get('page')}] {m['title']}\n{m['text'][:2500]}" for m in manual)
     try:
         result = await provider.generate_json(SYSTEM_PROMPT, f"Artículos:\n{context}\n\nPregunta: {question}")
     except Exception:  # noqa: BLE001 - si la IA falla, queda la respuesta del buscador
@@ -239,7 +282,8 @@ async def ask(payload: AskInput, current_user: dict = Depends(get_current_user))
     confident = bool(ranked) and ranked[0][0] >= 2.5
     best = ranked[0][1] if confident else None
     related = [public(a) for _, a in ranked[1:4]] if confident else [public(a) for _, a in ranked[:3]]
-    generated = await ai_answer(payload.question, [a for _, a in ranked[:4]]) if ranked else None
+    manual = search_manual(payload.question)
+    generated = await ai_answer(payload.question, [a for _, a in ranked[:4]], manual) if (ranked or manual) else None
     question_id = str(uuid.uuid4())
     try:
         from access_invitations import now_utc
@@ -252,11 +296,12 @@ async def ask(payload: AskInput, current_user: dict = Depends(get_current_user))
         logger.exception("No se pudo guardar la pregunta de ayuda")
     return {
         "question_id": question_id,
-        "found": confident or bool(generated),
+        "found": confident or bool(generated) or bool(manual),
+        "manual": [manual_public(m) for m in manual],
         "article": public(best) if best else None,
         "generated": generated,
         "related": related,
-        "fallback": None if (confident or generated) else
+        "fallback": None if (confident or generated or manual) else
         "No encontré una respuesta exacta. Prueba con otras palabras (por ejemplo «formulario», «visita», «clave») o pregúntale a tu líder o a coordinación general.",
     }
 

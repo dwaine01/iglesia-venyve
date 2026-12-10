@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ChevronDown, CircleHelp, Loader2, SendHorizontal, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { ArrowRight, BookOpen, ChevronDown, CircleHelp, Loader2, Mic, MicOff, SendHorizontal, Sparkles, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
 
@@ -13,6 +13,39 @@ const ArticleBody = ({ article, compact = false }) => (
     {article.link && <Link to={article.link.to} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#101D36] px-4 text-sm font-semibold text-white" data-testid={`help-go-${article.id}`}>{article.link.label}<ArrowRight className="h-4 w-4" /></Link>}
   </div>
 );
+
+// ---------------------------------------------------------------- voz (lo trae el teléfono: no cuesta nada aparte)
+const Recognition = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+/** Texto que se lee en voz alta para una respuesta. */
+export function spokenText(data) {
+  if (!data) return '';
+  if (data.generated?.answer) return [data.generated.answer, ...(data.generated.steps || [])].join('. ');
+  if (data.article) return [data.article.title, data.article.answer, ...(data.article.steps || [])].filter(Boolean).join('. ');
+  if (data.manual?.length) return `Según el manual, ${data.manual[0].title}. ${data.manual[0].excerpt}`;
+  return data.fallback || '';
+}
+
+function speak(text) {
+  if (!canSpeak || !text) return;
+  window.speechSynthesis.cancel();
+  const utterance = new window.SpeechSynthesisUtterance(text.slice(0, 1800));
+  utterance.lang = 'es-ES';
+  const voice = window.speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith('es'));
+  if (voice) utterance.voice = voice;
+  utterance.rate = 1;
+  window.speechSynthesis.speak(utterance);
+}
+
+const ManualRefs = ({ manual, primary }) => {
+  if (!manual?.length) return null;
+  return <div className="space-y-2 border-t pt-3">
+    <p className="flex items-center gap-1 text-xs font-semibold uppercase text-[#9A7A2F]"><BookOpen className="h-3.5 w-3.5" />{primary ? 'Según el Manual CAP' : 'En el Manual CAP'}</p>
+    {primary && <p className="whitespace-pre-line text-[15px] leading-6 text-slate-800">{manual[0].excerpt}{manual[0].excerpt.length >= 600 ? '…' : ''}</p>}
+    <div className="space-y-1.5">{manual.map((m) => <Link key={m.id} to={m.link.to} className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-[#F8F6F0] px-3 text-left text-sm font-medium text-[#101D36]">{m.title}{m.page ? ` · pág. ${m.page}` : ''}<ArrowRight className="h-4 w-4 shrink-0 text-[#9A7A2F]" /></Link>)}</div>
+  </div>;
+};
 
 const Feedback = ({ questionId }) => {
   const { API, getAuthHeaders } = useAuth();
@@ -42,6 +75,8 @@ const Answer = ({ item, onOpen }) => {
       <ArticleBody article={data.generated ? { ...data.article, answer: '', steps: data.generated.steps?.length ? [] : data.article.steps } : data.article} />
     </div>}
     {data.fallback && <p className="text-[15px] text-slate-700">{data.fallback}</p>}
+    <ManualRefs manual={data.manual} primary={!data.generated && !data.article} />
+    {canSpeak && spokenText(data) && <button type="button" onClick={() => speak(spokenText(data))} className="inline-flex min-h-10 items-center gap-1 rounded-lg border px-3 text-sm font-semibold text-[#101D36]" data-testid="help-speak"><Volume2 className="h-4 w-4" />Escuchar la respuesta</button>}
     {data.related?.length > 0 && <div className="border-t pt-3">
       <p className="text-xs font-semibold uppercase text-slate-500">{data.article ? 'También te puede servir' : '¿Era alguna de estas?'}</p>
       <div className="mt-2 space-y-1.5">{data.related.map((rel) => <button type="button" key={rel.id} onClick={() => onOpen(rel.id)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-[#F8F6F0] px-3 text-left text-sm font-medium text-[#101D36]">{rel.title}<ArrowRight className="h-4 w-4 shrink-0 text-[#9A7A2F]" /></button>)}</div>
@@ -58,6 +93,10 @@ export default function AyudaPage() {
   const [question, setQuestion] = useState(params.get('q') || '');
   const [thread, setThread] = useState([]);
   const [asking, setAsking] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(() => { try { return localStorage.getItem('venyve.help.voice') !== 'off'; } catch { return true; } });
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef(null);
+  const toggleVoice = () => { const next = !voiceOn; setVoiceOn(next); if (!next && canSpeak) window.speechSynthesis.cancel(); try { localStorage.setItem('venyve.help.voice', next ? 'on' : 'off'); } catch { /* sin almacenamiento */ } };
   const [openGroup, setOpenGroup] = useState(null);
   const [unanswered, setUnanswered] = useState([]);
   const bottomRef = useRef(null);
@@ -79,10 +118,29 @@ export default function AyudaPage() {
     try {
       const res = await axios.post(`${API}/api/help/ask`, { question: value, context_path: fromPath || null }, getAuthHeaders());
       setThread((current) => [...current, { q: value, data: res.data }]);
+      if (voiceOn) speak(spokenText(res.data)); // contesta en voz alta
     } catch {
       setThread((current) => [...current, { q: value, data: { question_id: '', fallback: 'No pude buscar ahora. Revisa tu conexión e intenta otra vez.', related: [] } }]);
     } finally { setAsking(false); }
-  }, [API, asking, fromPath, getAuthHeaders]);
+  }, [API, asking, fromPath, getAuthHeaders, voiceOn]);
+
+  // Hablarle: el teléfono escucha y pregunta solo al terminar de hablar.
+  const listen = () => {
+    if (!Recognition) return;
+    if (listening) { recognitionRef.current?.stop(); return; }
+    if (canSpeak) window.speechSynthesis.cancel();
+    const rec = new Recognition();
+    rec.lang = 'es-ES'; rec.interimResults = true; rec.maxAlternatives = 1;
+    let finalText = '';
+    rec.onresult = (event) => {
+      const text = Array.from(event.results).map((r) => r[0].transcript).join(' ');
+      setQuestion(text);
+      if (event.results[event.results.length - 1].isFinal) finalText = text;
+    };
+    rec.onend = () => { setListening(false); if (finalText.trim()) ask(finalText); };
+    rec.onerror = () => setListening(false);
+    recognitionRef.current = rec; setListening(true); rec.start();
+  };
 
   const openArticle = async (id) => {
     try {
@@ -134,7 +192,9 @@ export default function AyudaPage() {
 
     <form onSubmit={(e) => { e.preventDefault(); ask(question); }} className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 border-t border-[#E8E5DE] bg-white/95 px-3 py-3 backdrop-blur lg:bottom-0" data-testid="help-ask-form">
       <div className="mx-auto flex max-w-xl gap-2">
-        <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ej.: ¿cómo lleno mi reporte semanal?" className="min-h-12 flex-1 rounded-xl border border-slate-300 px-3 text-base outline-none focus:border-[#C8A951]" aria-label="Escribe tu pregunta" data-testid="help-question-input" />
+        <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={listening ? "Te escucho…" : "Escribe o toca el micrófono y pregunta"} className="min-h-12 flex-1 rounded-xl border border-slate-300 px-3 text-base outline-none focus:border-[#C8A951]" aria-label="Escribe tu pregunta" data-testid="help-question-input" />
+        {canSpeak && <button type="button" onClick={toggleVoice} className="flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-slate-300 text-[#101D36]" aria-label={voiceOn ? 'No leer las respuestas en voz alta' : 'Leer las respuestas en voz alta'} title={voiceOn ? 'Respuestas en voz alta: sí' : 'Respuestas en voz alta: no'} data-testid="help-voice-toggle">{voiceOn ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}</button>}
+        {Recognition && <button type="button" onClick={listen} className={`flex min-h-12 min-w-12 items-center justify-center rounded-xl ${listening ? 'animate-pulse bg-[#b42324] text-white' : 'bg-[#101D36] text-white'}`} aria-label={listening ? 'Dejar de escuchar' : 'Preguntar hablando'} data-testid="help-mic">{listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}</button>}
         <button type="submit" disabled={asking || question.trim().length < 2} className="flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-[#C8A951] px-3 font-semibold text-[#101D36] disabled:opacity-50" aria-label="Preguntar" data-testid="help-ask-button"><SendHorizontal className="h-5 w-5" /></button>
       </div>
     </form>
