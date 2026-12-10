@@ -345,6 +345,26 @@ async def manager_person_ids() -> list[str]:
     return sorted(set(ids))
 
 
+async def manager_user_ids() -> list[str]:
+    """Las CUENTAS de coordinación/pastora (no todas las cuentas de esa persona: si alguien tiene
+    además una cuenta de líder, ahí no debe ver lo que envían otros; eso es confidencial)."""
+    ids = []
+    async for user in db.users.find({"is_active": {"$ne": False}}, {"_id": 1, "rol": 1, "role": 1, "access_level": 1, "capabilities": 1}):
+        try:
+            if is_manager(user):
+                ids.append(str(user["_id"]))
+        except Exception:  # noqa: BLE001
+            continue
+    return ids
+
+
+async def hide_submitted_from_non_managers() -> int:
+    """Arreglo único: quita los avisos «X envió un formulario» que llegaron a cuentas que no son de coordinación."""
+    allowed = set(await manager_user_ids())
+    result = await db.portal_notifications.delete_many({"type": "cap_form_submitted", "recipient_user_id": {"$nin": list(allowed)}})
+    return result.deleted_count
+
+
 async def notify(person_ids, kind: str, title: str, message: str, link: str, ref: dict) -> None:
     try:
         from portal_notifications import notify_persons
@@ -599,9 +619,13 @@ async def submit(submission_id: str, current_user: dict = Depends(get_current_us
         await db.cap_form_requests.update_one({"request_id": doc["request_id"]}, {"$set": {"status": "submitted", "submitted_at": now, "submission_id": submission_id}})
     await audit("submitted", current_user, {"submission_id": submission_id, "form_code": form["code"]})
     summary = await summary_label(form, answers)
-    await notify(await manager_person_ids(), "cap_form_submitted", f"{'Corregido' if resent else 'Nuevo'} formulario {form['code']}",
+    try:
+        from portal_notifications import notify_users
+        await notify_users(await manager_user_ids(), "cap_form_submitted", f"{'Corregido' if resent else 'Nuevo'} formulario {form['code']}",
                  f"{current_user.get('nombre') or 'Alguien'} envió «{form['title']}»" + (f" · {summary}" if summary else ""),
-                 f"/formularios/ver/{submission_id}", {"submission_id": submission_id})
+                           f"/formularios/ver/{submission_id}", {"submission_id": submission_id})
+    except Exception:  # noqa: BLE001 — el formulario ya quedó guardado
+        pass
     return submission_view(await db.cap_form_submissions.find_one({"submission_id": submission_id}, {"_id": 0}))
 
 

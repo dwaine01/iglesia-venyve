@@ -882,6 +882,8 @@ async def startup():
         await fix_double_principal_contacts()
         from person_domains import backfill_phone_normalized
         await backfill_phone_normalized()
+        from cap_forms import hide_submitted_from_non_managers
+        await hide_submitted_from_non_managers()
     except Exception:  # noqa: BLE001
         logging.getLogger(__name__).exception("No se pudo arreglar contactos principales dobles")
     await ensure_front_group_work_indexes()
