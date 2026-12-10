@@ -128,6 +128,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
       { to: '/mi-inicio', icon: HomeIcon, label: 'Mis tareas como líder', testId: 'nav-mi-inicio', section: 'Mi día a día' },
       ...(isActiveMentor ? [{ to: '/mi-trabajo', icon: ClipboardCheck, label: 'Mi Trabajo', testId: 'nav-my-work', section: 'Mi día a día' }] : []),
       { to: '/formularios', icon: ClipboardList, label: 'Formularios recibidos', testId: 'nav-cap-forms', section: 'Mi día a día' },
+      ...(myMinistries.length ? [{ to: '/mis-ministerios', icon: Church, label: 'Mis ministerios', testId: 'nav-my-ministries', section: 'Mi día a día', extraActiveMatch: (path) => path.startsWith('/mi-ministerio/') }] : []),
       ...hubs,
       { to: '/mi-perfil', icon: UserCircle, label: 'Mi perfil', testId: 'nav-mi-perfil', section: 'Mi cuenta' },
       { to: '/ayuda', icon: CircleHelp, label: 'Cómo usar la plataforma', testId: 'nav-help', section: 'Mi cuenta' },
@@ -370,17 +371,19 @@ const breadcrumbMap = {
 let ministriesCache = { userId: null, promise: null };
 function useMyMinistries(user) {
   const { API, getAuthHeaders } = useAuth();
+  const location = useLocation();
   const [value, setValue] = useState([]);
   useEffect(() => {
     if (!user?.id && !user?.user_id) return undefined;
     const userId = user.id || user.user_id;
-    if (ministriesCache.userId !== userId) {
-      ministriesCache = { userId, promise: axios.get(`${API}/api/ministries/mine`, getAuthHeaders()).then((response) => response.data.items || []).catch(() => []) };
+    // Se vuelve a preguntar cada minuto: si hoy lo nombran en un ministerio, le aparece sin cerrar sesión.
+    if (ministriesCache.userId !== userId || Date.now() - (ministriesCache.at || 0) > 60000) {
+      ministriesCache = { userId, at: Date.now(), promise: axios.get(`${API}/api/ministries/mine`, getAuthHeaders()).then((response) => response.data.items || []).catch(() => { ministriesCache.at = 0; return null; }) };  // si falla (p. ej. durante una publicación), se reintenta
     }
     let alive = true;
-    ministriesCache.promise.then((result) => { if (alive) setValue(result); });
+    ministriesCache.promise.then((result) => { if (alive && result) setValue(result); });  // un fallo no borra lo que ya se veía
     return () => { alive = false; };
-  }, [API, getAuthHeaders, user?.id, user?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [API, getAuthHeaders, user?.id, user?.user_id, location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   return value;
 }
 
