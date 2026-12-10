@@ -3,6 +3,7 @@
  * se compara el archivo principal publicado con el que está corriendo; si cambió, se recarga sola en ese
  * momento (al volver a abrirla), sin perder la sesión. */
 const CHECK_MS = 5 * 60 * 1000;
+const RELOADED_KEY = 'venyve.update.reloadedFor';
 
 function currentMain() {
   const script = Array.from(document.scripts).find((s) => /\/static\/js\/main\.[^/]+\.js/.test(s.src || ''));
@@ -24,14 +25,22 @@ export function startUpdateWatcher() {
   const check = async () => {
     if (Date.now() - lastCheck < 30000) return;
     lastCheck = Date.now();
+    let published = null;
     try {
-      const published = await publishedMain();
+      published = await publishedMain();
       if (published && published !== running) pending = true;
     } catch { /* sin red: se intenta luego */ }
+    // Seguridad: una sola recarga por versión publicada. Si después de recargar sigue «distinta»
+    // (rutas que no coinciden, caché intermedia), no se vuelve a recargar nunca por esa versión.
+    let already = null;
+    try { already = sessionStorage.getItem(RELOADED_KEY); } catch { /* sin almacenamiento */ }
+    if (!pending || already === published) return;
     // Se recarga solo al volver a abrir la app (nunca en medio de algo que la persona está escribiendo).
-    if (pending && document.visibilityState === 'visible' && !document.querySelector('input:focus, textarea:focus')) window.location.reload();
+    if (document.visibilityState === 'visible' && !document.querySelector('input:focus, textarea:focus')) {
+      try { sessionStorage.setItem(RELOADED_KEY, published); } catch { return; }
+      window.location.reload();
+    }
   };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
-  window.addEventListener('focus', check);
   setInterval(() => { if (document.visibilityState === 'hidden') check(); }, CHECK_MS);
 }
