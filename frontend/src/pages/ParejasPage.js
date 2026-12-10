@@ -23,6 +23,49 @@ function PersonLine({ person }) {
   );
 }
 
+/** La pastora elige la pareja líder (1 o 2 personas). Les llega un aviso. */
+function LeadersPanel() {
+  const { API, getAuthHeaders } = useAuth();
+  const [info, setInfo] = useState(null);
+  const [chosen, setChosen] = useState([]);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    axios.get(`${API}/api/couples/leaders`, getAuthHeaders()).then((res) => { setInfo(res.data); setChosen(res.data.leaders.map((p) => ({ person_id: p.person_id, name: p.name }))); }).catch(() => setInfo({ leaders: [] }));
+  }, [API, getAuthHeaders]);
+  useEffect(() => { load(); }, [load]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const res = await axios.put(`${API}/api/couples/leaders`, { person_ids: chosen.map((p) => p.person_id) }, getAuthHeaders());
+      toast.success(res.data.notified ? 'Listo. Les llegó un aviso y ya tienen el ministerio en su menú.' : 'Pareja líder guardada');
+      setEditing(false); load();
+    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar la pareja líder')); } finally { setBusy(false); }
+  };
+  if (!info) return null;
+  return (
+    <section className="space-y-3 rounded-xl border border-[#E8E5DE] bg-white p-4" data-testid="couples-leaders">
+      <h2 className="text-lg font-semibold text-[#101D36]">Pareja líder del ministerio</h2>
+      {!editing ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm">{info.leaders.length ? info.leaders.map((p) => p.name).join(' y ') : <span className="font-semibold text-[#b42324]">Todavía no tiene líder</span>}</p>
+          <button type="button" onClick={() => setEditing(true)} className="min-h-11 rounded-lg bg-[#101D36] px-4 text-sm font-semibold text-white" data-testid="couples-leaders-edit">{info.leaders.length ? 'Cambiar' : 'Elegir pareja líder'}</button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-sm text-slate-600">Escoge a una o dos personas (por ejemplo, el esposo y la esposa). Les llega un aviso y el botón «Ministerio de Parejas» en su menú.</p>
+          {chosen.map((p) => <p key={p.person_id} className="flex items-center justify-between rounded-xl border bg-[#F5F0E8] p-3 text-sm"><b>{p.name}</b><button type="button" className="underline" onClick={() => setChosen((c) => c.filter((x) => x.person_id !== p.person_id))}>Quitar</button></p>)}
+          {chosen.length < 2 && <PersonSearch onPick={(p) => setChosen((c) => [...c, { person_id: p.person_id, name: p.name }])} exclude={chosen.map((p) => p.person_id)} placeholder="Buscar al líder o a la líder" testId="couples-leader-pick" />}
+          <div className="flex gap-2">
+            <button type="button" disabled={!chosen.length || busy} onClick={save} className="min-h-11 rounded-lg bg-[#101D36] px-4 text-sm font-semibold text-white disabled:opacity-40" data-testid="couples-leaders-save">Guardar y avisarles</button>
+            <button type="button" onClick={() => { setEditing(false); load(); }} className="min-h-11 rounded-lg border px-4 text-sm">Cancelar</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** Ministerio de Parejas: lista de todas las parejas, «Por unir» y «Unir pareja». */
 export default function ParejasPage() {
   const { API, getAuthHeaders, user } = useAuth();
@@ -61,6 +104,8 @@ export default function ParejasPage() {
         <h1 className="flex items-center gap-2 text-2xl font-bold text-[#101D36]"><Heart className="h-6 w-6 text-[#b42324]" />Ministerio de Parejas</h1>
         <p className="text-sm text-slate-600">Aquí salen todas las parejas de la iglesia. Una pareja aparece sola cuando en la ficha se anota «Cónyuge» (Familia), o cuando se une aquí abajo.</p>
       </header>
+
+      {canUnlink && <LeadersPanel />}
 
       <section className="space-y-3 rounded-xl border border-[#E8E5DE] bg-white p-4">
         <h2 className="text-lg font-semibold text-[#101D36]">Unir pareja</h2>

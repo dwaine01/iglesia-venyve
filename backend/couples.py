@@ -152,3 +152,80 @@ async def unlink_couple(relationship_id: str, current_user: dict = Depends(get_c
     if not result.deleted_count:
         raise HTTPException(status_code=404, detail="Pareja no encontrada")
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ pareja líder del ministerio
+async def couples_ministry(create: bool, user: dict | None = None) -> dict | None:
+    async for m in db.ministry_catalog.find({"activo": {"$ne": False}}):
+        if COUPLES_MINISTRY.search(m.get("nombre") or ""):
+            return m
+    if not create:
+        return None
+    now = datetime.now(timezone.utc)
+    doc = {"_id": str(uuid4()), "nombre": "Ministerio de Parejas", "normalized_name": "ministerio de parejas", "descripcion": "Acompaña a los matrimonios y parejas de la iglesia",
+           "suggested_age_groups": [], "activo": True, "created_by": (user or {}).get("user_id"), "created_at": now, "updated_at": now}
+    await db.ministry_catalog.insert_one(doc)
+    return doc
+
+
+async def leader_role() -> dict:
+    async for r in db.ministry_roles.find({"activo": {"$ne": False}, "ministry_id": None}):
+        if (r.get("nombre") or "").strip().lower() == "líder":
+            return r
+    doc = {"_id": str(uuid4()), "nombre": "Líder", "normalized_name": "líder", "ministry_id": None, "activo": True, "created_at": datetime.now(timezone.utc)}
+    await db.ministry_roles.insert_one(doc)
+    return doc
+
+
+async def current_leaders(ministry: dict | None) -> list[dict]:
+    if not ministry:
+        return []
+    role_ids = [r["_id"] async for r in db.ministry_roles.find({}, {"nombre": 1}) if (r.get("nombre") or "").strip().lower() in LEADERSHIP_NAMES]
+    ids = {a["person_id"] async for a in db.ministry_assignments.find({"ministry_id": ministry["_id"], "role_id": {"$in": role_ids}, "activo": {"$ne": False}}, {"_id": 0, "person_id": 1})}
+    return list((await people_by_id(ids)).values())
+
+
+@router.get("/leaders")
+async def get_leaders(current_user: dict = Depends(get_current_user)):
+    await require_viewer(current_user)
+    ministry = await couples_ministry(False)
+    return {"ministry": {"ministry_id": ministry["_id"], "nombre": ministry["nombre"]} if ministry else None, "leaders": await current_leaders(ministry)}
+
+
+class LeadersInput(BaseModel):
+    person_ids: list[str] = Field(min_length=1, max_length=2)
+
+
+@router.put("/leaders")
+async def set_leaders(payload: LeadersInput, current_user: dict = Depends(get_current_user)):
+    """La pastora (o coordinación) elige la pareja líder. Si el ministerio no existe, se crea. A los
+    elegidos les llega un aviso y el botón «Ministerio de Parejas» en su menú."""
+    if not (is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
+        raise HTTPException(status_code=403, detail="Solo la pastora o la coordinación general elige la pareja líder")
+    people = await people_by_id(set(payload.person_ids))
+    if len(people) != len(set(payload.person_ids)):
+        raise HTTPException(status_code=404, detail="No se encontró una de las fichas")
+    ministry = await couples_ministry(True, current_user)
+    role = await leader_role()
+    role_ids = [r["_id"] async for r in db.ministry_roles.find({}, {"nombre": 1}) if (r.get("nombre") or "").strip().lower() in LEADERSHIP_NAMES]
+    now = datetime.now(timezone.utc)
+    # Los líderes anteriores que no siguen dejan de serlo (la asignación queda inactiva, no se borra).
+    await db.ministry_assignments.update_many({"ministry_id": ministry["_id"], "role_id": {"$in": role_ids}, "activo": {"$ne": False}, "person_id": {"$nin": payload.person_ids}},
+                                              {"$set": {"activo": False, "fecha_fin": now.date().isoformat(), "updated_at": now}})
+    new_ids = []
+    for pid in payload.person_ids:
+        if not await db.ministry_assignments.find_one({"ministry_id": ministry["_id"], "person_id": pid, "role_id": {"$in": role_ids}, "activo": {"$ne": False}}, {"_id": 1}):
+            await db.ministry_assignments.insert_one({"_id": str(uuid4()), "person_id": pid, "ministry_id": ministry["_id"], "role_id": role["_id"], "activo": True,
+                                                      "fecha_inicio": now.date().isoformat(), "fecha_fin": None, "registered_by": current_user["user_id"], "version": 1,
+                                                      "created_at": now, "updated_at": now})
+            new_ids.append(pid)
+    if new_ids:
+        try:
+            from portal_notifications import notify_persons
+            names = " y ".join(people[pid]["name"] for pid in payload.person_ids)
+            await notify_persons(new_ids, "ministry_leader_assigned", "Te eligieron para dirigir el Ministerio de Parejas",
+                                 f"La pastora eligió a {names} como pareja líder del Ministerio de Parejas. Ya tienes el botón «Ministerio de Parejas» en tu menú.",
+                                 link="/parejas", ref={"ministry_id": ministry["_id"]})
+        except Exception:  # noqa: BLE001
+            pass
+    return {"ok": True, "leaders": await current_leaders(ministry), "notified": len(new_ids)}
