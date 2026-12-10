@@ -100,6 +100,8 @@ export default function AyudaPage() {
   const [talking, setTalking] = useState(false); // modo conversación (manos libres)
   const talkRef = useRef(false);
   const startRef = useRef(null);
+  const silentRounds = useRef(0);
+  const [voiceNotice, setVoiceNotice] = useState('');
   const toggleVoice = () => { const next = !voiceOn; setVoiceOn(next); if (!next && canSpeak) window.speechSynthesis.cancel(); try { localStorage.setItem('venyve.help.voice', next ? 'on' : 'off'); } catch { /* sin almacenamiento */ } };
   const [openGroup, setOpenGroup] = useState(null);
   const [unanswered, setUnanswered] = useState([]);
@@ -142,12 +144,27 @@ export default function AyudaPage() {
       setQuestion(text);
       if (event.results[event.results.length - 1].isFinal) finalText = text;
     };
+    let failed = false;
     rec.onend = () => {
       setListening(false);
-      if (finalText.trim()) ask(finalText);
-      else if (talkRef.current) setTimeout(() => { if (talkRef.current) startListening(); }, 400); // silencio: sigue escuchando
+      if (finalText.trim()) { silentRounds.current = 0; ask(finalText); return; }
+      if (failed || !talkRef.current) return;
+      // Silencio: vuelve a escuchar unas pocas veces; después se detiene (nunca queda parpadeando).
+      silentRounds.current += 1;
+      if (silentRounds.current > 3) { stopTalk('No te escuché. Toca «Conversar en vivo» cuando quieras seguir.'); return; }
+      setTimeout(() => { if (talkRef.current) startListening(); }, 600);
     };
-    rec.onerror = (event) => { setListening(false); if (event?.error === 'not-allowed') { talkRef.current = false; setTalking(false); } };
+    rec.onerror = (event) => {
+      setListening(false);
+      const code = event?.error;
+      if (code === 'no-speech' || code === 'aborted') return; // lo maneja onend
+      failed = true;
+      stopTalk(code === 'not-allowed' || code === 'service-not-allowed'
+        ? 'El teléfono no dejó usar el micrófono aquí. Revisa el permiso del micrófono para esta app, o dicta con el micrófono del teclado.'
+        : code === 'audio-capture'
+          ? 'El micrófono está ocupado (por ejemplo, si estás en una llamada). Termina la llamada e intenta otra vez.'
+          : 'El micrófono no respondió en este teléfono. Puedes dictar con el micrófono del teclado.');
+    };
     recognitionRef.current = rec; setListening(true);
     try { rec.start(); } catch { setListening(false); }
   };
@@ -155,12 +172,14 @@ export default function AyudaPage() {
   // Al salir de la página se corta la conversación.
   useEffect(() => () => { talkRef.current = false; recognitionRef.current?.stop?.(); if (canSpeak) window.speechSynthesis.cancel(); }, []);
   const listen = () => { if (listening) { recognitionRef.current?.stop(); return; } startListening(); };
+  function stopTalk(message) {
+    talkRef.current = false; setTalking(false); silentRounds.current = 0;
+    try { recognitionRef.current?.stop(); } catch { /* ya estaba detenido */ }
+    if (message) { setVoiceNotice(message); if (canSpeak) speak(message); } else if (canSpeak) window.speechSynthesis.cancel();
+  }
   const toggleTalk = () => {
-    if (talkRef.current) {
-      talkRef.current = false; setTalking(false);
-      recognitionRef.current?.stop(); if (canSpeak) window.speechSynthesis.cancel();
-      return;
-    }
+    if (talkRef.current) { stopTalk(); return; }
+    setVoiceNotice(''); silentRounds.current = 0;
     talkRef.current = true; setTalking(true);
     speak('Hola, te escucho. ¿Qué quieres saber?', () => { if (talkRef.current) startListening(); });
   };
@@ -214,6 +233,7 @@ export default function AyudaPage() {
     </main>
 
     <form onSubmit={(e) => { e.preventDefault(); ask(question); }} className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 border-t border-[#E8E5DE] bg-white/95 px-3 py-3 backdrop-blur lg:bottom-0" data-testid="help-ask-form">
+      {voiceNotice && <p className="mx-auto mb-2 max-w-xl rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status" data-testid="help-voice-notice">{voiceNotice}</p>}
       {Recognition && canSpeak && <div className="mx-auto mb-2 max-w-xl">
         <button type="button" onClick={toggleTalk} className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold ${talking ? 'bg-[#b42324] text-white' : 'bg-[#C8A951] text-[#101D36]'}`} data-testid="help-talk">
           {talking ? <><MicOff className="h-5 w-5" />{listening ? 'Te escucho… (toca para terminar)' : 'Hablando… (toca para terminar)'}</> : <><Mic className="h-5 w-5" />Conversar en vivo (manos libres)</>}
