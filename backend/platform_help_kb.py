@@ -451,6 +451,14 @@ ARTICLES = [
         "link": {"to": "/mi-inicio", "label": "Abrir Mi inicio"},
     },
     {
+        "id": "calendario-360", "category": "general", "audience": ["todos"],
+        "title": "Calendario 360: las actividades de la iglesia",
+        "keywords": ["calendario", "actividades", "fechas", "retiro", "congreso", "reunion", "junta", "agenda", "evento", "aprobar"],
+        "answer": "En el menú, «Calendario 360» muestra el año de la iglesia por mes o en lista. Cada persona ve las actividades aprobadas que le tocan y las de toda la iglesia; en «Mi inicio» salen «Mis próximas actividades». Solo la pastora, la coordinadora general y quien ellas autoricen crean, cambian o aprueban. Lo «propuesto» es borrador: nadie recibe aviso. Al aprobar, les llega el aviso a quienes les toca (ministerio, Puertas, grupos frontales, Junta, líderes…) y un día antes, un recordatorio.",
+        "steps": ["Abre «Calendario 360» en el menú.", "Cambia de mes con las flechas o toca «Lista».", "Toca una actividad para ver fecha, lugar, a quién le toca y lo que falta por confirmar.", "Si administras: «Nueva actividad» o «Editar», escoge a quién le toca y el estado; al guardarla como aprobada se avisa."],
+        "link": {"to": "/calendario", "label": "Abrir Calendario 360"},
+    },
+    {
         "id": "mi-iglesia", "category": "coordinacion", "audience": ["coordinacion"],
         "title": "¿Cómo veo la situación de toda la iglesia? (Mi iglesia)",
         "keywords": ["mi iglesia", "situacion", "situación", "panorama", "estado de la iglesia", "reporte de la mañana", "salud general", "alertas", "quejas", "problemas", "360"],

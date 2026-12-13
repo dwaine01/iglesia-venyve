@@ -692,6 +692,8 @@ from person_functions import router as person_functions_router
 app.include_router(person_functions_router)
 from precell_work import router as precell_router
 app.include_router(precell_router)
+from church_calendar import router as church_calendar_router
+app.include_router(church_calendar_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog
@@ -880,7 +882,7 @@ async def startup():
     # después de cada publicación (antes se esperaban y la página tardaba en abrir).
     async def _one_time_fixes() -> None:
         log = logging.getLogger(__name__)
-        for module, name in (("cell_deletion", "purge_soft_deleted"), ("person_merge", "fix_double_principal_contacts"),
+        for module, name in (("church_calendar", "seed_draft_2027"), ("cell_deletion", "purge_soft_deleted"), ("person_merge", "fix_double_principal_contacts"),
                              ("person_domains", "backfill_phone_normalized"), ("cap_forms", "hide_submitted_from_non_managers")):
             try:
                 await getattr(__import__(module), name)()
@@ -888,6 +890,8 @@ async def startup():
                 log.exception("Arreglo de datos falló: %s.%s", module, name)
     import asyncio as _asyncio_fix
     app.state.one_time_fixes = _asyncio_fix.create_task(_one_time_fixes())
+    from church_calendar import reminder_loop as _calendar_reminders
+    app.state.calendar_reminders = _asyncio_fix.create_task(_calendar_reminders())
     await ensure_front_group_work_indexes()
     await ensure_front_group_routing_indexes()
     await ensure_front_group_duty_indexes()

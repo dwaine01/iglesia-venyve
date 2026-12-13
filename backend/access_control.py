@@ -88,6 +88,7 @@ BOARD_AUDIO = "board.audio.manage"
 BOARD_AI = "board.ai.generate"
 OPERATIONS_VIEW = "operations.view"
 OPERATIONS_MANAGE = "operations.manage"
+CALENDAR_MANAGE = "calendar.manage"  # Calendario 360: crear, cambiar y aprobar actividades (además de pastora y coordinación general)
 OPERATIONS_CHECKIN = "operations.checkin"
 OPERATIONS_VOLUNTEER = "operations.volunteer"
 OPERATIONS_REPORTS = "operations.reports"
@@ -245,6 +246,9 @@ CAPABILITY_CATALOG = [
         {"capability": VISITORS_RESTRICTED_READ, "action": "consultar", "label": "Consultar: oración, consejería y necesidades personales (restringido)"},
         {"capability": VISITORS_WELCOME_OPERATE, "action": "administrar", "label": "Administrar: panel y pantalla de bienvenida"},
         {"capability": VISITORS_TEXTS_MANAGE, "action": "editar", "label": "Editar: textos de bienvenida, privacidad y confirmación"},
+    ]},
+    {"module_key": "calendar", "label": "Calendario 360", "items": [
+        {"capability": CALENDAR_MANAGE, "action": "administrar", "label": "Administrar: Calendario 360 (crear, cambiar y aprobar actividades)"},
     ]},
     {"module_key": "operations", "label": "Operaciones y Eventos", "items": [
         {"capability": OPERATIONS_VIEW, "action": "consultar", "label": "Consultar: Operaciones y eventos"},

@@ -10,7 +10,7 @@ import { HUBS, inHub } from './hubs';
 import {
   FlaskConical, GitMerge, LayoutDashboard, BookOpen, Map, Calendar, Users, BarChart3, LogOut, Menu, ChevronRight,
   ArrowLeft, Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
-  Activity, Award, BookHeart, Heart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
+  Activity, Award, BookHeart, CalendarDays, Heart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
   PanelLeftClose, PanelLeftOpen, ShieldCheck, Droplets, Baby, Bus, Footprints, ClipboardCheck, Trash2, DatabaseBackup, UserCircle, UserPlus,
   Home as HomeIcon, Gauge, BookMarked, ClipboardList, CircleHelp, ChevronDown, X as XIcon, CalendarCheck, Send,
 } from 'lucide-react';
@@ -103,6 +103,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     return [
       { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia' },
       { to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', testId: 'nav-mi-inicio' },
+      { to: '/calendario', icon: CalendarDays, label: 'Calendario 360', testId: 'nav-calendar' },
       hub('supervision', Gauge, 'Supervisión'),
       hub('estructura', IdCard, 'Personas y estructura'),
       hub('ruta', BookHeart, 'Ruta del discípulo'),
@@ -125,6 +126,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     return [
       { to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', testId: 'nav-my-day', section: 'Mi día a día' },
       { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia', section: 'Mi día a día' },
+      { to: '/calendario', icon: CalendarDays, label: 'Calendario 360', testId: 'nav-calendar', section: 'Mi día a día' },
       { to: '/mi-inicio', icon: HomeIcon, label: 'Mis tareas como líder', testId: 'nav-mi-inicio', section: 'Mi día a día' },
       ...(isActiveMentor ? [{ to: '/mi-trabajo', icon: ClipboardCheck, label: 'Mi Trabajo', testId: 'nav-my-work', section: 'Mi día a día' }] : []),
       { to: '/formularios', icon: ClipboardList, label: 'Formularios recibidos', testId: 'nav-cap-forms', section: 'Mi día a día' },
@@ -141,6 +143,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     const outreach = canAccessOutreach(user, isActiveMentor);
     const core = [
       { to: '/mi-inicio', icon: HomeIcon, label: 'Mi inicio', testId: 'nav-mi-inicio', section: 'Mi día a día' },
+      { to: '/calendario', icon: CalendarDays, label: 'Calendario 360', testId: 'nav-calendar', section: 'Mi día a día' },
       ...(isActiveMentor ? [{ to: '/mi-trabajo', icon: ClipboardCheck, label: 'Mi Trabajo', testId: 'nav-my-work', section: 'Mi día a día' }] : []),
       ...(leadsGroup ? [{ to: '/grupo-frontal', icon: Network, label: 'Mi grupo frontal', testId: 'nav-front-group', section: 'Mi equipo' },
         { to: '/como-van-mis-lideres', icon: Gauge, label: '¿Cómo va mi equipo?', testId: 'nav-leaders-tree', section: 'Mi equipo' }] : []),
@@ -336,6 +339,7 @@ const breadcrumbMap = {
   '/mi-dia': 'Mi día',
   '/mi-iglesia': 'Mi iglesia',
   '/activar-lideres': 'Activar líderes',
+  '/calendario': 'Calendario 360',
   '/parejas': 'Ministerio de Parejas',
   '/mi-ministerio': 'Mi ministerio',
   '/mis-ministerios': 'Mis ministerios',
