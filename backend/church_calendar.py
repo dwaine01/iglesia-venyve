@@ -454,7 +454,8 @@ async def seed_draft_2027() -> None:
         docs.append({"event_id": str(uuid4()), "title": title, "category": "reunion", "status": "proposed", "start_date": None, "end_date": None, "month_hint": None,
                      "start_time": None, "end_time": None, "location": None, "responsible_person_id": None, "responsible_name": None, "description": None,
                      "pending": ["Día y frecuencia"], "audience": {"all_church": False, "ministry_ids": [], "door_keys": [], "roles": roles},
-                     "recurrence": {"freq": "monthly", "weekday": None, "nth": 1, "until": None}, "source": "borrador_2027", "created_at": now, "updated_at": now,
+                     # Supervisores: cada quince días (lo dijo Coordinación General); las demás, a definir.
+                     "recurrence": {"freq": "biweekly" if "supervisores" in title.lower() else "monthly", "weekday": None, "nth": 1, "until": None}, "source": "borrador_2027", "created_at": now, "updated_at": now,
                      "history": [{"at": now, "by": "Sistema", "what": "Reunión por definir"}]})
     if docs:
         await db.calendar_events.insert_many(docs)
