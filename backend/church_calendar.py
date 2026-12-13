@@ -79,6 +79,8 @@ class EventInput(BaseModel):
     pending: list[str] = Field(default_factory=list, max_length=20)  # cosas por confirmar
     audience: Audience = Field(default_factory=Audience)
     recurrence: Optional[Recurrence] = None
+    fixed: bool = False                       # fecha fija: nadie más la puede ocupar sin memorando
+    override_memo: Optional[str] = Field(default=None, max_length=3000)  # memorando para usar una fecha ocupada
 
 
 def _valid_day(value: Optional[str]) -> Optional[str]:
@@ -100,6 +102,7 @@ def clean_input(payload: EventInput) -> dict:
         data["category"] = "otro"
     data["audience"]["roles"] = [r for r in data["audience"]["roles"] if r in ROLE_GROUPS]
     data["pending"] = [p.strip() for p in data["pending"] if p and p.strip()]
+    data.pop("override_memo", None)
     return data
 
 
@@ -265,6 +268,126 @@ async def my_upcoming(current_user: dict = Depends(get_current_user)):
     return {"items": [e for e in data["events"] if e.get("status") == "approved"][:8]}
 
 
+# ------------------------------------------------------------------ fechas ocupadas (células, invasiones y actividades fijas)
+DAY_NAMES = {"lunes": 0, "martes": 1, "miércoles": 2, "miercoles": 2, "jueves": 3, "viernes": 4, "sábado": 5, "sabado": 5, "domingo": 6}
+
+
+def _minutes(hhmm: Optional[str]) -> Optional[int]:
+    try:
+        h, m = (hhmm or "").split(":")
+        return int(h) * 60 + int(m)
+    except ValueError:
+        return None
+
+
+def _clash_time(a: Optional[str], b: Optional[str]) -> bool:
+    """Sin hora = todo el día (choca). Con horas: chocan si están a menos de 3 horas."""
+    ma, mb = _minutes(a), _minutes(b)
+    return ma is None or mb is None or abs(ma - mb) < 180
+
+
+def candidate_days(data: dict) -> list[date]:
+    rec = data.get("recurrence")
+    if rec:
+        if rec.get("weekday") is None:
+            return []
+        start = date.today()
+        return occurrences(rec, start, start + timedelta(days=365))[:26]
+    if not data.get("start_date"):
+        return []
+    start, end = date.fromisoformat(data["start_date"]), date.fromisoformat(data.get("end_date") or data["start_date"])
+    return [start + timedelta(days=i) for i in range(min((end - start).days, 30) + 1)]
+
+
+async def find_conflicts(data: dict, exclude_id: Optional[str] = None) -> dict:
+    """Qué cosas fijas choca esta actividad y a cuánta gente/actividades impactaría."""
+    days = candidate_days(data)
+    if not days:
+        return {"conflicts": [], "people": 0}
+    aud = data.get("audience") or {}
+    everyone = bool(aud.get("all_church"))
+    people = set() if everyone else await audience_person_ids(aud)
+    weekdays = {d.weekday() for d in days}
+    conflicts: list[dict] = []
+    affected: set = set()
+    # 1) Reuniones de célula (fijas por su día de la semana).
+    async for cell in db.cells.find({"status": {"$nin": ["closed", "deleted", "archived"]}, "meeting_day": {"$nin": [None, ""]}},
+                                    {"_id": 0, "cell_id": 1, "name": 1, "meeting_day": 1, "meeting_time": 1}):
+        wd = DAY_NAMES.get(str(cell["meeting_day"]).strip().lower())
+        if wd is None or wd not in weekdays or not _clash_time(data.get("start_time"), cell.get("meeting_time")):
+            continue
+        members = set(await db.cell_memberships.distinct("person_id", {"cell_id": cell["cell_id"], "active": True}))
+        hit = members if everyone else members & people
+        if not hit:
+            continue
+        affected |= hit
+        conflicts.append({"kind": "celula", "title": f"Célula {cell.get('name') or ''}".strip(), "when": f"{cell['meeting_day']} {cell.get('meeting_time') or ''}".strip(), "people": len(hit)})
+    # 2) Invasiones (toda la iglesia).
+    first, last = min(days).isoformat(), max(days).isoformat()
+    async for camp in db.outreach_campaigns.find({"start_date": {"$lte": last}, "status": {"$nin": ["cancelled", "archived"]}},
+                                                 {"_id": 0, "name": 1, "start_date": 1, "end_date": 1}):
+        if (camp.get("end_date") or camp["start_date"]) >= first and any(camp["start_date"] <= d.isoformat() <= (camp.get("end_date") or camp["start_date"]) for d in days):
+            conflicts.append({"kind": "invasion", "title": camp.get("name") or "Invasión", "when": f"{camp['start_date']} al {camp.get('end_date') or camp['start_date']}", "people": None})
+    # 3) Actividades marcadas como fijas.
+    day_set = {d.isoformat() for d in days}
+    async for ev in db.calendar_events.find({"deleted": {"$ne": True}, "fixed": True, "status": {"$ne": "cancelled"}, "event_id": {"$ne": exclude_id}}, {"_id": 0}):
+        ev_days = {d.isoformat() for d in candidate_days(ev)}
+        if not (ev_days & day_set) or not _clash_time(data.get("start_time"), ev.get("start_time")):
+            continue
+        other = ev.get("audience") or {}
+        if not (everyone or other.get("all_church")):
+            hit = people & await audience_person_ids(other)
+            if not hit:
+                continue
+            affected |= hit
+        conflicts.append({"kind": "fija", "title": ev["title"], "when": recurrence_text(ev.get("recurrence")) or ev.get("start_date"), "people": None})
+    return {"conflicts": conflicts, "people": len(affected)}
+
+
+def can_unlock(user: dict) -> bool:
+    """Usar una fecha ocupada es de fuerza mayor: solo la coordinadora general (o la pastora), con memorando."""
+    return is_general_coordinator(user) or is_global_pastoral_authority(user)
+
+
+async def guard_conflicts(data: dict, payload: "EventInput", user: dict, exclude_id: Optional[str] = None) -> Optional[dict]:
+    if data.get("status") == "cancelled":
+        return None
+    found = await find_conflicts(data, exclude_id)
+    if not found["conflicts"]:
+        return None
+    memo = (payload.override_memo or "").strip()
+    if not memo:
+        raise HTTPException(status_code=409, detail={"message": "Esa fecha está ocupada por algo fijo. Para usarla hace falta un memorando de la coordinación general.", **found})
+    if not can_unlock(user):
+        raise HTTPException(status_code=403, detail="Solo la coordinadora general (o la pastora) puede desbloquear una fecha ocupada")
+    if len(memo) < 20:
+        raise HTTPException(status_code=422, detail="Escribe el memorando completo: por qué es de fuerza mayor y qué se hará con lo que se afecta")
+    return {"at": now_utc(), "by": user.get("nombre"), "memo": memo, "conflicts": found["conflicts"], "people": found["people"]}
+
+
+class CheckInput(EventInput):
+    event_id: Optional[str] = None
+
+
+@router.post("/check")
+async def check_conflicts(payload: CheckInput, current_user: dict = Depends(get_current_user)):
+    """Para el formulario: avisa en el momento si la fecha está ocupada y cuánto impacta."""
+    require_manager(current_user)
+    data = clean_input(payload)
+    return {**await find_conflicts(data, payload.event_id), "can_unlock": can_unlock(current_user)}
+
+
+@router.get("/cells-week")
+async def cells_week(current_user: dict = Depends(get_current_user)):
+    """Días fijos de las células (para verlos en el calendario)."""
+    out: dict = {}
+    async for cell in db.cells.find({"status": {"$nin": ["closed", "deleted", "archived"]}, "meeting_day": {"$nin": [None, ""]}}, {"_id": 0, "name": 1, "meeting_day": 1, "meeting_time": 1}):
+        wd = DAY_NAMES.get(str(cell["meeting_day"]).strip().lower())
+        if wd is not None:
+            out.setdefault(wd, []).append({"name": cell.get("name"), "time": cell.get("meeting_time")})
+    return {"by_weekday": out}
+
+
 # ------------------------------------------------------------------ escritura
 async def notify_audience(event: dict, title: str, message: str) -> int:
     from portal_notifications import notify_persons, notify_users
@@ -303,6 +426,9 @@ def when_text(ev: dict) -> str:
 async def create_event(payload: EventInput, current_user: dict = Depends(get_current_user)):
     require_manager(current_user)
     data = clean_input(payload)
+    override = await guard_conflicts(data, payload, current_user)
+    if override:
+        data["overrides"] = [override]
     event = {"event_id": str(uuid4()), **data, "created_by": current_user["user_id"], "created_at": now_utc(), "updated_at": now_utc(),
              "history": [{"at": now_utc(), "by": current_user.get("nombre"), "what": "Creó la actividad"}]}
     await db.calendar_events.insert_one(event)
@@ -319,6 +445,10 @@ async def update_event(event_id: str, payload: EventInput, current_user: dict = 
     if not old:
         raise HTTPException(status_code=404, detail="Actividad no encontrada")
     data = clean_input(payload)
+    moved = any(data.get(k) != old.get(k) for k in ("start_date", "end_date", "start_time", "recurrence", "audience")) or (data.get("status") != old.get("status") and old.get("status") == "cancelled")
+    override = await guard_conflicts(data, payload, current_user, event_id) if moved else None
+    if override:
+        data["overrides"] = (old.get("overrides") or []) + [override]
     changes = [k for k in ("title", "start_date", "end_date", "start_time", "location", "status") if data.get(k) != old.get(k)]
     await db.calendar_events.update_one({"event_id": event_id}, {"$set": {**data, "updated_at": now_utc()},
                                                                  "$push": {"history": {"at": now_utc(), "by": current_user.get("nombre"), "what": "Cambió " + ", ".join(changes) if changes else "Guardó"}}})

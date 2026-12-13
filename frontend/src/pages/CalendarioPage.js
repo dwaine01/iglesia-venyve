@@ -23,14 +23,14 @@ const CATEGORY = { retiro: 'Retiro', invasion: 'Invasión', congreso: 'Congreso'
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fmtDay = (s) => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); const dt = new Date(y, m - 1, d); return `${WEEKDAYS[(dt.getDay() + 6) % 7]} ${d} de ${MONTHS[m - 1].toLowerCase()}`; };
 const emptyForm = () => ({ title: '', category: 'otro', status: 'proposed', start_date: '', end_date: '', month_hint: '', start_time: '', end_time: '', location: '', responsible_name: '',
-  description: '', pending: [], audience: { all_church: false, ministry_ids: [], door_keys: [], roles: [] }, recurrence: null });
+  description: '', pending: [], audience: { all_church: false, ministry_ids: [], door_keys: [], roles: [] }, recurrence: null, fixed: false });
 
 function Chip({ ev, onOpen }) {
   const st = STATUS[ev.status] || STATUS.proposed;
   return <button type="button" onClick={() => onOpen(ev)} className={`block w-full truncate rounded border px-1.5 py-0.5 text-left text-[11px] font-semibold ${st.chip}`} title={`${ev.title} · ${st.label}`}>{ev.start_time ? `${ev.start_time} ` : ''}{ev.title}</button>;
 }
 
-function MonthGrid({ cursor, events, onOpen }) {
+function MonthGrid({ cursor, events, onOpen, cellDays }) {
   const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
   const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
   const today = iso(new Date());
@@ -50,6 +50,7 @@ function MonthGrid({ cursor, events, onOpen }) {
         const key = iso(d); const list = byDay[key] || []; const other = d.getMonth() !== cursor.getMonth();
         return <div key={key} className={`min-h-[88px] border-t border-l border-[#F0ECE3] p-1 ${other ? 'bg-slate-50/60' : ''}`}>
           <p className={`mb-1 text-right text-xs ${key === today ? 'font-bold text-[#b42324]' : other ? 'text-slate-300' : 'text-slate-500'}`}>{d.getDate()}</p>
+          {!other && cellDays?.[(d.getDay() + 6) % 7]?.length > 0 && <p className="mb-0.5 truncate rounded bg-[#efe7d3] px-1 text-[10px] text-[#6b5216]" title={cellDays[(d.getDay() + 6) % 7].map((c) => `${c.name} ${c.time || ''}`).join(', ')}>Células · {cellDays[(d.getDay() + 6) % 7].length}</p>}
           <div className="space-y-0.5">{list.slice(0, 3).map((ev, i) => <Chip key={`${ev.event_id}-${i}`} ev={ev} onOpen={onOpen} />)}{list.length > 3 && <p className="text-[10px] text-slate-500">+{list.length - 3} más</p>}</div>
         </div>;
       })}</div>
@@ -84,19 +85,32 @@ function Editor({ initial, options, onClose, onSaved }) {
   const [f, setF] = useState(() => ({ ...emptyForm(), ...initial, audience: { ...emptyForm().audience, ...(initial?.audience || {}) }, pending: initial?.pending || [] }));
   const [busy, setBusy] = useState(false);
   const [newPending, setNewPending] = useState('');
+  const [check, setCheck] = useState(null); // { conflicts, people, can_unlock }
+  const [memo, setMemo] = useState('');
+  const checkKey = JSON.stringify([f.start_date, f.end_date, f.start_time, f.recurrence, f.audience, f.status]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const body = { ...emptyForm(), title: f.title || 'x', status: f.status, start_date: f.recurrence ? null : (f.start_date || null), end_date: f.recurrence ? null : (f.end_date || null),
+        start_time: f.start_time || null, audience: f.audience, recurrence: f.recurrence, event_id: initial?.event_id || null };
+      axios.post(`${API}/api/calendar/check`, body, getAuthHeaders()).then((res) => setCheck(res.data)).catch(() => setCheck(null));
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [checkKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blocked = Boolean(check?.conflicts?.length) && f.status !== 'cancelled';
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const setAud = (k, v) => setF((x) => ({ ...x, audience: { ...x.audience, [k]: v } }));
   const input = 'min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base';
   const save = async () => {
     setBusy(true);
     const body = { ...f, start_date: f.recurrence ? null : (f.start_date || null), end_date: f.recurrence ? null : (f.end_date || null), month_hint: f.month_hint || null,
-      start_time: f.start_time || null, end_time: f.end_time || null, location: f.location || null, responsible_name: f.responsible_name || null, description: f.description || null };
-    ['event_id', 'status_label', 'recurrence_text', 'tbd', 'audience_text', 'created_at', 'updated_at', 'approved_at', 'created_by', 'source', 'occurrence', 'deleted'].forEach((k) => delete body[k]);
+      start_time: f.start_time || null, end_time: f.end_time || null, location: f.location || null, responsible_name: f.responsible_name || null, description: f.description || null,
+      override_memo: blocked ? memo : null };
+    ['event_id', 'status_label', 'recurrence_text', 'tbd', 'audience_text', 'created_at', 'updated_at', 'approved_at', 'created_by', 'source', 'occurrence', 'deleted', 'overrides'].forEach((k) => delete body[k]);
     try {
       if (initial?.event_id) await axios.put(`${API}/api/calendar/${initial.event_id}`, body, getAuthHeaders());
       else await axios.post(`${API}/api/calendar`, body, getAuthHeaders());
       toast.success(f.status === 'approved' && initial?.status !== 'approved' ? 'Aprobada: les llegó el aviso a los que les toca' : 'Guardado'); onSaved();
-    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar')); } finally { setBusy(false); }
+    } catch (error) { const d = error?.response?.data?.detail; toast.error(typeof d === 'object' && d?.message ? d.message : apiErrorMessage(error, 'No se pudo guardar')); } finally { setBusy(false); }
   };
   const remove = async () => {
     if (!window.confirm(`¿Borrar «${f.title}» del calendario?`)) return;
@@ -140,13 +154,23 @@ function Editor({ initial, options, onClose, onSaved }) {
           <MultiPick label="Ministerios y departamentos" options={options.ministries} value={f.audience.ministry_ids} onChange={(v) => setAud('ministry_ids', v)} />
           <MultiPick label="Puertas" options={options.doors} value={f.audience.door_keys} onChange={(v) => setAud('door_keys', v)} />
         </div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(f.fixed)} onChange={(e) => set('fixed', e.target.checked)} className="h-5 w-5" />Fecha fija (nadie más podrá usar este día sin memorando de la coordinación general)</label>
+        {blocked && <div className="space-y-2 rounded-xl border border-[#dc3c3d] bg-[#fdecec] p-3 text-sm text-[#b42324]" data-testid="calendar-conflicts">
+          <p className="font-semibold">Fecha ocupada · no disponible</p>
+          <ul className="list-disc pl-5">{check.conflicts.map((c, i) => <li key={i}>{c.title} — {c.when}{c.people ? ` · ${c.people} persona(s)` : ''}</li>)}</ul>
+          <p>Impacto: {check.conflicts.length} actividad(es) fija(s){check.people ? ` y ${check.people} persona(s) que tendrían que escoger` : ''}.</p>
+          {check.can_unlock
+            ? <><p className="font-semibold">Si es de fuerza mayor, escribe el memorando para desbloquearla (queda guardado):</p>
+              <textarea value={memo} onChange={(e) => setMemo(e.target.value)} rows={3} placeholder="Por qué es de fuerza mayor y qué se hará con lo que se afecta" className="w-full rounded-lg border border-[#dc3c3d] bg-white p-2 text-base text-slate-900" data-testid="calendar-memo" /></>
+            : <p className="font-semibold">Escoge otra fecha. Para usar esta, la coordinación general tiene que mandar un memorando y desbloquearla.</p>}
+        </div>}
         <div className="space-y-1">
           <p className="text-sm font-semibold text-[#101D36]">Por confirmar</p>
           {f.pending.map((p, i) => <p key={i} className="flex items-center justify-between rounded-lg bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{p}<button type="button" onClick={() => set('pending', f.pending.filter((_, j) => j !== i))} aria-label={`Quitar ${p}`}><X className="h-4 w-4" /></button></p>)}
           <div className="flex gap-2"><input value={newPending} onChange={(e) => setNewPending(e.target.value)} placeholder="Ej.: confirmar lugar" className={input} /><button type="button" onClick={() => { if (newPending.trim()) { set('pending', [...f.pending, newPending.trim()]); setNewPending(''); } }} className="min-h-11 rounded-xl border px-3"><Plus className="h-4 w-4" /></button></div>
         </div>
         <div className="flex flex-wrap gap-2 pt-1">
-          <button type="button" disabled={busy || f.title.trim().length < 2} onClick={save} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[#101D36] px-5 font-semibold text-white disabled:opacity-40">{busy && <Loader2 className="h-4 w-4 animate-spin" />}Guardar</button>
+          <button type="button" disabled={busy || f.title.trim().length < 2 || (blocked && (!check?.can_unlock || memo.trim().length < 20))} onClick={save} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[#101D36] px-5 font-semibold text-white disabled:opacity-40">{busy && <Loader2 className="h-4 w-4 animate-spin" />}Guardar</button>
           <button type="button" onClick={onClose} className="min-h-11 rounded-xl border px-4">Cancelar</button>
           {initial?.event_id && <button type="button" onClick={remove} className="ml-auto inline-flex min-h-11 items-center gap-1 rounded-xl border border-red-300 px-4 text-red-700"><Trash2 className="h-4 w-4" />Borrar</button>}
         </div>
@@ -161,7 +185,7 @@ function Detail({ ev, onClose, onEdit, canManage }) {
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="w-full max-w-lg space-y-3 rounded-t-2xl bg-white p-4 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold uppercase text-[#9A7A2F]">{CATEGORY[ev.category] || 'Actividad'}</p><h2 className="text-xl font-bold text-[#101D36]">{ev.title}</h2></div><button type="button" onClick={onClose} aria-label="Cerrar" className="p-2"><X className="h-5 w-5" /></button></div>
-        <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${st.chip}`}>{ev.status_label || st.label}</span>
+        <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${st.chip}`}>{ev.status_label || st.label}</span>{ev.fixed && <span className="ml-2 inline-block rounded-full border border-[#101D36] px-2 py-0.5 text-xs font-semibold text-[#101D36]">Fecha fija</span>}
         <div className="space-y-1 text-sm text-slate-700">
           <p className="flex items-center gap-2"><CalendarDays className="h-4 w-4" />{ev.recurrence_text || (ev.start_date ? `${fmtDay(ev.start_date)}${ev.end_date && ev.end_date !== ev.start_date ? ` al ${fmtDay(ev.end_date)}` : ''}` : `Fecha por definir${ev.month_hint ? ` (${MONTHS[Number(ev.month_hint.slice(5, 7)) - 1]} ${ev.month_hint.slice(0, 4)})` : ''}`)}</p>
           {ev.start_time && <p className="flex items-center gap-2"><Clock className="h-4 w-4" />{ev.start_time}</p>}
@@ -170,6 +194,7 @@ function Detail({ ev, onClose, onEdit, canManage }) {
           {ev.responsible_name && <p>Responsable: <b>{ev.responsible_name}</b></p>}
         </div>
         {ev.description && <p className="whitespace-pre-line text-sm text-slate-800">{ev.description}</p>}
+        {ev.overrides?.length > 0 && canManage && <div className="rounded-xl bg-[#fdecec] p-3 text-sm text-[#b42324]"><p className="font-semibold">Fecha desbloqueada con memorando</p>{ev.overrides.map((o, i) => <p key={i} className="mt-1 whitespace-pre-line">{o.by}: {o.memo}</p>)}</div>}
         {ev.pending?.length > 0 && <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><p className="font-semibold">Por confirmar</p><ul className="list-disc pl-5">{ev.pending.map((p) => <li key={p}>{p}</li>)}</ul></div>}
         <div className="flex gap-2">
           {ev.link && <Link to={ev.link} className="min-h-11 rounded-xl bg-[#101D36] px-4 py-3 text-sm font-semibold text-white">Abrir la invasión</Link>}
@@ -202,6 +227,8 @@ export default function CalendarioPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [open, setOpen] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [cellsWeek, setCellsWeek] = useState(null);
+  useEffect(() => { axios.get(`${API}/api/calendar/cells-week`, getAuthHeaders()).then((res) => setCellsWeek(res.data.by_weekday)).catch(() => setCellsWeek(null)); }, [API, getAuthHeaders]);
   const load = useCallback(() => {
     axios.get(`${API}/api/calendar`, { ...getAuthHeaders(), params: { year_from: '2026-12-01', year_to: '2027-12-31' } })
       .then((res) => setData(res.data)).catch((error) => { toast.error(apiErrorMessage(error, 'No se pudo cargar el calendario')); setData({ events: [], tbd: [], recurring: [] }); });
@@ -241,7 +268,7 @@ export default function CalendarioPage() {
         </div>
       </div>
 
-      {mode === 'month' ? <MonthGrid cursor={cursor} events={events} onOpen={setOpen} /> : (
+      {mode === 'month' ? <MonthGrid cursor={cursor} events={events} onOpen={setOpen} cellDays={cellsWeek} /> : (
         <div className="space-y-2">{monthEvents.length ? monthEvents.map((ev, i) => <EventRow key={`${ev.event_id}-${i}`} ev={ev} onOpen={setOpen} />) : <p className="rounded-xl border border-dashed p-6 text-center text-sm text-slate-500">Nada este mes.</p>}</div>
       )}
       {tbdThisMonth.length > 0 && <section className="space-y-2"><h2 className="text-sm font-semibold text-slate-700">Este mes, con fecha por definir</h2>{tbdThisMonth.map((ev) => <EventRow key={ev.event_id} ev={ev} onOpen={setOpen} />)}</section>}
