@@ -26,8 +26,9 @@ from server import db, get_current_user
 
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
 logger = logging.getLogger(__name__)
-STATUSES = ("proposed", "confirmed", "approved", "cancelled")
-STATUS_LABELS = {"proposed": "Propuesta", "confirmed": "Confirmada", "approved": "Aprobada por la Junta", "cancelled": "Cancelada"}
+STATUSES = ("proposed", "confirmed", "approved", "cancelled", "requested", "pending_pastor", "rejected")
+STATUS_LABELS = {"proposed": "Propuesta", "confirmed": "Confirmada", "approved": "Aprobada", "cancelled": "Cancelada",
+                 "requested": "Solicitada · la revisa la coordinación general", "pending_pastor": "Pasó el filtro · espera a la pastora", "rejected": "No aprobada"}
 CATEGORIES = ("retiro", "invasion", "congreso", "reunion", "capacitacion", "celebracion", "escuela", "aniversario", "cierre", "encuentro", "taller", "otro")
 ROLE_GROUPS = {"junta": "Junta Directiva", "pastoral": "Equipo pastoral", "lideres": "Líderes (grupos frontales y ministerios)",
                "supervisores": "Supervisores de Puertas", "mentores": "Mentores de Consolidación", "grupos_frontales": "Grupos frontales (todos sus integrantes)"}
@@ -54,6 +55,8 @@ class Audience(BaseModel):
     ministry_ids: list[str] = Field(default_factory=list, max_length=60)
     door_keys: list[str] = Field(default_factory=list, max_length=12)
     roles: list[str] = Field(default_factory=list, max_length=10)
+    cell_ids: list[str] = Field(default_factory=list, max_length=20)
+    front_group_ids: list[str] = Field(default_factory=list, max_length=20)
 
 
 class Recurrence(BaseModel):
@@ -150,6 +153,10 @@ def recurrence_text(rec: Optional[dict]) -> Optional[str]:
 # ------------------------------------------------------------------ a quién le toca
 async def audience_person_ids(aud: dict) -> set:
     people: set = set()
+    if aud.get("cell_ids"):
+        people |= set(await db.cell_memberships.distinct("person_id", {"cell_id": {"$in": aud["cell_ids"]}, "active": True}))
+    if aud.get("front_group_ids"):
+        people |= set(await db.front_group_assignments.distinct("person_id", {"front_group_id": {"$in": aud["front_group_ids"]}, "active": True}))
     if aud.get("ministry_ids"):
         people |= set(await db.ministry_assignments.distinct("person_id", {"ministry_id": {"$in": aud["ministry_ids"]}, "activo": True}))
     if aud.get("door_keys"):
@@ -184,6 +191,10 @@ async def audience_text(aud: dict) -> str:
     if aud.get("door_keys"):
         doors = [f"Puerta {d.get('number')}" async for d in db.door_catalog.find({"door_key": {"$in": aud["door_keys"]}}, {"_id": 0, "number": 1})]
         parts += doors
+    if aud.get("cell_ids"):
+        parts += [f"Célula {c.get('name')}" async for c in db.cells.find({"cell_id": {"$in": aud["cell_ids"]}}, {"_id": 0, "name": 1})]
+    if aud.get("front_group_ids"):
+        parts += [f"Grupo frontal {g.get('name')}" async for g in db.front_groups.find({"front_group_id": {"$in": aud["front_group_ids"]}}, {"_id": 0, "name": 1})]
     parts += [ROLE_GROUPS[r] for r in aud.get("roles") or [] if r in ROLE_GROUPS]
     return ", ".join(parts) or "Sin destinatarios todavía"
 
@@ -223,7 +234,7 @@ async def list_calendar(year_from: str = Query("2026-12-01"), year_to: str = Que
     manager = is_manager(current_user)
     cache: dict = {}
     events, tbd, recurring = [], [], []
-    async for ev in db.calendar_events.find({"deleted": {"$ne": True}}, {"_id": 0}):
+    async for ev in db.calendar_events.find({"deleted": {"$ne": True}, "status": {"$nin": ["requested", "pending_pastor", "rejected"]}}, {"_id": 0}):
         if not manager and (ev.get("status") != "approved" or not await concerns_me(ev, current_user, cache)):
             continue
         text = await audience_text(ev.get("audience") or {})
@@ -371,8 +382,7 @@ class CheckInput(EventInput):
 
 @router.post("/check")
 async def check_conflicts(payload: CheckInput, current_user: dict = Depends(get_current_user)):
-    """Para el formulario: avisa en el momento si la fecha está ocupada y cuánto impacta."""
-    require_manager(current_user)
+    """Para el formulario (de quien administra o de quien solicita): avisa si la fecha está ocupada y cuánto impacta."""
     data = clean_input(payload)
     return {**await find_conflicts(data, payload.event_id), "can_unlock": can_unlock(current_user)}
 
@@ -591,3 +601,139 @@ async def seed_draft_2027() -> None:
         await db.calendar_events.insert_many(docs)
     await db.calendar_meta.update_one({"_id": "board_decisions"}, {"$setOnInsert": {"items": [{"text": t, "done": t.startswith("Confirmar") or t.startswith("Dejar")} for t in BOARD_DECISIONS]}}, upsert=True)
     await db.calendar_meta.insert_one({"_id": "seed_2027", "at": now})
+
+
+
+# ------------------------------------------------------------------ solicitudes: toda actividad pasa por el calendario
+# Cualquiera (un líder de célula, un ministerio…) pide su actividad aquí. Primero la filtra la
+# coordinadora general; la última palabra es de la pastora. Nada se anuncia hasta que se aprueba.
+class RequestInput(BaseModel):
+    title: str = Field(min_length=3, max_length=160)
+    category: str = "otro"
+    start_date: str
+    end_date: Optional[str] = None
+    start_time: Optional[str] = Field(default=None, max_length=5)
+    location: Optional[str] = Field(default=None, max_length=200)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    audience: Audience = Field(default_factory=Audience)
+
+
+def is_filter(user: dict) -> bool:
+    """Primera instancia: la coordinadora general (o quien ellas autoricen para el calendario)."""
+    return is_general_coordinator(user) or has_capability(user, CALENDAR_MANAGE) or is_global_pastoral_authority(user)
+
+
+async def user_ids_where(check) -> list[str]:
+    out = []
+    async for u in db.users.find({"is_active": {"$ne": False}}, {"_id": 1, "rol": 1, "role": 1, "access_level": 1, "capabilities": 1}):
+        try:
+            if check(u):
+                out.append(str(u["_id"]))
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
+async def notify_ids(user_ids: list, title: str, message: str, event_id: str) -> None:
+    try:
+        from portal_notifications import notify_users
+        if user_ids:
+            await notify_users(user_ids, "calendar_request", title, message, link="/calendario?tab=solicitudes", ref={"event_id": event_id})
+    except Exception:  # noqa: BLE001
+        logger.exception("calendario: aviso de solicitud")
+
+
+@router.get("/request-options")
+async def request_options(current_user: dict = Depends(get_current_user)):
+    """A quién puede invitar quien pide: sus células, sus grupos frontales y sus ministerios."""
+    pid = current_user.get("person_id")
+    cell_ids = list(set(await db.cell_memberships.distinct("cell_id", {"person_id": pid, "active": True})) |
+                    set(await db.cell_role_assignments.distinct("cell_id", {"person_id": pid, "active": True}))) if pid else []
+    group_ids = await db.front_group_assignments.distinct("front_group_id", {"person_id": pid, "active": True}) if pid else []
+    ministry_ids = await db.ministry_assignments.distinct("ministry_id", {"person_id": pid, "activo": True}) if pid else []
+    return {"cells": [{"id": c["cell_id"], "name": c.get("name")} async for c in db.cells.find({"cell_id": {"$in": cell_ids}}, {"_id": 0, "cell_id": 1, "name": 1})],
+            "front_groups": [{"id": g["front_group_id"], "name": g.get("name")} async for g in db.front_groups.find({"front_group_id": {"$in": group_ids}}, {"_id": 0, "front_group_id": 1, "name": 1})],
+            "ministries": [{"id": m["_id"], "name": m["nombre"]} async for m in db.ministry_catalog.find({"_id": {"$in": ministry_ids}, "activo": True}, {"nombre": 1})],
+            "categories": list(CATEGORIES)}
+
+
+@router.post("/requests")
+async def create_request(payload: RequestInput, current_user: dict = Depends(get_current_user)):
+    data = payload.model_dump()
+    data["start_date"] = _valid_day(data["start_date"])
+    data["end_date"] = _valid_day(data.get("end_date")) or data["start_date"]
+    if data["category"] not in CATEGORIES:
+        data["category"] = "otro"
+    found = await find_conflicts(data)
+    now = now_utc()
+    event = {"event_id": str(uuid4()), **data, "status": "requested", "month_hint": None, "end_time": None, "responsible_person_id": current_user.get("person_id"),
+             "responsible_name": current_user.get("nombre"), "pending": [], "recurrence": None, "fixed": False,
+             "requested_by_user_id": current_user["user_id"], "requested_by_name": current_user.get("nombre"), "request_conflicts": found,
+             "created_at": now, "updated_at": now, "history": [{"at": now, "by": current_user.get("nombre"), "what": "Solicitó la actividad"}]}
+    await db.calendar_events.insert_one(event)
+    await notify_ids(await user_ids_where(lambda u: is_general_coordinator(u) or has_capability(u, CALENDAR_MANAGE)),
+                     "Nueva solicitud de actividad", f"{current_user.get('nombre') or 'Alguien'} pide «{event['title']}» para el {when_text(event)}" +
+                     (" · choca con fechas ocupadas" if found["conflicts"] else ""), event["event_id"])
+    return {**view(event, {"audience_text": await audience_text(event["audience"])}), "conflicts": found}
+
+
+@router.get("/requests")
+async def list_requests(current_user: dict = Depends(get_current_user)):
+    """Las mías (cualquiera) y, para quien filtra o aprueba, las que esperan."""
+    mine = [view(e, {"audience_text": await audience_text(e.get("audience") or {})})
+            async for e in db.calendar_events.find({"requested_by_user_id": current_user["user_id"], "deleted": {"$ne": True}}, {"_id": 0}).sort("created_at", -1).limit(50)]
+    waiting = []
+    if is_filter(current_user) or is_global_pastoral_authority(current_user):
+        states = ["requested", "pending_pastor"]
+        waiting = [view(e, {"audience_text": await audience_text(e.get("audience") or {})})
+                   async for e in db.calendar_events.find({"status": {"$in": states}, "deleted": {"$ne": True}}, {"_id": 0}).sort("start_date", 1)]
+    return {"mine": mine, "waiting": waiting, "is_filter": is_filter(current_user), "is_pastor": is_global_pastoral_authority(current_user),
+            "can_unlock": can_unlock(current_user)}
+
+
+class ReviewInput(BaseModel):
+    action: Literal["forward", "approve", "reject"]
+    note: Optional[str] = Field(default=None, max_length=1000)
+    memo: Optional[str] = Field(default=None, max_length=3000)
+
+
+@router.post("/requests/{event_id}/review")
+async def review_request(event_id: str, payload: ReviewInput, current_user: dict = Depends(get_current_user)):
+    ev = await db.calendar_events.find_one({"event_id": event_id, "deleted": {"$ne": True}}, {"_id": 0})
+    if not ev or ev.get("status") not in ("requested", "pending_pastor"):
+        raise HTTPException(status_code=404, detail="Esa solicitud ya no está esperando")
+    pastor = is_global_pastoral_authority(current_user)
+    now = now_utc()
+    if payload.action == "reject":
+        if not (pastor or (ev["status"] == "requested" and is_filter(current_user))):
+            raise HTTPException(status_code=403, detail="No te toca decidir esta solicitud")
+        await db.calendar_events.update_one({"event_id": event_id}, {"$set": {"status": "rejected", "decision_note": payload.note, "updated_at": now},
+                                                                     "$push": {"history": {"at": now, "by": current_user.get("nombre"), "what": f"No aprobó: {payload.note or ''}"}}})
+        await notify_ids([ev["requested_by_user_id"]], "Tu actividad no fue aprobada", f"«{ev['title']}»" + (f": {payload.note}" if payload.note else ""), event_id)
+        return {"ok": True}
+    found = await find_conflicts(ev, event_id)
+    override = None
+    if found["conflicts"]:
+        memo = (payload.memo or "").strip()
+        if not can_unlock(current_user) or len(memo) < 20:
+            raise HTTPException(status_code=409, detail={"message": "La fecha está ocupada. Solo se puede seguir con un memorando completo de la coordinación general.", **found})
+        override = {"at": now, "by": current_user.get("nombre"), "memo": memo, "conflicts": found["conflicts"], "people": found["people"]}
+    if payload.action == "forward":
+        if not is_filter(current_user) or ev["status"] != "requested":
+            raise HTTPException(status_code=403, detail="El filtro lo hace la coordinadora general")
+        update = {"status": "pending_pastor", "filter_note": payload.note, "updated_at": now}
+        if override:
+            update["overrides"] = (ev.get("overrides") or []) + [override]
+        await db.calendar_events.update_one({"event_id": event_id}, {"$set": update, "$push": {"history": {"at": now, "by": current_user.get("nombre"), "what": "Pasó el filtro de la coordinación general"}}})
+        await notify_ids(await user_ids_where(is_global_pastoral_authority), "Actividad para aprobar", f"La coordinación general pasó «{ev['title']}» ({when_text(ev)}). Te toca la última palabra.", event_id)
+        await notify_ids([ev["requested_by_user_id"]], "Tu actividad pasó el primer filtro", f"«{ev['title']}» ahora espera la aprobación de la pastora.", event_id)
+        return {"ok": True}
+    if not pastor:
+        raise HTTPException(status_code=403, detail="La última palabra la tiene la pastora")
+    update = {"status": "approved", "approved_at": now, "decision_note": payload.note, "updated_at": now}
+    if override:
+        update["overrides"] = (ev.get("overrides") or []) + [override]
+    await db.calendar_events.update_one({"event_id": event_id}, {"$set": update, "$push": {"history": {"at": now, "by": current_user.get("nombre"), "what": "Aprobó la actividad"}}})
+    await notify_ids([ev["requested_by_user_id"]], "¡Tu actividad fue aprobada!", f"«{ev['title']}» quedó en el Calendario 360 para el {when_text(ev)}.", event_id)
+    await notify_audience({**ev, **update}, f"Nueva actividad: {ev['title']}", f"{when_text(ev)}{' · ' + ev['location'] if ev.get('location') else ''}")
+    return {"ok": True}

@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { CalendarDays, CheckSquare, ChevronLeft, ChevronRight, Clock, List, Loader2, MapPin, Plus, Repeat, Square, Trash2, Users, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
+import { CalendarRequests, RequestForm } from '../components/calendar/CalendarRequests';
 import { apiErrorMessage } from '../lib/apiErrors';
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -228,6 +229,10 @@ export default function CalendarioPage() {
   const [open, setOpen] = useState(null);
   const [editing, setEditing] = useState(null);
   const [cellsWeek, setCellsWeek] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'solicitudes' ? 'solicitudes' : 'calendario';
+  const [requesting, setRequesting] = useState(false);
+  const [reqKey, setReqKey] = useState(0);
   useEffect(() => { axios.get(`${API}/api/calendar/cells-week`, getAuthHeaders()).then((res) => setCellsWeek(res.data.by_weekday)).catch(() => setCellsWeek(null)); }, [API, getAuthHeaders]);
   const load = useCallback(() => {
     axios.get(`${API}/api/calendar`, { ...getAuthHeaders(), params: { year_from: '2026-12-01', year_to: '2027-12-31' } })
@@ -248,8 +253,17 @@ export default function CalendarioPage() {
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div><h1 className="flex items-center gap-2 text-2xl font-bold text-[#101D36]"><CalendarDays className="h-6 w-6 text-[#9A7A2F]" />Calendario 360</h1>
           <p className="text-sm text-slate-600">{data.can_manage ? 'Lo propuesto es un borrador: nadie recibe avisos hasta que se aprueba.' : 'Las actividades que te tocan a ti y a toda la iglesia.'}</p></div>
-        {data.can_manage && <button type="button" onClick={() => setEditing({})} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[#101D36] px-4 font-semibold text-white" data-testid="calendar-new"><Plus className="h-4 w-4" />Nueva actividad</button>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setRequesting(true)} className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[#101D36] bg-white px-4 font-semibold text-[#101D36]" data-testid="calendar-request"><Plus className="h-4 w-4" />Solicitar una actividad</button>
+          {data.can_manage && <button type="button" onClick={() => setEditing({})} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[#101D36] px-4 font-semibold text-white" data-testid="calendar-new"><Plus className="h-4 w-4" />Nueva actividad</button>}
+        </div>
       </header>
+      <div className="flex rounded-xl border bg-white p-1 sm:w-fit">
+        <button type="button" onClick={() => setParams({})} className={`min-h-10 flex-1 rounded-lg px-4 text-sm font-semibold ${tab === 'calendario' ? 'bg-[#101D36] text-white' : ''}`}>Calendario</button>
+        <button type="button" onClick={() => setParams({ tab: 'solicitudes' })} className={`min-h-10 flex-1 rounded-lg px-4 text-sm font-semibold ${tab === 'solicitudes' ? 'bg-[#101D36] text-white' : ''}`}>Solicitudes</button>
+      </div>
+      {requesting && <RequestForm onClose={() => setRequesting(false)} onSent={() => { setRequesting(false); setReqKey((k) => k + 1); setParams({ tab: 'solicitudes' }); }} />}
+      {tab === 'solicitudes' ? <CalendarRequests reloadKey={reqKey} /> : <>
 
       {data.can_manage && <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => setStatusFilter('all')} className={`rounded-full border px-3 py-1.5 text-sm ${statusFilter === 'all' ? 'border-[#101D36] bg-[#101D36] text-white' : 'bg-white'}`}>Todas</button>
@@ -277,6 +291,7 @@ export default function CalendarioPage() {
       {filt(data.tbd).length > 0 && <section className="space-y-2"><h2 className="text-lg font-semibold text-[#101D36]">Por ubicar en el calendario ({filt(data.tbd).length})</h2>{filt(data.tbd).map((ev) => <EventRow key={ev.event_id} ev={ev} onOpen={setOpen} />)}</section>}
       {filt(data.recurring).length > 0 && <section className="space-y-2"><h2 className="flex items-center gap-2 text-lg font-semibold text-[#101D36]"><Repeat className="h-5 w-5" />Reuniones que se repiten</h2>{filt(data.recurring).map((ev) => <EventRow key={ev.event_id} ev={ev} onOpen={setOpen} />)}</section>}
 
+      </>}
       {open && <Detail ev={open} canManage={data.can_manage} onClose={() => setOpen(null)} onEdit={() => { const base = [...data.tbd, ...data.recurring, ...data.events].find((e) => e.event_id === open.event_id && !e.occurrence) || open; setEditing(base.occurrence ? data.recurring.find((r) => r.event_id === open.event_id) : base); setOpen(null); }} />}
       {editing && data.options && <Editor initial={editing} options={data.options} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>
