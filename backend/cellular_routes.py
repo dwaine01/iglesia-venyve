@@ -423,6 +423,8 @@ async def get_cell(cell_id: str, current_user: dict = Depends(require_read)):
 @router.put("/cells/{cell_id}", response_model=dict)
 async def update_cell(cell_id: str, payload: CellUpdate, background_tasks: BackgroundTasks, current_user: dict = Depends(require_write)):
     existing = await ensure_cell_access(cell_id, current_user, True); update = payload.model_dump(exclude_none=True)
+    from church_calendar import hold_cell_schedule_change
+    held = await hold_cell_schedule_change(existing, update, current_user)  # el día oficial se cambia con protocolo
     if update.get("network_id") and not await network_manageable(update["network_id"], current_user): raise HTTPException(status_code=403, detail="Red fuera de alcance")
     address_changed = "address" in update and update["address"] != existing.get("address")
     update["updated_at"] = now_utc()
@@ -436,7 +438,8 @@ async def update_cell(cell_id: str, payload: CellUpdate, background_tasks: Backg
     else:
         await db.cells.update_one({"cell_id": cell_id}, {"$set": update})
     await record_cell_event(db, cell_id, current_user["user_id"], "cell_updated", "Datos de célula actualizados")
-    return await enrich_cell(await db.cells.find_one({"cell_id": cell_id}, {"_id": 0}))
+    view = await enrich_cell(await db.cells.find_one({"cell_id": cell_id}, {"_id": 0}))
+    return {**view, "schedule_request": held} if held else view
 
 
 @router.post("/cells/{cell_id}/roles", status_code=status.HTTP_201_CREATED, response_model=dict)

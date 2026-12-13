@@ -334,6 +334,8 @@ class CellEdit(BaseModel):
 async def edit_cell(cell_id: str, payload: CellEdit, current_user: dict = Depends(get_current_user)):
     cell = await cell_access(cell_id, current_user, write=True)
     update = {k: v for k, v in payload.model_dump(exclude_none=True).items() if k in ("name", "meeting_day", "meeting_time", "place_reference", "capacity")}
+    from church_calendar import hold_cell_schedule_change
+    held = await hold_cell_schedule_change(cell, update, current_user)  # el día oficial se cambia con protocolo
     if update:
         await db.cells.update_one({"cell_id": cell_id}, {"$set": {**update, "updated_at": now_utc()}})
     for field, role, member_role in (("host_person_id", "host", "host"), ("leader_person_id", "cell_leader", "leader"), ("co_leader_person_id", "assistant", "assistant")):
@@ -343,7 +345,8 @@ async def edit_cell(cell_id: str, payload: CellEdit, current_user: dict = Depend
             await set_role(cell_id, pid, role, current_user["user_id"])
             if await add_member(cell, pid, current_user["user_id"], member_role):
                 await notify_joined(cell, [pid], current_user.get("person_id"), {"host": "anfitrión", "cell_leader": "líder", "assistant": "colíder"}[role])
-    return await cell_view(await db.cells.find_one({"cell_id": cell_id}, {"_id": 0}))
+    view = await cell_view(await db.cells.find_one({"cell_id": cell_id}, {"_id": 0}))
+    return {**view, "schedule_request": held} if held else view
 
 
 class MemberInput(BaseModel):

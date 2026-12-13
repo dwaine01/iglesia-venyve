@@ -234,7 +234,7 @@ async def list_calendar(year_from: str = Query("2026-12-01"), year_to: str = Que
     manager = is_manager(current_user)
     cache: dict = {}
     events, tbd, recurring = [], [], []
-    async for ev in db.calendar_events.find({"deleted": {"$ne": True}, "status": {"$nin": ["requested", "pending_pastor", "rejected"]}}, {"_id": 0}):
+    async for ev in db.calendar_events.find({"deleted": {"$ne": True}, "status": {"$nin": ["requested", "pending_pastor", "rejected"]}, "request_type": {"$ne": "cell_schedule"}}, {"_id": 0}):
         if not manager and (ev.get("status") != "approved" or not await concerns_me(ev, current_user, cache)):
             continue
         text = await audience_text(ev.get("audience") or {})
@@ -730,6 +730,12 @@ async def review_request(event_id: str, payload: ReviewInput, current_user: dict
         return {"ok": True}
     if not pastor:
         raise HTTPException(status_code=403, detail="La última palabra la tiene la pastora")
+    if ev.get("request_type") == "cell_schedule":
+        await apply_cell_schedule(ev)
+        await db.calendar_events.update_one({"event_id": event_id}, {"$set": {"status": "approved", "approved_at": now, "applied": True, "decision_note": payload.note, "updated_at": now},
+                                                                     "$push": {"history": {"at": now, "by": current_user.get("nombre"), "what": "Aprobó el cambio de día"}}})
+        await notify_ids([ev["requested_by_user_id"]], "Cambio de día aprobado", f"La célula ahora se reúne el {ev['new_meeting_day']} {ev.get('new_meeting_time') or ''}.", event_id)
+        return {"ok": True}
     update = {"status": "approved", "approved_at": now, "decision_note": payload.note, "updated_at": now}
     if override:
         update["overrides"] = (ev.get("overrides") or []) + [override]
@@ -737,3 +743,54 @@ async def review_request(event_id: str, payload: ReviewInput, current_user: dict
     await notify_ids([ev["requested_by_user_id"]], "¡Tu actividad fue aprobada!", f"«{ev['title']}» quedó en el Calendario 360 para el {when_text(ev)}.", event_id)
     await notify_audience({**ev, **update}, f"Nueva actividad: {ev['title']}", f"{when_text(ev)}{' · ' + ev['location'] if ev.get('location') else ''}")
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ cambio del día oficial de una célula (con protocolo)
+WEEKDAY_TITLES = {"lunes": "Lunes", "martes": "Martes", "miércoles": "Miércoles", "miercoles": "Miércoles", "jueves": "Jueves", "viernes": "Viernes",
+                  "sábado": "Sábado", "sabado": "Sábado", "domingo": "Domingo"}
+
+
+async def hold_cell_schedule_change(cell: dict, update: dict, user: dict) -> Optional[str]:
+    """Si alguien que no es la pastora cambia el día u hora oficial de una célula, NO se cambia: se crea una
+    solicitud (filtro de la coordinadora general, última palabra de la pastora). Devuelve el texto para el líder."""
+    new_day = update.get("meeting_day") or cell.get("meeting_day")
+    new_time = update.get("meeting_time") or cell.get("meeting_time")
+    if (new_day == cell.get("meeting_day") and new_time == cell.get("meeting_time")) or not cell.get("meeting_day"):
+        return None  # sin cambio, o la célula todavía no tenía día oficial
+    if is_global_pastoral_authority(user):
+        return None
+    update.pop("meeting_day", None)
+    update.pop("meeting_time", None)
+    wd = DAY_NAMES.get(str(new_day).strip().lower())
+    nxt = date.today() + timedelta(days=((wd - date.today().weekday()) % 7) if wd is not None else 0)
+    now = now_utc()
+    title = f"Cambio de día de la célula {cell.get('name') or ''}: de {cell.get('meeting_day')} {cell.get('meeting_time') or ''} a {new_day} {new_time or ''}".replace("  ", " ").strip()
+    data = {"title": title, "category": "reunion", "start_date": nxt.isoformat(), "end_date": nxt.isoformat(), "start_time": new_time, "location": None,
+            "description": "Cambio del día oficial de reunión. Si se aprueba, se cambia en la célula y se avisa a sus integrantes.",
+            "audience": {"all_church": False, "cell_ids": [cell["cell_id"]], "front_group_ids": [], "ministry_ids": [], "door_keys": [], "roles": []}}
+    probe = {**data, "recurrence": {"freq": "weekly", "weekday": wd}} if wd is not None else data
+    found = await find_conflicts({**probe, "audience": {**data["audience"], "cell_ids": []}}) if wd is not None else {"conflicts": [], "people": 0}
+    found["conflicts"] = [c for c in found["conflicts"] if c.get("title") != f"Célula {cell.get('name') or ''}".strip()]
+    await db.calendar_events.update_many({"request_type": "cell_schedule", "cell_id": cell["cell_id"], "status": {"$in": ["requested", "pending_pastor"]}},
+                                         {"$set": {"status": "rejected", "decision_note": "Reemplazada por una solicitud nueva", "updated_at": now}})
+    event = {"event_id": str(uuid4()), **data, "status": "requested", "request_type": "cell_schedule", "cell_id": cell["cell_id"],
+             "new_meeting_day": WEEKDAY_TITLES.get(str(new_day).strip().lower(), new_day), "new_meeting_time": new_time, "month_hint": None, "end_time": None,
+             "responsible_person_id": user.get("person_id"), "responsible_name": user.get("nombre"), "pending": [], "recurrence": None, "fixed": False,
+             "requested_by_user_id": user["user_id"], "requested_by_name": user.get("nombre"), "request_conflicts": found,
+             "created_at": now, "updated_at": now, "history": [{"at": now, "by": user.get("nombre"), "what": "Pidió cambiar el día oficial de la célula"}]}
+    await db.calendar_events.insert_one(event)
+    await notify_ids(await user_ids_where(lambda u: is_general_coordinator(u) or has_capability(u, CALENDAR_MANAGE)),
+                     "Pedido de cambio de día de célula", f"{user.get('nombre') or 'Un líder'}: {title}", event["event_id"])
+    return "El día oficial de la célula no se cambia directamente: se envió la solicitud. La revisa la coordinación general y la pastora tiene la última palabra."
+
+
+async def apply_cell_schedule(ev: dict) -> None:
+    await db.cells.update_one({"cell_id": ev["cell_id"]}, {"$set": {"meeting_day": ev["new_meeting_day"], "meeting_time": ev["new_meeting_time"], "updated_at": now_utc()}})
+    people = list(await db.cell_memberships.distinct("person_id", {"cell_id": ev["cell_id"], "active": True}))
+    if people:
+        try:
+            from portal_notifications import notify_persons
+            await notify_persons(people, "calendar_event", "Nuevo día de reunión de tu célula", f"Desde ahora: {ev['new_meeting_day']} {ev['new_meeting_time'] or ''}".strip(),
+                                 link="/calendario", ref={"event_id": ev["event_id"]})
+        except Exception:  # noqa: BLE001
+            logger.exception("calendario: aviso de cambio de célula")

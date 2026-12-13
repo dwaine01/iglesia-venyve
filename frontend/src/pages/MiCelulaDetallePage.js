@@ -100,7 +100,7 @@ export default function MiCelulaDetallePage() {
   };
   const saveEdit = async () => {
     const body = Object.fromEntries(Object.entries(edit).filter(([k]) => !k.startsWith('_')));
-    try { const res = await axios.put(`${API}/api/front-group-cells/${cellId}`, body, getAuthHeaders()); setCell(res.data); setEditing(false); setEdit({}); toast.success('Guardado'); }
+    try { const res = await axios.put(`${API}/api/front-group-cells/${cellId}`, body, getAuthHeaders()); setCell(res.data); setEditing(false); setEdit({}); if (res.data.schedule_request) toast.message(res.data.schedule_request, { duration: 9000 }); else toast.success('Guardado'); }
     catch (e) { toast.error(apiErrorMessage(e, 'No se pudo guardar')); }
   };
 
