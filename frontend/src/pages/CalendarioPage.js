@@ -324,6 +324,7 @@ export default function CalendarioPage() {
             <p className="mt-1 text-sm text-white/75">{data.can_manage ? 'Lo propuesto es borrador: nadie recibe avisos hasta que se aprueba.' : 'Las actividades que te tocan a ti y a toda la iglesia.'}</p></div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setRequesting(true)} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/15 px-4 font-semibold text-white backdrop-blur hover:bg-white/25" data-testid="calendar-request"><Plus className="h-4 w-4" />Solicitar una actividad</button>
+            <a href="/calendario/pantalla" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/15 px-4 font-semibold text-white backdrop-blur hover:bg-white/25" data-testid="calendar-screen-link"><CalendarDays className="h-4 w-4" />Pantalla de la iglesia</a>
             {data.can_manage && <button type="button" onClick={() => setEditing({})} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[#C8A951] px-4 font-semibold text-[#101D36] hover:brightness-110" data-testid="calendar-new"><Plus className="h-4 w-4" />Nueva actividad</button>}
           </div>
         </div>

@@ -794,3 +794,34 @@ async def apply_cell_schedule(ev: dict) -> None:
                                  link="/calendario", ref={"event_id": ev["event_id"]})
         except Exception:  # noqa: BLE001
             logger.exception("calendario: aviso de cambio de célula")
+
+
+# ------------------------------------------------------------------ pantalla de la iglesia (TV / proyector)
+PRIVATE_ROLES = {"junta", "pastoral", "supervisores"}
+
+
+@router.get("/display")
+async def display(current_user: dict = Depends(get_current_user)):
+    """Lo que se puede proyectar en la iglesia: actividades APROBADAS y públicas (toda la iglesia o
+    ministerios). No muestra reuniones internas (Junta, equipo pastoral, supervisores) ni solicitudes."""
+    today = date.today()
+    end = today + timedelta(days=75)
+    items = []
+    async for ev in db.calendar_events.find({"deleted": {"$ne": True}, "status": "approved", "request_type": {"$ne": "cell_schedule"}}, {"_id": 0}):
+        aud = ev.get("audience") or {}
+        public = aud.get("all_church") or aud.get("ministry_ids") or aud.get("front_group_ids") or "grupos_frontales" in (aud.get("roles") or []) or "lideres" in (aud.get("roles") or [])
+        if not public or (set(aud.get("roles") or []) & PRIVATE_ROLES and not aud.get("all_church")):
+            continue
+        days = occurrences(ev["recurrence"], today, end)[:3] if ev.get("recurrence") else ([date.fromisoformat(ev["start_date"])] if ev.get("start_date") else [])
+        for d in days:
+            last = date.fromisoformat(ev.get("end_date") or d.isoformat()) if not ev.get("recurrence") else d
+            if last < today or d > end:
+                continue
+            items.append({"title": ev["title"], "category": ev.get("category"), "start_date": d.isoformat(), "end_date": (ev.get("end_date") if not ev.get("recurrence") else d.isoformat()) or d.isoformat(),
+                          "start_time": ev.get("start_time"), "location": ev.get("location"), "audience_text": await audience_text(aud), "description": (ev.get("description") or "")[:220]})
+    async for camp in db.outreach_campaigns.find({"start_date": {"$lte": end.isoformat()}, "status": {"$nin": ["cancelled", "archived"]}}, {"_id": 0, "name": 1, "start_date": 1, "end_date": 1, "location": 1}):
+        if (camp.get("end_date") or camp["start_date"]) >= today.isoformat():
+            items.append({"title": camp.get("name") or "Invasión evangelística", "category": "invasion", "start_date": camp["start_date"], "end_date": camp.get("end_date") or camp["start_date"],
+                          "start_time": None, "location": camp.get("location"), "audience_text": "Toda la iglesia", "description": ""})
+    items.sort(key=lambda e: (e["start_date"], e.get("start_time") or ""))
+    return {"items": items[:40], "today": today.isoformat()}

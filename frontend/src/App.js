@@ -70,6 +70,7 @@ const ActivarLideresPage = lazyPage(() => import('./pages/ActivarLideresPage'));
 const ParejasPage = lazyPage(() => import('./pages/ParejasPage'));
 const MisMinisteriosPage = lazyPage(() => import('./pages/MisMinisteriosPage'));
 const CalendarioPage = lazyPage(() => import('./pages/CalendarioPage'));
+const CalendarioPantallaPage = lazyPage(() => import('./pages/CalendarioPantallaPage'));
 const HubPage = lazyPage(() => import('./pages/HubPage'));
 const VisitantesPorDiaPage = lazyPage(() => import('./pages/VisitantesPorDiaPage'));
 const VisitanteDetallePage = lazyPage(() => import('./pages/VisitantesPorDiaPage').then((m) => ({ default: m.VisitanteDetallePage })));
@@ -313,6 +314,7 @@ function App() {
           <Route path="/campanas/ven-y-come/pantalla" element={<CampaignScreenPage />} />
           {/* Modo Presentar del reporte: pantalla completa, sin menú (el backend valida el permiso). */}
           <Route path="/invasiones/:campaignId/reporte/presentar" element={<ProtectedRoute><InvasionPresentPage /></ProtectedRoute>} />
+          <Route path="/calendario/pantalla" element={<ProtectedRoute><CalendarioPantallaPage /></ProtectedRoute>} />
           <Route path="/" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<RoleDashboard />} />
             
