@@ -67,13 +67,18 @@ export function LiveVoiceProvider({ screen, children }) {
     if (ref.current.pc) return;
     setNotice(null);
     setState('connecting');
+    let step = 'mic';
+    let stream;
     try {
+      // Primero el micrófono (si está ocupado por una llamada, no gastamos una sesión).
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      step = 'session';
       const { data } = await axios.post(`${API}/api/voice-live/session`, {}, getAuthHeaders());
+      step = 'connect';
       const pc = new window.RTCPeerConnection();
       const audio = document.createElement('audio');
       audio.autoplay = true; audio.playsInline = true;
       pc.ontrack = (e) => { audio.srcObject = e.streams[0]; };
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach((t) => pc.addTrack(t, stream));
       const dc = pc.createDataChannel('oai-events');
       ref.current = { pc, dc, stream, audio, done: new Set() };
@@ -91,13 +96,15 @@ export function LiveVoiceProvider({ screen, children }) {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       const res = await fetch('https://api.openai.com/v1/realtime/calls', { method: 'POST', body: offer.sdp, headers: { Authorization: `Bearer ${data.client_secret}`, 'Content-Type': 'application/sdp' } });
-      if (!res.ok) throw new Error('sdp');
+      if (!res.ok) { const t = await res.text().catch(() => ''); throw new Error(`sdp ${res.status} ${t.slice(0, 160)}`); }
       await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() });
       ref.current.timer = setTimeout(() => hangUp(`La llamada se cerró a los ${data.max_minutes} minutos para cuidar el gasto. Puedes empezar otra.`), (data.max_minutes || 10) * 60 * 1000);
     } catch (e) {
+      if (!ref.current.stream) stream?.getTracks().forEach((t) => t.stop());
       const detail = e.response?.data?.detail;
-      const mic = e.name === 'NotAllowedError' || e.name === 'NotReadableError';
-      hangUp(detail || (mic ? 'No pude usar el micrófono. Revisa el permiso del micrófono o termina cualquier llamada que lo esté usando.' : 'No se pudo conectar la voz en vivo. Intenta otra vez.'));
+      if (detail) hangUp(detail);
+      else if (step === 'mic') hangUp(e.name === 'NotAllowedError' ? 'El micrófono no tiene permiso. Actívalo en los ajustes del navegador o del teléfono para esta página.' : 'El micrófono está ocupado. Termina cualquier llamada (teléfono, WhatsApp o Claude) y toca el botón otra vez.');
+      else hangUp(`No se pudo conectar la voz en vivo (${step === 'session' ? 'servidor' : 'conexión de voz'}: ${String(e.message || e.name || 'error').slice(0, 140)}). Intenta otra vez.`);
     }
   }, [API, getAuthHeaders, hangUp, runTool, tellScreen]);
 
