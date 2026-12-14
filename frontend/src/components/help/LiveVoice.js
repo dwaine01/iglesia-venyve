@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Loader2, Mic, MicOff, PhoneOff, Search, Sparkles, UserX, X } from 'lucide-react';
 
 import { useAuth } from '../../context/AuthContext';
+import { useRadio } from '../../context/RadioContext';
 
 /* Voz en vivo: el teléfono conversa directo con el servicio de voz (WebRTC) con una clave temporal
  * que da nuestro servidor. Cuando el asistente necesita un dato, lo pide a /api/voice-live/tool,
@@ -22,6 +23,9 @@ export const useLiveVoice = () => useContext(LiveVoiceContext);
 export function LiveVoiceProvider({ screen, children }) {
   const { API, getAuthHeaders } = useAuth();
   const status = useLiveVoiceStatus();
+  const radio = useRadio();
+  const radioRef = useRef(radio);
+  radioRef.current = radio;
   const [state, setState] = useState(null); // null | connecting | listening | thinking | speaking
   const [muted, setMuted] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -39,6 +43,7 @@ export function LiveVoiceProvider({ screen, children }) {
     ref.current = {};
     setState(null); setMuted(false);
     setNotice(msg || null);
+    if (s.radioPaused) setTimeout(() => { try { radioRef.current?.resumeMic?.(); } catch { /* sin radio */ } }, 500);
   }, []);
 
   useEffect(() => () => hangUp(), [hangUp]);
@@ -69,6 +74,9 @@ export function LiveVoiceProvider({ screen, children }) {
     setState('connecting');
     let step = 'mic';
     let stream;
+    // Si el radio tiene el micrófono abierto, lo suelta durante la llamada (en iPhone no se comparte).
+    try { radioRef.current?.releaseMic?.(); ref.current.radioPaused = true; } catch { /* sin radio */ }
+    await new Promise((ok) => setTimeout(ok, 350)); // el teléfono termina de soltarlo
     try {
       // Primero el micrófono (si está ocupado por una llamada, no gastamos una sesión).
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -81,7 +89,7 @@ export function LiveVoiceProvider({ screen, children }) {
       pc.ontrack = (e) => { audio.srcObject = e.streams[0]; };
       stream.getTracks().forEach((t) => pc.addTrack(t, stream));
       const dc = pc.createDataChannel('oai-events');
-      ref.current = { pc, dc, stream, audio, done: new Set() };
+      ref.current = { pc, dc, stream, audio, done: new Set(), radioPaused: true };
       dc.onopen = () => { setState('listening'); tellScreen(dc); };
       dc.onmessage = (msg) => {
         let ev; try { ev = JSON.parse(msg.data); } catch { return; }
@@ -103,7 +111,7 @@ export function LiveVoiceProvider({ screen, children }) {
       if (!ref.current.stream) stream?.getTracks().forEach((t) => t.stop());
       const detail = e.response?.data?.detail;
       if (detail) hangUp(detail);
-      else if (step === 'mic') hangUp(e.name === 'NotAllowedError' ? 'El micrófono no tiene permiso. Actívalo en los ajustes del navegador o del teléfono para esta página.' : 'El micrófono está ocupado. Termina cualquier llamada (teléfono, WhatsApp o Claude) y toca el botón otra vez.');
+      else if (step === 'mic') hangUp(e.name === 'NotAllowedError' ? 'El micrófono no tiene permiso. Actívalo en los ajustes del navegador o del teléfono para esta página.' : `El micrófono no respondió (${e.name || 'error'}). Termina cualquier llamada (teléfono, WhatsApp o Claude), espera unos segundos y toca el botón otra vez.`);
       else hangUp(`No se pudo conectar la voz en vivo (${step === 'session' ? 'servidor' : 'conexión de voz'}: ${String(e.message || e.name || 'error').slice(0, 140)}). Intenta otra vez.`);
     }
   }, [API, getAuthHeaders, hangUp, runTool, tellScreen]);

@@ -404,12 +404,17 @@ export function RadioProvider({ children }) {
     if (r.ctx && r.out) speakerTest(r.ctx, r.out.node);
   }, [r, activate]);
 
+  // La voz en vivo del asistente necesita el micrófono: el radio lo suelta y luego lo vuelve a tomar.
+  const releaseMic = useCallback(() => { closeMic(); setMicState('unknown'); }, [closeMic]);
+  const resumeMic = useCallback(() => { if (r.prefs.enabled && r.ctx) prepareMic(); }, [r, prepareMic]);
+
   const value = useMemo(() => ({
+    releaseMic, resumeMic,
     channel, churchChannels, selectChannel, reloadChannels, canTalk, status, error, presence, speaker, talk, seconds, audioReady, micState, prefs, setPrefs, activate, pressStart, pressEnd, prepareMic,
     micLevel, outputLevel, testSpeaker, inApp: inAppBrowser(), outputMode: r.out?.mode || null,
     recordStart, recordStop, eventsVersion, lastVoice, ios: isIOS(), connected: status === 'online',
     needsUnlock: Boolean(channelId && prefs.enabled && status !== 'error' && !audioReady),
-  }), [channel, churchChannels, selectChannel, reloadChannels, canTalk, channelId, status, error, presence, speaker, talk, seconds, audioReady, micState, prefs, setPrefs, activate, pressStart, pressEnd, prepareMic, micLevel, outputLevel, testSpeaker, recordStart, recordStop, eventsVersion, lastVoice, r]);
+  }), [releaseMic, resumeMic, channel, churchChannels, selectChannel, reloadChannels, canTalk, channelId, status, error, presence, speaker, talk, seconds, audioReady, micState, prefs, setPrefs, activate, pressStart, pressEnd, prepareMic, micLevel, outputLevel, testSpeaker, recordStart, recordStop, eventsVersion, lastVoice, r]);
   return <RadioContext.Provider value={value}>{children}</RadioContext.Provider>;
 }
 
