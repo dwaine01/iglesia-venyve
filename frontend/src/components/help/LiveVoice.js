@@ -132,14 +132,21 @@ export function LiveVoiceButton() {
   </button>;
 }
 
-/* Botón flotante en todas las pantallas: la llamada sigue mientras se navega. */
+/* Botón flotante en todas las pantallas: pequeño y medio transparente para no tapar nada;
+ * durante la llamada es una píldora chiquita (estado, micrófono y colgar). */
 export function LiveVoiceFloating() {
   const v = useLiveVoice();
   if (!v?.available) return null;
-  return <div className="fixed bottom-6 left-4 z-40 max-lg:bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:left-[calc(16rem+1rem)]" data-print-hide data-testid="live-voice-floating">
-    {v.notice && !v.state && <div className="mb-2 max-w-xs rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow" role="status">{v.notice}<button type="button" onClick={() => v.setNotice(null)} className="ml-2 font-semibold">OK</button></div>}
-    {v.state ? <div className="rounded-2xl bg-white/95 p-1.5 shadow-xl backdrop-blur"><CallBar compact /></div>
-      : <button type="button" onClick={v.start} className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#101D36] to-[#24365c] text-[#E9C77B] shadow-lg transition-transform hover:scale-105" aria-label="Hablar en vivo con el asistente" title="Hablar en vivo con el asistente"><Sparkles className="h-6 w-6" /></button>}
+  const busy = v.state === 'connecting' || v.state === 'thinking';
+  return <div className="pointer-events-none fixed bottom-4 left-3 z-30 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom))] lg:left-[calc(16rem+0.75rem)]" data-print-hide data-testid="live-voice-floating">
+    {v.notice && !v.state && <div className="pointer-events-auto mb-2 max-w-[16rem] rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 shadow" role="status">{v.notice}<button type="button" onClick={() => v.setNotice(null)} className="ml-2 font-semibold">OK</button></div>}
+    {v.state ? <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-[#101D36]/90 p-1 pl-2.5 text-white shadow-lg backdrop-blur" data-testid="live-voice-active">
+      {busy ? <Loader2 className="h-4 w-4 animate-spin text-[#E9C77B]" /> : <span className={`h-2.5 w-2.5 rounded-full ${v.state === 'speaking' ? 'animate-pulse bg-[#E9C77B]' : 'bg-[#0aac23]'}`} />}
+      <span className="px-1 text-xs font-semibold">{v.muted ? 'Mic apagado' : v.state === 'speaking' ? 'Hablando' : busy ? 'Un momento' : 'Te escucho'}</span>
+      <button type="button" onClick={v.toggleMute} disabled={v.state === 'connecting'} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15" aria-label={v.muted ? 'Encender micrófono' : 'Apagar micrófono'}>{v.muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}</button>
+      <button type="button" onClick={() => v.hangUp()} className="flex h-9 w-9 items-center justify-center rounded-full bg-[#b42324]" aria-label="Colgar" data-testid="live-voice-stop"><PhoneOff className="h-4 w-4" /></button>
+    </div>
+      : <button type="button" onClick={v.start} className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#101D36] text-[#E9C77B] opacity-60 shadow-md transition hover:opacity-100 focus:opacity-100 active:opacity-100" aria-label="Hablar en vivo con el asistente" title="Hablar en vivo con el asistente"><Sparkles className="h-5 w-5" /></button>}
   </div>;
 }
 
