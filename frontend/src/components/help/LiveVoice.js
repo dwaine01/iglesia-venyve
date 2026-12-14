@@ -77,6 +77,9 @@ export function LiveVoiceProvider({ screen, children }) {
     // Si el radio tiene el micrófono abierto, lo suelta durante la llamada (en iPhone no se comparte).
     try { radioRef.current?.releaseMic?.(); ref.current.radioPaused = true; } catch { /* sin radio */ }
     await new Promise((ok) => setTimeout(ok, 350)); // el teléfono termina de soltarlo
+    // iPhone: si la sesión de audio quedó en «solo reproducir» (la deja así el radio), pedir el micrófono
+    // falla con InvalidStateError. Se pone en «reproducir y grabar» antes de pedirlo.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* navegador sin audioSession */ }
     try {
       // Primero el micrófono (si está ocupado por una llamada, no gastamos una sesión).
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
