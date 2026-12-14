@@ -24,6 +24,7 @@ import { RadioButton } from './invasions/RadioButton';
 import { InvasionTodayProvider } from '../context/InvasionTodayContext';
 import { RadioProvider } from '../context/RadioContext';
 import { RadioBanner, RadioPTT } from './invasions/RadioDock';
+import { LiveVoiceFloating, LiveVoiceProvider } from './help/LiveVoice';
 import { ContextGuideButton } from './guides/ContextGuideButton';
 import { FloatingLibraryScanButton } from './library/FloatingLibraryScanButton';
 import { resolveRouteGuide } from './guides/guideRouteMap';
@@ -637,6 +638,7 @@ export default function AppLayout() {
   return (
     <InvasionTodayProvider>
     <RadioProvider>
+    <LiveVoiceProvider screen={{ title: currentBreadcrumb, path: location.pathname }}>
     <div className="app-shell-height flex overflow-hidden bg-background print:block print:h-auto print:overflow-visible">
       {/* Desktop Sidebar */}
       {(!isMapRoute || mapSidebarOpen) && <aside className="hidden lg:flex lg:w-64 lg:flex-col border-r border-border bg-card" data-testid="desktop-sidebar" data-print-hide>
@@ -714,8 +716,10 @@ export default function AppLayout() {
         <MobileBottomBar isActiveMentor={mentorAccess.isActiveMentor} menuOpen={mobileOpen} onOpenMenu={() => setMobileOpen(true)} />
         <div data-print-hide><FloatingLibraryScanButton /></div>
         <RadioPTT />
+        <LiveVoiceFloating />
       </main>
     </div>
+    </LiveVoiceProvider>
     </RadioProvider>
     </InvasionTodayProvider>
   );

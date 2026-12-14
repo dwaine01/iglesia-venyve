@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Loader2, Mic, MicOff, PhoneOff, Search, Sparkles, UserX, X } from 'lucide-react';
 
@@ -14,15 +14,22 @@ export function useLiveVoiceStatus() {
   return status;
 }
 
-const LABEL = { connecting: 'Conectando…', listening: 'Te escucho. Habla cuando quieras.', thinking: 'Consultando la plataforma…', speaking: 'Hablando… (puedes interrumpir)' };
+const LABEL = { connecting: 'Conectando…', listening: 'Te escucho', thinking: 'Consultando…', speaking: 'Hablando… (puedes interrumpir)' };
+const LiveVoiceContext = createContext(null);
+export const useLiveVoice = () => useContext(LiveVoiceContext);
 
-export function LiveVoiceButton({ status, onNotice }) {
+/* Va en AppLayout: la llamada sigue viva mientras la persona navega, y el asistente sabe en qué pantalla está. */
+export function LiveVoiceProvider({ screen, children }) {
   const { API, getAuthHeaders } = useAuth();
+  const status = useLiveVoiceStatus();
   const [state, setState] = useState(null); // null | connecting | listening | thinking | speaking
   const [muted, setMuted] = useState(false);
+  const [notice, setNotice] = useState(null);
   const ref = useRef({});
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
 
-  const hangUp = useCallback((notice) => {
+  const hangUp = useCallback((msg) => {
     const s = ref.current;
     clearTimeout(s.timer);
     try { s.dc?.close(); } catch { /* ya cerrado */ }
@@ -31,10 +38,18 @@ export function LiveVoiceButton({ status, onNotice }) {
     if (s.audio) s.audio.srcObject = null;
     ref.current = {};
     setState(null); setMuted(false);
-    if (notice) onNotice?.(notice);
-  }, [onNotice]);
+    setNotice(msg || null);
+  }, []);
 
   useEffect(() => () => hangUp(), [hangUp]);
+
+  const tellScreen = useCallback((dc) => {
+    const sc = screenRef.current;
+    if (!sc || dc?.readyState !== 'open') return;
+    dc.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: `Aviso automático (no lo menciones ni respondas a esto): la persona ahora está en la pantalla «${sc.title}» (dirección ${sc.path}).` }] } }));
+  }, []);
+
+  useEffect(() => { if (ref.current.dc) tellScreen(ref.current.dc); }, [screen?.path, tellScreen]);
 
   const runTool = useCallback(async (dc, item) => {
     if (!item?.call_id || ref.current.done?.has(item.call_id)) return;
@@ -48,8 +63,9 @@ export function LiveVoiceButton({ status, onNotice }) {
     dc.send(JSON.stringify({ type: 'response.create' }));
   }, [API, getAuthHeaders]);
 
-  const start = async () => {
-    onNotice?.(null);
+  const start = useCallback(async () => {
+    if (ref.current.pc) return;
+    setNotice(null);
     setState('connecting');
     try {
       const { data } = await axios.post(`${API}/api/voice-live/session`, {}, getAuthHeaders());
@@ -61,7 +77,7 @@ export function LiveVoiceButton({ status, onNotice }) {
       stream.getTracks().forEach((t) => pc.addTrack(t, stream));
       const dc = pc.createDataChannel('oai-events');
       ref.current = { pc, dc, stream, audio, done: new Set() };
-      dc.onopen = () => setState('listening');
+      dc.onopen = () => { setState('listening'); tellScreen(dc); };
       dc.onmessage = (msg) => {
         let ev; try { ev = JSON.parse(msg.data); } catch { return; }
         if (ev.type === 'response.function_call_arguments.done') runTool(dc, ev);
@@ -69,9 +85,9 @@ export function LiveVoiceButton({ status, onNotice }) {
         else if (ev.type === 'input_audio_buffer.speech_started') setState('listening');
         else if (ev.type === 'output_audio_buffer.started' || ev.type === 'response.output_audio.delta') setState('speaking');
         else if (ev.type === 'output_audio_buffer.stopped') setState('listening');
-        else if (ev.type === 'error') onNotice?.(ev.error?.message ? `El servicio de voz dijo: ${ev.error.message}` : null);
+        else if (ev.type === 'error' && ev.error?.message) setNotice(`El servicio de voz dijo: ${ev.error.message}`);
       };
-      pc.onconnectionstatechange = () => { if (['failed', 'disconnected'].includes(pc.connectionState)) hangUp('Se cortó la conexión. Toca «Hablar en vivo» otra vez.'); };
+      pc.onconnectionstatechange = () => { if (['failed', 'disconnected'].includes(pc.connectionState)) hangUp('Se cortó la conexión. Toca el botón del asistente otra vez.'); };
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       const res = await fetch('https://api.openai.com/v1/realtime/calls', { method: 'POST', body: offer.sdp, headers: { Authorization: `Bearer ${data.client_secret}`, 'Content-Type': 'application/sdp' } });
@@ -83,27 +99,47 @@ export function LiveVoiceButton({ status, onNotice }) {
       const mic = e.name === 'NotAllowedError' || e.name === 'NotReadableError';
       hangUp(detail || (mic ? 'No pude usar el micrófono. Revisa el permiso del micrófono o termina cualquier llamada que lo esté usando.' : 'No se pudo conectar la voz en vivo. Intenta otra vez.'));
     }
-  };
+  }, [API, getAuthHeaders, hangUp, runTool, tellScreen]);
 
-  const toggleMute = () => {
-    const next = !muted;
-    ref.current.stream?.getAudioTracks().forEach((t) => { t.enabled = !next; });
-    setMuted(next);
-  };
+  const toggleMute = useCallback(() => {
+    setMuted((m) => { ref.current.stream?.getAudioTracks().forEach((t) => { t.enabled = m; }); return !m; });
+  }, []);
 
-  if (!status?.configured || !status?.allowed || !window.RTCPeerConnection) return null;
-  if (!state) {
-    return <button type="button" onClick={start} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#101D36] to-[#24365c] font-semibold text-white shadow" data-testid="live-voice-start">
-      <Sparkles className="h-5 w-5 text-[#E9C77B]" />Hablar en vivo con el asistente
-    </button>;
-  }
+  const available = Boolean(status?.configured && status?.allowed && typeof window !== 'undefined' && window.RTCPeerConnection);
+  const value = { status, available, state, muted, notice, setNotice, start, hangUp, toggleMute };
+  return <LiveVoiceContext.Provider value={value}>{children}</LiveVoiceContext.Provider>;
+}
+
+function CallBar({ compact = false }) {
+  const v = useLiveVoice();
   return <div className="flex items-center gap-2" data-testid="live-voice-active">
-    <div className="flex min-h-12 flex-1 items-center gap-2 rounded-xl bg-[#101D36] px-3 text-sm font-semibold text-white">
-      {state === 'connecting' || state === 'thinking' ? <Loader2 className="h-5 w-5 animate-spin text-[#E9C77B]" /> : <span className={`h-3 w-3 rounded-full ${state === 'speaking' ? 'animate-pulse bg-[#E9C77B]' : 'bg-[#0aac23]'}`} />}
-      {muted ? 'Micrófono apagado' : LABEL[state]}
+    <div className={`flex min-h-12 items-center gap-2 rounded-xl bg-[#101D36] px-3 text-sm font-semibold text-white ${compact ? '' : 'flex-1'}`}>
+      {v.state === 'connecting' || v.state === 'thinking' ? <Loader2 className="h-5 w-5 animate-spin text-[#E9C77B]" /> : <span className={`h-3 w-3 rounded-full ${v.state === 'speaking' ? 'animate-pulse bg-[#E9C77B]' : 'bg-[#0aac23]'}`} />}
+      {v.muted ? 'Micrófono apagado' : LABEL[v.state]}
     </div>
-    <button type="button" onClick={toggleMute} disabled={state === 'connecting'} className="flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-slate-300 text-[#101D36]" aria-label={muted ? 'Encender micrófono' : 'Apagar micrófono'}>{muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}</button>
-    <button type="button" onClick={() => hangUp()} className="flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-[#b42324] text-white" aria-label="Colgar" data-testid="live-voice-stop"><PhoneOff className="h-5 w-5" /></button>
+    <button type="button" onClick={v.toggleMute} disabled={v.state === 'connecting'} className="flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-slate-300 bg-white text-[#101D36]" aria-label={v.muted ? 'Encender micrófono' : 'Apagar micrófono'}>{v.muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}</button>
+    <button type="button" onClick={() => v.hangUp()} className="flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-[#b42324] text-white" aria-label="Colgar" data-testid="live-voice-stop"><PhoneOff className="h-5 w-5" /></button>
+  </div>;
+}
+
+/* Botón grande dentro de Ayuda. */
+export function LiveVoiceButton() {
+  const v = useLiveVoice();
+  if (!v?.available) return null;
+  if (v.state) return <CallBar />;
+  return <button type="button" onClick={v.start} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#101D36] to-[#24365c] font-semibold text-white shadow" data-testid="live-voice-start">
+    <Sparkles className="h-5 w-5 text-[#E9C77B]" />Hablar en vivo con el asistente
+  </button>;
+}
+
+/* Botón flotante en todas las pantallas: la llamada sigue mientras se navega. */
+export function LiveVoiceFloating() {
+  const v = useLiveVoice();
+  if (!v?.available) return null;
+  return <div className="fixed bottom-6 left-4 z-40 max-lg:bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:left-[calc(16rem+1rem)]" data-print-hide data-testid="live-voice-floating">
+    {v.notice && !v.state && <div className="mb-2 max-w-xs rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow" role="status">{v.notice}<button type="button" onClick={() => v.setNotice(null)} className="ml-2 font-semibold">OK</button></div>}
+    {v.state ? <div className="rounded-2xl bg-white/95 p-1.5 shadow-xl backdrop-blur"><CallBar compact /></div>
+      : <button type="button" onClick={v.start} className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#101D36] to-[#24365c] text-[#E9C77B] shadow-lg transition-transform hover:scale-105" aria-label="Hablar en vivo con el asistente" title="Hablar en vivo con el asistente"><Sparkles className="h-6 w-6" /></button>}
   </div>;
 }
 

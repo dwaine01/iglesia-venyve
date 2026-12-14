@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, BookOpen, ChevronDown, CircleHelp, Loader2, Mic, MicOff, SendHorizontal, Sparkles, ThumbsDown, ThumbsUp, Volume2, VolumeX } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
-import { LiveVoiceAccess, LiveVoiceButton, useLiveVoiceStatus } from '../components/help/LiveVoice';
+import { LiveVoiceAccess, LiveVoiceButton, useLiveVoice } from '../components/help/LiveVoice';
 
 const ArticleBody = ({ article, compact = false }) => (
   <div className="space-y-2">
@@ -103,8 +103,9 @@ export default function AyudaPage() {
   const startRef = useRef(null);
   const silentRounds = useRef(0);
   const [voiceNotice, setVoiceNotice] = useState('');
-  const live = useLiveVoiceStatus();
-  const liveOn = Boolean(live?.configured && live?.allowed && window.RTCPeerConnection);
+  const liveCtx = useLiveVoice();
+  const live = liveCtx?.status;
+  const liveOn = Boolean(liveCtx?.available);
   const toggleVoice = () => { const next = !voiceOn; setVoiceOn(next); if (!next && canSpeak) window.speechSynthesis.cancel(); try { localStorage.setItem('venyve.help.voice', next ? 'on' : 'off'); } catch { /* sin almacenamiento */ } };
   const [openGroup, setOpenGroup] = useState(null);
   const [unanswered, setUnanswered] = useState([]);
@@ -239,7 +240,7 @@ export default function AyudaPage() {
 
     <form onSubmit={(e) => { e.preventDefault(); ask(question); }} className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 border-t border-[#E8E5DE] bg-white/95 px-3 py-3 backdrop-blur lg:bottom-0" data-testid="help-ask-form">
       {voiceNotice && <p className="mx-auto mb-2 max-w-xl rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status" data-testid="help-voice-notice">{voiceNotice}</p>}
-      {liveOn && <div className="mx-auto mb-2 max-w-xl"><LiveVoiceButton status={live} onNotice={setVoiceNotice} /></div>}
+      {liveOn && <div className="mx-auto mb-2 max-w-xl"><LiveVoiceButton /></div>}
       {!liveOn && Recognition && canSpeak && <div className="mx-auto mb-2 max-w-xl">
         <button type="button" onClick={toggleTalk} className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold ${talking ? 'bg-[#b42324] text-white' : 'bg-[#C8A951] text-[#101D36]'}`} data-testid="help-talk">
           {talking ? <><MicOff className="h-5 w-5" />{listening ? 'Te escucho… (toca para terminar)' : 'Hablando… (toca para terminar)'}</> : <><Mic className="h-5 w-5" />Conversar en vivo (manos libres)</>}
