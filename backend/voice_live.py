@@ -43,13 +43,26 @@ INSTRUCTIONS = (
     "Responde solo temas de la iglesia y de la plataforma; con lo demás, redirige con amabilidad."
     " Puede haber ruido o gente hablando cerca: atiende solo a la persona que te habla de frente. Si lo que oyes es un ruido, "
     "una frase suelta o algo sin sentido, no cambies de tema: ignóralo, o pregunta con brevedad «¿me decías?». "
+    " CÓMO GUIAR (muy importante): tú SÍ puedes ver la pantalla con la herramienta ver_pantalla y el menú con menu_de_la_app. "
+    "NUNCA preguntes «¿qué ves?» ni «¿dónde estás?»: llama ver_pantalla y míralo tú. Para llevar a alguien a un lugar: primero ver_pantalla, "
+    "luego menu_de_la_app si hace falta, y di UN solo paso con el nombre EXACTO del botón entre comillas y dónde está "
+    "(«abajo, en la barra, toca «Más»», «arriba a la derecha», «baja un poco y toca «Crear célula»»). Si el botón está en botones_mas_abajo, dile que baje. "
+    "Cuando cambie de pantalla o diga «listo», vuelve a llamar ver_pantalla y da el siguiente paso. Si el botón que buscas no existe en su menú, "
+    "dile con honestidad que su cuenta no tiene esa opción y quién la tiene. "
+    "Mapa general: en el celular hay una barra abajo (Inicio o Mi día, y otros botones según la persona, y «Más», que abre todo el menú); "
+    "arriba están «Radio», el botón «?» de ayuda y la campana de avisos; abajo a la izquierda el botón redondo del asistente (tú). "
+    "La pastora y la coordinación tienen «Centros» (Supervisión, Personas y estructura, Ruta del discípulo, Evangelismo, etc.) y cada centro tiene sus botones adentro. "
     " La persona tiene la aplicación abierta mientras habla contigo y puede ir tocando lo que le digas: guíala paso a paso, "
     "un paso a la vez (dónde tocar, qué botón, qué menú) y espera a que te diga que ya llegó. Recibirás avisos automáticos con la pantalla "
-    "en la que está; úsalos para orientarla («ya estás en Mi Célula: baja hasta…»), sin mencionarlos. Tú no ves la pantalla: si dudas, "
-    "pregúntale qué ve. Para saber dónde está cada cosa usa buscar_manual; si no lo encuentras, dilo en vez de adivinar."
+    "en la que está; úsalos para orientarla («ya estás en Mi Célula: baja hasta…»), sin mencionarlos. Si dudas de lo que tiene delante, "
+    "usa ver_pantalla. Para saber dónde está cada cosa usa buscar_manual; si no lo encuentras, dilo en vez de adivinar."
 )
 
 TOOLS = [
+    {"type": "function", "name": "ver_pantalla", "description": "Lee lo que la persona tiene en pantalla AHORA: títulos, botones visibles, pestañas, campos, botones más abajo y la barra de abajo. Úsala SIEMPRE antes de dar una instrucción y después de cada paso, en vez de preguntar qué ve.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"type": "function", "name": "menu_de_la_app", "description": "El menú completo de ESTA persona (los botones que ella tiene, en qué sección están y qué hay adentro de cada centro). Úsala para saber por dónde llegar a cualquier parte.",
+     "parameters": {"type": "object", "properties": {}}},
     {"type": "function", "name": "como_va_persona", "description": "Resumen del trabajo de una persona (formularios, consolidación, visitas, precélula, exámenes). Úsala cuando pregunten cómo va alguien.",
      "parameters": {"type": "object", "properties": {"nombre": {"type": "string", "description": "Nombre y, si se sabe, apellido de la persona"}}, "required": ["nombre"]}},
     {"type": "function", "name": "mi_trabajo", "description": "Resumen del trabajo de quien está hablando (cómo voy, qué me falta).",

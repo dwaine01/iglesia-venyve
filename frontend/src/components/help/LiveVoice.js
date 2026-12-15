@@ -20,7 +20,47 @@ const LiveVoiceContext = createContext(null);
 export const useLiveVoice = () => useContext(LiveVoiceContext);
 
 /* Va en AppLayout: la llamada sigue viva mientras la persona navega, y el asistente sabe en qué pantalla está. */
-export function LiveVoiceProvider({ screen, children }) {
+/* Lo que se ve en pantalla AHORA (títulos, botones, pestañas, campos), para que el asistente guíe
+ * sin preguntar «¿qué ves?». Solo textos de la interfaz visibles; nunca lo escrito en los campos. */
+function visible(el) {
+  const r = el.getBoundingClientRect();
+  if (r.width < 2 || r.height < 2) return false;
+  const st = window.getComputedStyle(el);
+  return st.visibility !== 'hidden' && st.display !== 'none' && Number(st.opacity) > 0.05;
+}
+const clean = (t) => (t || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+function readScreen() {
+  const vh = window.innerHeight;
+  const out = { titulos: [], botones: [], pestanas: [], campos: [], mas_abajo: [], barra_de_abajo: [], arriba: [] };
+  const seen = new Set();
+  const skip = (el) => el.closest('[data-testid="live-voice-floating"]');
+  const where = (el) => { const r = el.getBoundingClientRect(); return r.top > vh ? 'abajo' : r.bottom < 0 ? 'arriba' : 'visible'; };
+  document.querySelectorAll('h1, h2, h3').forEach((el) => { if (skip(el) || !visible(el)) return; const t = clean(el.innerText); if (t && !seen.has(`h${t}`)) { seen.add(`h${t}`); out.titulos.push(where(el) === 'visible' ? t : `${t} (hay que bajar)`); } });
+  document.querySelectorAll('button, a[href], [role="tab"], [role="button"], summary').forEach((el) => {
+    if (skip(el) || !visible(el)) return;
+    const t = clean(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title'));
+    if (!t || t.length < 2 || seen.has(`b${t}`)) return;
+    seen.add(`b${t}`);
+    if (el.closest('[data-testid="mobile-bottom-nav"]')) { out.barra_de_abajo.push(t); return; }
+    if (el.closest('header')) { out.arriba.push(t); return; }
+    if (el.getAttribute('role') === 'tab') { out.pestanas.push(t); return; }
+    const w = where(el);
+    if (w === 'visible') out.botones.push(t); else out.mas_abajo.push(w === 'abajo' ? t : `${t} (arriba)`);
+  });
+  document.querySelectorAll('input, select, textarea').forEach((el) => {
+    if (skip(el) || !visible(el) || el.type === 'hidden' || el.type === 'password') return;
+    const label = clean((el.id && document.querySelector(`label[for="${el.id}"]`)?.innerText) || el.closest('label')?.innerText || el.getAttribute('aria-label') || el.placeholder);
+    if (label && !seen.has(`c${label}`)) { seen.add(`c${label}`); out.campos.push(label); }
+  });
+  const menuOpen = document.querySelector('[data-testid="mobile-navigation-sheet"]');
+  return { pantalla: document.title.split('|').pop().trim(), menu_lateral_abierto: Boolean(menuOpen),
+    titulos: out.titulos.slice(0, 15), botones_visibles: out.botones.slice(0, 45), pestanas: out.pestanas.slice(0, 12), campos: out.campos.slice(0, 20),
+    botones_mas_abajo: out.mas_abajo.slice(0, 30), barra_de_abajo: out.barra_de_abajo, barra_de_arriba: out.arriba.slice(0, 10) };
+}
+
+export function LiveVoiceProvider({ screen, menu, children }) {
+  const menuRef = useRef(menu);
+  menuRef.current = menu;
   const { API, getAuthHeaders } = useAuth();
   const status = useLiveVoiceStatus();
   const radio = useRadio();
@@ -61,8 +101,14 @@ export function LiveVoiceProvider({ screen, children }) {
     ref.current.done?.add(item.call_id);
     setState('thinking');
     let output;
-    try { output = (await axios.post(`${API}/api/voice-live/tool`, { name: item.name, arguments: item.arguments }, getAuthHeaders())).data.output; }
-    catch (e) { output = { error: e.response?.data?.detail || 'No pude consultar ese dato.' }; }
+    if (item.name === 'ver_pantalla') {
+      try { output = readScreen(); } catch { output = { error: 'No pude leer la pantalla.' }; }
+    } else if (item.name === 'menu_de_la_app') {
+      output = { como_se_abre: 'En el celular: barra de abajo (sus botones) y el botón «Más» abre el menú completo. En computadora: el menú está a la izquierda.', menu: menuRef.current || [] };
+    } else {
+      try { output = (await axios.post(`${API}/api/voice-live/tool`, { name: item.name, arguments: item.arguments }, getAuthHeaders())).data.output; }
+      catch (e) { output = { error: e.response?.data?.detail || 'No pude consultar ese dato.' }; }
+    }
     if (dc.readyState !== 'open') return;
     dc.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: item.call_id, output: JSON.stringify(output) } }));
     dc.send(JSON.stringify({ type: 'response.create' }));

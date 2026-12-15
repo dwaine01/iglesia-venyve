@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link, Outlet, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -603,6 +603,20 @@ export default function AppLayout() {
   useEffect(() => { if (user) prefetchPages(); }, [user]);
   const isMapRoute = location.pathname === '/mapas';
   const routeGuideKey = resolveRouteGuide(location.pathname, user?.rol);
+  // Mapa del menú de ESTA persona para el asistente de voz (sabe qué botones tiene y adónde llevan).
+  const voiceVisitors = useVisitorAssignments(user);
+  const voiceMinistries = useMyMinistries(user);
+  const voiceLeadsDoor = useLeadsDoor(user);
+  const voiceMenu = useMemo(() => {
+    try {
+      const items = getNavItems(user, boardAccess.allowed, mentorAccess.isActiveMentor, voiceVisitors, voiceMinistries, voiceLeadsDoor);
+      return items.map((item) => {
+        const key = item.to?.startsWith('/centro/') ? item.to.split('/')[2] : null;
+        const inside = key ? (HUBS[key]?.items || []).filter(([to]) => navAllowed(user, to, boardAccess.allowed, mentorAccess.isActiveMentor)).map(([to, , label, desc]) => ({ boton: label, que_es: desc, ruta: to })) : undefined;
+        return { boton: item.label, seccion: item.section || null, ruta: item.to, ...(inside ? { adentro: inside } : {}) };
+      });
+    } catch { return []; }
+  }, [user, boardAccess.allowed, mentorAccess.isActiveMentor, voiceVisitors, voiceMinistries, voiceLeadsDoor]);
 
   const getBreadcrumb = () => {
     const path = location.pathname;
@@ -638,7 +652,7 @@ export default function AppLayout() {
   return (
     <InvasionTodayProvider>
     <RadioProvider>
-    <LiveVoiceProvider screen={{ title: currentBreadcrumb, path: location.pathname }}>
+    <LiveVoiceProvider screen={{ title: currentBreadcrumb, path: location.pathname }} menu={voiceMenu}>
     <div className="app-shell-height flex overflow-hidden bg-background print:block print:h-auto print:overflow-visible">
       {/* Desktop Sidebar */}
       {(!isMapRoute || mapSidebarOpen) && <aside className="hidden lg:flex lg:w-64 lg:flex-col border-r border-border bg-card" data-testid="desktop-sidebar" data-print-hide>
