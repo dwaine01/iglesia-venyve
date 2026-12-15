@@ -62,11 +62,12 @@ export const PersonQuickPicker = ({ groupId, onPicked, role = 'member', placehol
   return <div className="space-y-2" data-testid="person-quick-picker">
     <div className="relative"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={placeholder} className="pl-9" data-testid="person-quick-picker-search-input" /></div>
     {searching && <p className="text-xs text-slate-400">Buscando…</p>}
-    {results.length > 0 && <div className="max-h-40 overflow-y-auto border border-slate-200 bg-white" data-testid="person-quick-picker-results">
-      {results.map((person) => <button type="button" key={person.person_id} onClick={() => pick(person)} className="block w-full border-b border-slate-100 px-3 py-2 text-left text-sm last:border-0 hover:bg-amber-50" data-testid={`person-quick-picker-result-${person.person_id}`}>{person.nombre} {person.apellido} <span className="text-xs text-slate-400">· {person.person_number}</span></button>)}
+    {!searching && search.trim().length >= 2 && results.length === 0 && <p className="text-sm text-slate-500">No encontré a nadie con «{search.trim()}». Regístrala abajo.</p>}
+    {results.length > 0 && <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white" data-testid="person-quick-picker-results">
+      {results.map((person) => <button type="button" key={person.person_id} onClick={() => pick(person)} className="block min-h-12 w-full border-b border-slate-100 px-3 py-2 text-left text-[15px] last:border-0 hover:bg-amber-50 active:bg-amber-50" data-testid={`person-quick-picker-result-${person.person_id}`}>{person.nombre} {person.apellido} <span className="text-xs text-slate-400">· {person.person_number}</span></button>)}
     </div>}
-    <button type="button" onClick={() => setShowCreate((value) => !value)} className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 hover:underline" data-testid="person-quick-picker-toggle-create">
-      <UserPlus className="h-3.5 w-3.5" />{showCreate ? 'Cancelar alta rápida' : 'No está en la lista: registrarla'}
+    <button type="button" onClick={() => setShowCreate((value) => !value)} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-amber-300 bg-amber-50/40 px-3 text-sm font-semibold text-amber-800" data-testid="person-quick-picker-toggle-create">
+      <UserPlus className="h-4 w-4" />{showCreate ? 'Cancelar alta rápida' : 'No está en la lista: registrarla'}
     </button>
     {showCreate && <div className="space-y-2 border border-amber-200 bg-amber-50/50 p-3" data-testid="person-quick-picker-create-form">
       <div className="grid grid-cols-2 gap-2">

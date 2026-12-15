@@ -70,7 +70,7 @@ function CreateCell({ data, onCreated, onCancel }) {
           {host ? <div className="mt-1"><Chip person={host} onRemove={() => setHost(null)} /></div> : (
             <div className="mt-1 space-y-2">
               {me && <button type="button" onClick={() => setHost(me)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border-2 border-[#C8A951] bg-[#FFFDF7] px-3 text-[15px] font-semibold text-[#101D36]" data-testid="cell-host-me"><Home className="h-4 w-4 text-[#9A7A2F]" />Es en mi casa (yo soy el anfitrión)</button>}
-              <PersonSearch onPick={setHost} exclude={hostTaken} placeholder="O busca al dueño de la casa en Persona 360" testId="cell-host-search" />
+              <PersonSearch onPick={setHost} exclude={hostTaken} placeholder="O busca al dueño de la casa en Persona 360" testId="cell-host-search" groupId={form.front_group_id} />
             </div>
           )}
         </div>
@@ -80,17 +80,17 @@ function CreateCell({ data, onCreated, onCancel }) {
         <h2 className="text-lg font-bold text-[#101D36]">3. Las personas</h2>
         <div>
           <p className="text-sm font-semibold">Quién la dirige (líder de la célula)</p>
-          {leader ? <div className="mt-1"><Chip person={leader} onRemove={() => setLeader(null)} /></div> : <div className="mt-1"><PersonSearch onPick={setLeader} exclude={taken.filter((x) => x !== host?.person_id)} /></div>}
+          {leader ? <div className="mt-1"><Chip person={leader} onRemove={() => setLeader(null)} /></div> : <div className="mt-1"><PersonSearch onPick={setLeader} exclude={taken.filter((x) => x !== host?.person_id)} groupId={form.front_group_id} /></div>}
         </div>
         <div>
           <p className="text-sm font-semibold">Colíder (quien la dirige contigo, por ejemplo tu esposa) <span className="font-normal text-slate-500">— opcional</span></p>
-          {coLeader ? <div className="mt-1"><Chip person={coLeader} onRemove={() => setCoLeader(null)} /></div> : <div className="mt-1"><PersonSearch onPick={setCoLeader} exclude={taken.filter((x) => x !== host?.person_id)} placeholder="Buscar al colíder en Persona 360" testId="cell-coleader-search" /></div>}
+          {coLeader ? <div className="mt-1"><Chip person={coLeader} onRemove={() => setCoLeader(null)} /></div> : <div className="mt-1"><PersonSearch onPick={setCoLeader} exclude={taken.filter((x) => x !== host?.person_id)} placeholder="Buscar al colíder en Persona 360" testId="cell-coleader-search" groupId={form.front_group_id} /></div>}
         </div>
         <div>
           <p className="text-sm font-semibold">Integrantes ({members.length})</p>
           <div className="mt-1 flex flex-wrap gap-1.5">{members.map((m) => <Chip key={m.person_id} person={m} onRemove={() => setMembers((cur) => cur.filter((x) => x.person_id !== m.person_id))} />)}</div>
-          <div className="mt-2"><PersonSearch onPick={(p) => setMembers((cur) => [...cur, p])} exclude={taken} placeholder="Agregar integrante desde Persona 360" testId="cell-member-search" blockOtherCell /></div>
-          <p className="mt-1 text-xs text-slate-500">Si alguien no está en Persona 360, créala después con «Nueva persona» dentro de la célula.</p>
+          <div className="mt-2"><PersonSearch onPick={(p) => setMembers((cur) => [...cur, p])} exclude={taken} placeholder="Agregar integrante desde Persona 360" testId="cell-member-search" blockOtherCell groupId={form.front_group_id} /></div>
+          <p className="mt-1 text-xs text-slate-500">Escribe el nombre: si no aparece, toca «Registrar persona nueva» y queda en Persona 360 y en la célula.</p>
         </div>
       </section>
 
