@@ -74,7 +74,9 @@ async def member_group_ids(db, person_id: str | None) -> set[str]:
 
 
 async def led_subtree_group_ids(db, current_user: dict) -> set[str] | None:
-    if is_global_pastoral_authority(current_user):
+    # La pastora y la coordinación general (Pamela) dirigen todo el árbol: pueden habilitar líderes en cualquier rama.
+    from access_control import is_general_coordinator
+    if is_global_pastoral_authority(current_user) or is_general_coordinator(current_user):
         return None
     assignments = await direct_assignments(db, current_user.get("person_id"))
     led: set[str] = set()
