@@ -152,7 +152,10 @@ function AdminGroup({ group, onChanged }) {
   const canManage = detail?.permissions?.manage === true || isPastoralAuthority(user);
   const pastoralMain = group.pastoral_main && isPastoralAuthority(user);
   const saveRoster = async (entries, targetSize) => {
-    try { await axios.put(`${API}/api/front-groups/${group.front_group_id}/roster`, { entries, target_size: targetSize || null }, getAuthHeaders()); setEditing(false); toast.success('Lista guardada'); await load(); onChanged(); } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar la lista')); }
+    try {
+      // Si el grupo está «pendiente de conformación», guardar la lista también lo deja conformado (un solo paso).
+      if (detail?.status === 'pending_formation') await axios.put(`${API}/api/front-groups/${group.front_group_id}/conform`, { target_size: targetSize || null }, getAuthHeaders());
+      await axios.put(`${API}/api/front-groups/${group.front_group_id}/roster`, { entries, target_size: targetSize || null }, getAuthHeaders()); setEditing(false); toast.success(detail?.status === 'pending_formation' ? '¡Tu grupo quedó conformado!' : 'Lista guardada'); await load(); onChanged(); } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar la lista')); }
   };
   const savePastoral = async (coLeaderId) => {
     try { await axios.put(`${API}/api/pastoral-front-group`, { name: name.trim(), co_leader_person_id: coLeaderId || group.co_leader?.person_id || null }, getAuthHeaders()); setChangingCoLeader(false); toast.success('Grupo guardado'); onChanged(); } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo guardar')); }
@@ -173,17 +176,18 @@ function AdminGroup({ group, onChanged }) {
           : <button type="button" onClick={() => setChangingCoLeader(true)} className="min-h-11 text-[15px] font-semibold text-[#7A5F22] underline" data-testid="group-admin-colider">{group.co_leader ? `Cambiar colíder (ahora: ${group.co_leader.name})` : 'Elegir colíder del grupo'}</button>}
       </div>}
       <div className="space-y-3 rounded-xl border border-[#E8E5DE] bg-white p-4">
-        <h3 className="text-base font-semibold text-[#101D36]">Equipos de servicio, líderes e integrantes</h3>
+        <h3 className="text-base font-semibold text-[#101D36]">Las personas de tu grupo</h3>
+        <p className="text-sm text-slate-600">Agrega a cada persona sola, o a dos juntas como <b>equipo</b> (por ejemplo, un matrimonio que sirve unido). Cada persona o equipo después crea su propio grupo frontal: esas son tus <b>ramas</b>.</p>
         {editing
           ? <GroupRosterEditor groupId={group.front_group_id} initialEntries={rosterToEntries(roster)} initialTargetSize={roster.target_size} excludedIds={[group.leader?.person_id, group.co_leader?.person_id].filter(Boolean)} onSave={saveRoster} onCancel={() => setEditing(false)} />
           : <>
-            {canManage && <button type="button" onClick={() => setEditing(true)} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#101D36] text-[15px] font-semibold text-white" data-testid="group-admin-edit-list"><Pencil className="h-4 w-4" />Agregar personas o crear equipos</button>}
+            {canManage && <button type="button" onClick={() => setEditing(true)} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#101D36] text-[15px] font-semibold text-white" data-testid="group-admin-edit-list"><Pencil className="h-4 w-4" />Agregar personas o equipos</button>}
             <GroupRosterView groupId={group.front_group_id} roster={roster} canManage={canManage} onChanged={async () => { await load(); onChanged(); }} title="Equipos registrados y líderes" />
           </>}
       </div>
       <div className="rounded-xl border border-[#E8E5DE] bg-white p-4">
-        <h3 className="mb-2 text-base font-semibold text-[#101D36]">Trabajo, integrantes, células, historial y archivar</h3>
-        <FrontGroupDetailPanel group={{ front_group_id: group.front_group_id }} groups={allGroups} onUpdated={async () => onChanged()} />
+        <h3 className="mb-2 text-base font-semibold text-[#101D36]">Más herramientas del grupo</h3><p className="mb-2 text-sm text-slate-600">Trabajos asignados, células del grupo, historial y archivar.</p>
+        <FrontGroupDetailPanel group={{ front_group_id: group.front_group_id }} groups={allGroups} onUpdated={async () => onChanged()} hideConform />
       </div>
     </section>
   );
