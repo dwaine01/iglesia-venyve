@@ -175,16 +175,20 @@ function AdminGroup({ group, onChanged }) {
         {changingCoLeader ? <PersonQuickPicker groupId={group.front_group_id} assign={false} placeholder="Buscar colíder en Persona 360…" onPicked={setCoLeader} />
           : <button type="button" onClick={() => setChangingCoLeader(true)} className="min-h-11 text-[15px] font-semibold text-[#7A5F22] underline" data-testid="group-admin-colider">{group.co_leader ? `Cambiar colíder (ahora: ${group.co_leader.name})` : 'Elegir colíder del grupo'}</button>}
       </div>}
-      <div className="space-y-3 rounded-xl border border-[#E8E5DE] bg-white p-4">
+      {detail.status === 'pending_formation' ? <div className="space-y-3 rounded-xl border-2 border-amber-300 bg-amber-50 p-4" data-testid="group-admin-create-own">
+        <h3 className="text-base font-semibold text-amber-900">Tu grupo frontal todavía no está creado</h3>
+        <p className="text-sm text-amber-900">Ponle nombre, escoge a tu colíder y agrega a las personas de tu grupo.</p>
+        <Link to={`/mi-grupo-frontal/${group.front_group_id}${detail.primary_leader_person_id === user?.person_id ? '' : '?formar=1'}`} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-amber-700 text-[16px] font-bold text-white" data-testid="group-admin-create-own-link"><Sparkles className="h-5 w-5" />Crear mi grupo frontal</Link>
+      </div> : <div className="space-y-3 rounded-xl border border-[#E8E5DE] bg-white p-4">
         <h3 className="text-base font-semibold text-[#101D36]">Las personas de tu grupo</h3>
-        <p className="text-sm text-slate-600">Agrega a cada persona sola, o a dos juntas como <b>equipo</b> (por ejemplo, un matrimonio que sirve unido). Cada persona o equipo después crea su propio grupo frontal: esas son tus <b>ramas</b>.</p>
+        <p className="text-sm text-slate-600">Cada persona o equipo de tu grupo, cuando se le habilite, crea su propio grupo frontal: esas son tus <b>ramas</b>.</p>
         {editing
           ? <GroupRosterEditor groupId={group.front_group_id} initialEntries={rosterToEntries(roster)} initialTargetSize={roster.target_size} excludedIds={[group.leader?.person_id, group.co_leader?.person_id].filter(Boolean)} onSave={saveRoster} onCancel={() => setEditing(false)} />
           : <>
             {canManage && <button type="button" onClick={() => setEditing(true)} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#101D36] text-[15px] font-semibold text-white" data-testid="group-admin-edit-list"><Pencil className="h-4 w-4" />Agregar personas o equipos</button>}
             <GroupRosterView groupId={group.front_group_id} roster={roster} canManage={canManage} onChanged={async () => { await load(); onChanged(); }} title="Equipos registrados y líderes" />
           </>}
-      </div>
+      </div>}
       <div className="rounded-xl border border-[#E8E5DE] bg-white p-4">
         <h3 className="mb-2 text-base font-semibold text-[#101D36]">Más herramientas del grupo</h3><p className="mb-2 text-sm text-slate-600">Trabajos asignados, células del grupo, historial y archivar.</p>
         <FrontGroupDetailPanel group={{ front_group_id: group.front_group_id }} groups={allGroups} onUpdated={async () => onChanged()} hideConform />
