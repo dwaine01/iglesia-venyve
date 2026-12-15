@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronDown, GitBranch, Loader2, Pencil, Settings2, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ChevronDown, GitBranch, Loader2, Pencil, Settings2, TriangleAlert, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
@@ -99,6 +99,7 @@ function ManageMyGroup({ detail, onChanged }) {
           <div><dt className="inline font-medium">Colíder: </dt><dd className="inline" data-testid="mi-grupo-colider-actual">{detail.co_leader_name || 'Por definir'}</dd></div>
         </dl>
       </Card>
+      {canManage && <button type="button" onClick={() => { setAdminOpen(true); setEditing(true); setTimeout(() => document.querySelector('[data-testid="mi-grupo-admin"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-amber-700 text-[16px] font-bold text-white shadow" data-testid="mi-grupo-agregar-personas"><UserPlus className="h-5 w-5" />Agregar personas a mi grupo</button>}
       <VisitDutyPanel groupId={detail.front_group_id} />
       <InvasionHub showAction />
       <GroupActivityPanel key={panelKey} groupId={detail.front_group_id} onOpenGroup={(id) => navigate(`/grupo-frontal?grupo=${id}`)} />
