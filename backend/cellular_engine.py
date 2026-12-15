@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from bson import ObjectId
 
-from access_control import is_global_pastoral_authority
+from access_control import is_general_coordinator, is_global_pastoral_authority
 from cellular_catalog import NEED_DOOR_MAP
 
 
@@ -75,6 +75,10 @@ async def cellular_scope(db, current_user: dict) -> dict:
     person_id = current_user.get("person_id")
     if is_global_pastoral_authority(current_user):
         return {"global": True, "network_ids": [], "cell_ids": [], "roles": ["pastor_principal"]}
+    # La coordinación general (por su cuenta) ve todo el sistema celular, igual que la pastora:
+    # aprueba las células y tiene que poder verlas aunque no tenga una asignación de red.
+    if is_general_coordinator(current_user):
+        return {"global": True, "network_ids": [], "cell_ids": [], "roles": ["general_coordinator"]}
     network_assignments = await db.cell_network_assignments.find(
         {"person_id": person_id, "active": True}, {"_id": 0}
     ).to_list(100)
