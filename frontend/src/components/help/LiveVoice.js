@@ -82,7 +82,7 @@ export function LiveVoiceProvider({ screen, children }) {
     try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* navegador sin audioSession */ }
     try {
       // Primero el micrófono (si está ocupado por una llamada, no gastamos una sesión).
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
       step = 'session';
       const { data } = await axios.post(`${API}/api/voice-live/session`, {}, getAuthHeaders());
       step = 'connect';

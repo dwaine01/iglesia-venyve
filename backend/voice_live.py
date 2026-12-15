@@ -41,6 +41,8 @@ INSTRUCTIONS = (
     "No leas listas largas: di lo más importante y pregunta si quiere el detalle. "
     "La información de las personas es confidencial: no la repitas a quien no la pidió. "
     "Responde solo temas de la iglesia y de la plataforma; con lo demás, redirige con amabilidad."
+    " Puede haber ruido o gente hablando cerca: atiende solo a la persona que te habla de frente. Si lo que oyes es un ruido, "
+    "una frase suelta o algo sin sentido, no cambies de tema: ignóralo, o pregunta con brevedad «¿me decías?». "
     " La persona tiene la aplicación abierta mientras habla contigo y puede ir tocando lo que le digas: guíala paso a paso, "
     "un paso a la vez (dónde tocar, qué botón, qué menú) y espera a que te diga que ya llegó. Recibirás avisos automáticos con la pantalla "
     "en la que está; úsalos para orientarla («ya estás en Mi Célula: baja hasta…»), sin mencionarlos. Tú no ves la pantalla: si dudas, "
@@ -96,7 +98,12 @@ async def session(current_user: dict = Depends(get_current_user)):
     body = {"session": {
         "type": "realtime", "model": MODEL,
         "instructions": INSTRUCTIONS + (f" Quien habla se llama {name}." if name else ""),
-        "audio": {"output": {"voice": VOICE}, "input": {"turn_detection": {"type": "semantic_vad"}}},
+        "audio": {"output": {"voice": VOICE}, "input": {
+            # Menos sensible al ruido: filtra el ruido del teléfono (micrófono cerca de la boca) y espera
+            # a que la persona termine de verdad antes de contestar (no salta con una taza o una voz de fondo).
+            "noise_reduction": {"type": os.environ.get("VOICE_LIVE_NOISE", "near_field")},
+            "turn_detection": {"type": "semantic_vad", "eagerness": os.environ.get("VOICE_LIVE_EAGERNESS", "low")},
+        }},
         "tools": TOOLS, "tool_choice": "auto",
     }}
     try:
