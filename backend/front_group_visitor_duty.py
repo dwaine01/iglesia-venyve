@@ -306,13 +306,18 @@ async def duty_members(group_id: str, current_user: dict = Depends(get_current_u
     order = {"leader": 0, "co_leader": 1}
     items = [{"person_id": pid, "name": names.get(pid) or "Persona", "role": role, "has_account": pid in with_account, "is_mentor": pid in mentors} for pid, role in roles.items()]
     items.sort(key=lambda item: (order.get(item["role"], 2), item["name"].lower()))
-    if await can_distribute_all(current_user):
-        # Puerta 2 y la pastora también pueden entregar la visita a cualquier mentor activo.
+    # «Necesito un mentor»: cualquier grupo puede pedir ayuda a los mentores de la iglesia (los que la pastora o la
+    # coordinación nombraron mentores), aunque no sean de su grupo ni de una célula. Se muestra cuántas visitas tiene cada uno.
+    if True:
         others = [pid for pid in await db.mentor_badges.distinct("person_id", {"active": True}) if pid and pid not in roles]
         other_accounts = set(await db.users.distinct("person_id", {"person_id": {"$in": others}, "is_active": {"$ne": False}}))
         other_names = await names_by_person(others)
-        extra = [{"person_id": pid, "name": other_names.get(pid) or "Persona", "role": "mentor_outside", "has_account": pid in other_accounts, "is_mentor": True} for pid in others]
-        items += sorted(extra, key=lambda item: item["name"].lower())
+        load: dict[str, int] = {}
+        async for x in db.visitor_registrations.aggregate([{"$match": {"followup.assigned_person_id": {"$in": others}, "followup.status": {"$in": ["assigned", "in_progress"]}}},
+                                                           {"$group": {"_id": "$followup.assigned_person_id", "n": {"$sum": 1}}}]):
+            load[x["_id"]] = x["n"]
+        extra = [{"person_id": pid, "name": other_names.get(pid) or "Persona", "role": "mentor_outside", "has_account": pid in other_accounts, "is_mentor": True, "open_visits": load.get(pid, 0)} for pid in others]
+        items += sorted(extra, key=lambda item: (item["open_visits"], item["name"].lower()))  # primero los más libres
     return {"items": items}
 
 
@@ -333,7 +338,7 @@ async def duty_assign(registration_id: str, payload: DutyAssign, current_user: d
     await assert_in_scope(group_id, current_user)
     if payload.person_id:
         in_group = await db.front_group_assignments.find_one({"front_group_id": group_id, "person_id": payload.person_id, "active": True}, {"_id": 1})
-        any_mentor = await can_distribute_all(current_user) and await db.mentor_badges.find_one({"person_id": payload.person_id, "active": True}, {"_id": 1})
+        any_mentor = await db.mentor_badges.find_one({"person_id": payload.person_id, "active": True}, {"_id": 1})
         if not in_group and not any_mentor:
             raise HTTPException(status_code=422, detail="Solo se reparte a integrantes del grupo de turno o a un mentor activo")
         if not await db.users.find_one({"person_id": payload.person_id, "is_active": {"$ne": False}}, {"_id": 1}):

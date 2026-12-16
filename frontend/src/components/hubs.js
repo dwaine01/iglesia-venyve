@@ -41,6 +41,7 @@ export const HUBS = {
       ['/procesos/consolidacion', Activity, 'Consolidación', 'Personas nuevas en acompañamiento'],
       ['/procesos/discipulado', BookHeart, 'Educación / Discipulado', 'Clases y avance'],
       ['/procesos/mentoria', HeartHandshake, 'Mentoría', 'Mentores y sus discípulos'],
+      ['/mentores', HeartHandshake, 'Mentores de la iglesia', 'Nombrar mentores para ayudar a los grupos con las visitas'],
       ['/procesos/cap', Compass, 'Encuentra tu lugar para servir', 'Ubicación en el servicio'],
       ['/formacion', GraduationCap, 'Formación', 'Cursos y programas'],
       ['/examenes?tab=resultados', GraduationCap, 'Resultados de exámenes', 'Quién lo hizo, promedios y lo que más se falla', 'exams'],

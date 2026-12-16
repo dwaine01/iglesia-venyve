@@ -68,6 +68,7 @@ class MentorLbsInput(BaseModel):
 def can_manage_badges(current_user: dict) -> bool:
     return (
         is_global_pastoral_authority(current_user)
+        or is_general_coordinator(current_user)  # Pamela también nombra mentores
         or has_capability(current_user, MENTORSHIP_BADGE_MANAGE)
         or has_capability(current_user, MENTOR_QUALIFICATIONS_MANAGE)
     )
@@ -279,3 +280,20 @@ async def ensure_mentorship_indexes() -> None:
     await db.mentor_badges.create_index("active")
     await db.mentor_badge_history.create_index("history_id", unique=True)
     await db.mentor_badge_history.create_index([("person_id", 1), ("occurred_at", -1)])
+
+
+@router.get("/pool", response_model=dict)
+async def mentor_pool(current_user: dict = Depends(require_badge_manager)):
+    """Mentores de la iglesia (la pastora y la coordinación los nombran). Cualquier grupo frontal los puede
+    pedir con «Necesito un mentor» para que le ayuden con las visitas."""
+    badges = await db.mentor_badges.find({"active": True}, {"_id": 0, "person_id": 1, "since": 1}).to_list(2000)
+    ids = [b["person_id"] for b in badges if b.get("person_id")]
+    accounts = set(await db.users.distinct("person_id", {"person_id": {"$in": ids}, "is_active": {"$ne": False}}))
+    load: dict[str, int] = {}
+    async for x in db.visitor_registrations.aggregate([{"$match": {"followup.assigned_person_id": {"$in": ids}, "followup.status": {"$in": ["assigned", "in_progress"]}}},
+                                                       {"$group": {"_id": "$followup.assigned_person_id", "n": {"$sum": 1}}}]):
+        load[x["_id"]] = x["n"]
+    items = [{"person_id": b["person_id"], "name": await person_name(b["person_id"]) or "Persona", "since": b.get("since"),
+              "has_account": b["person_id"] in accounts, "open_visits": load.get(b["person_id"], 0)} for b in badges if b.get("person_id")]
+    items.sort(key=lambda x: x["name"].lower())
+    return {"items": items}

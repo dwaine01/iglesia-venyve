@@ -112,15 +112,54 @@ async def pastoral_person_ids() -> set[str]:
 async def responsibles(who: str) -> list[dict]:
     """Lista de «contextos» que deben entregar: {ctx, ctx_label, people:[person_id]}."""
     if who == "each_front_member":
+        # Se trabaja de dos en dos: los integrantes de un equipo (pareja de la lista del grupo) y el líder con su
+        # colíder comparten la entrega. Si uno la llena, cuenta para los dos.
         active = set(await db.front_groups.distinct("front_group_id", {"status": "active"}))
-        people = set(await db.front_group_assignments.distinct("person_id", {"active": True, "front_group_id": {"$in": list(active)}})) - await pastoral_person_ids()
-        return [{"ctx": f"person:{pid}", "ctx_label": None, "people": [pid]} for pid in sorted(people)]
+        pastoral = await pastoral_person_ids()
+        assigns = await db.front_group_assignments.find({"active": True, "front_group_id": {"$in": list(active)}}, {"_id": 0, "person_id": 1, "pair_id": 1, "role": 1, "front_group_id": 1}).to_list(20000)
+        partner: dict[str, set] = {}
+        by_pair: dict[str, set] = {}
+        lead: dict[str, dict] = {}
+        for a in assigns:
+            pid = a.get("person_id")
+            if not pid or pid in pastoral:
+                continue
+            partner.setdefault(pid, set())
+            if a.get("pair_id"):
+                by_pair.setdefault(a["pair_id"], set()).add(pid)
+            if a.get("role") in ("leader", "co_leader"):
+                lead.setdefault(a["front_group_id"], {})[a["role"]] = pid
+        for members in by_pair.values():
+            for pid in members:
+                partner[pid] |= members - {pid}
+        for roles in lead.values():
+            if roles.get("leader") and roles.get("co_leader"):
+                partner.setdefault(roles["leader"], set()).add(roles["co_leader"])
+                partner.setdefault(roles["co_leader"], set()).add(roles["leader"])
+        seen: set = set()
+        result = []
+        for pid in sorted(partner):
+            if pid in seen:
+                continue
+            # Une a la pareja (y a quien esté unido a ella) en un solo «contexto».
+            team, stack = set(), [pid]
+            while stack:
+                x = stack.pop()
+                if x in team:
+                    continue
+                team.add(x)
+                stack.extend(partner.get(x, set()) - team)
+            seen |= team
+            people = sorted(team)
+            result.append({"ctx": "team:" + "+".join(people) if len(people) > 1 else f"person:{pid}", "ctx_label": None, "people": people})
+        return result
     if who in ("per_cell_leader", "per_cell_supervisor"):
         cells = await db.cells.find({"status": "active"}, {"_id": 0, "cell_id": 1, "name": 1, "network_id": 1}).to_list(2000)
         result = []
         for cell in cells:
             if who == "per_cell_leader":
-                people = await db.cell_role_assignments.distinct("person_id", {"cell_id": cell["cell_id"], "role": "cell_leader", "active": True})
+                # Líder y colíder de la célula: el reporte que llene uno cuenta para los dos.
+                people = await db.cell_role_assignments.distinct("person_id", {"cell_id": cell["cell_id"], "role": {"$in": ["cell_leader", "assistant"]}, "active": True})
             else:
                 people = await db.cell_network_assignments.distinct("person_id", {"network_id": cell.get("network_id"), "role": "supervisor", "active": True})
             result.append({"ctx": f"cell:{cell['cell_id']}", "ctx_label": cell.get("name"), "people": sorted(people)})
@@ -197,8 +236,11 @@ async def obligations(codes: Optional[list[str]] = None) -> list[dict]:
         contexts = await responsibles(rule["who"])
         docs = await db.cap_form_submissions.find({"form_code": code, "status": {"$in": ["submitted", "reviewed", "returned"]}}, {"_id": 0, "submission_id": 1, "answers": 1, "author_person_id": 1, "submitted_at": 1, "status": 1}).to_list(20000)
         delivered: dict[tuple, dict] = {}
+        ctx_of_person = {pid: c["ctx"] for c in contexts for pid in c["people"]} if rule["who"] == "each_front_member" else {}
         for doc in docs:
             day, ctx = submission_day(doc, rule["date_field"]), submission_ctx(doc, rule["who"])
+            if ctx_of_person and doc.get("author_person_id") in ctx_of_person:
+                ctx = ctx_of_person[doc["author_person_id"]]  # la entrega de uno cuenta para su pareja
             if not day or not ctx:
                 continue
             start, _ = period_of(rule["freq"], day)
