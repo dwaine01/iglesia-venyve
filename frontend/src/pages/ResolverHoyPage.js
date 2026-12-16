@@ -107,6 +107,15 @@ export default function ResolverHoyPage() {
       </div>}
     </header>
     {!data ? <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#9A7A2F]" /> : <>
+      {data.health && <div className={`rounded-2xl border-2 p-4 ${data.health.color === 'green' ? 'border-[#0aac23] bg-[#e7f7ea]' : data.health.color === 'yellow' ? 'border-[#fbb315] bg-[#fff4d6]' : 'border-[#dc3c3d] bg-[#fdeaea]'}`} data-testid="coordination-health">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">¿Cómo va la coordinación?</p>
+        <p className={`mt-0.5 text-lg font-bold ${data.health.color === 'green' ? 'text-[#067a19]' : data.health.color === 'yellow' ? 'text-[#8a5a00]' : 'text-[#b42324]'}`}>{data.health.color === 'green' ? '🟢' : data.health.color === 'yellow' ? '🟡' : '🔴'} {data.health.text}</p>
+        <ul className="mt-1 space-y-0.5 text-sm text-slate-700">
+          <li>{data.health.unattended} de {data.health.behind} personas atrasadas sin atender en 2 días o más</li>
+          <li>{data.health.actions_7d} cosas hechas en los últimos 7 días ({data.health.days_active_7d} {data.health.days_active_7d === 1 ? 'día' : 'días'} con trabajo)</li>
+          <li>Fichas incompletas: {data.health.incomplete}{data.health.incomplete_week_ago != null ? ` (hace una semana: ${data.health.incomplete_week_ago})` : ''}</li>
+        </ul>
+      </div>}
       <div className="flex rounded-2xl border border-[#E8E5DE] bg-white">{tabBtn('profiles', `Fichas (${data.incomplete_total})`)}{tabBtn('behind', `Equipos y líderes (${pendingBehind})`)}{tabBtn('log', `Hecho hoy (${data.log.length})`)}</div>
       {tab !== 'log' && <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar persona" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-base" /></div>}
       {tab === 'behind' && (behind.length ? <ul className="space-y-3">{behind.sort((a, b) => Number(Boolean(a.done_today)) - Number(Boolean(b.done_today))).map((p) => <BehindCard key={p.person_id} p={p} kinds={data.kinds} onChanged={load} />)}</ul>

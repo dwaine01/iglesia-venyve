@@ -84,7 +84,8 @@ async def overview(current_user: dict = Depends(get_current_user)):
         for m in p["missing"]:
             by_field[m["field"]] = by_field.get(m["field"], 0) + 1
     by_field_list = [{"field": f, "label": FIELDS[f], "count": n} for f, n in sorted(by_field.items(), key=lambda kv: -kv[1])]
-    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list,
+    health = await coordination_health(behind, len(incomplete))
+    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "health": health,
             "kinds": DONE_KINDS, "fields": FIELDS}
 
 
@@ -154,6 +155,35 @@ async def escalate(payload: Escalate, current_user: dict = Depends(get_current_u
     await db.coordination_actions.insert_one({"day": today(), "at": now, "person_id": payload.person_id, "person_name": name, "kind": "Se lo pasé a la pastora",
                                               "note": payload.note.strip(), "by_user_id": current_user.get("user_id"), "by_name": current_user.get("nombre") or current_user.get("name"), "kind_area": "escalated"})
     return {"ok": True}
+
+
+async def coordination_health(behind: list[dict], incomplete_total: int) -> dict:
+    """¿Cómo va la coordinación? (para que la pastora valore el trabajo de Pamela).
+    Mira: a cuántos atrasados no se ha atendido en 2 días o más, cuánto hizo en los últimos 7 días
+    y si las fichas incompletas van bajando."""
+    day = today()
+    await db.resolve_snapshots.update_one({"_id": day}, {"$set": {"incomplete": incomplete_total, "behind": len(behind)}}, upsert=True)
+    from datetime import date as _date, timedelta as _td
+    d = _date.fromisoformat(day)
+    week_ago = (d - _td(days=7)).isoformat()
+    old = await db.resolve_snapshots.find_one({"_id": {"$lte": week_ago}}, sort=[("_id", -1)]) or await db.resolve_snapshots.find_one({}, sort=[("_id", 1)])
+    unattended = 0
+    for b in behind:
+        last = b.get("history")[-1]["day"] if b.get("history") else None
+        if not last or (d - _date.fromisoformat(last)).days >= 2:
+            unattended += 1
+    acts_7 = await db.coordination_actions.count_documents({"day": {"$gt": week_ago}, "kind_area": {"$in": ["behind", "escalated", "profile"]}})
+    days_active = len(await db.coordination_actions.distinct("day", {"day": {"$gt": week_ago}, "kind_area": {"$in": ["behind", "escalated", "profile"]}}))
+    trend = (old or {}).get("incomplete")
+    fichas_bajan = trend is None or incomplete_total <= trend
+    if (unattended == 0 or not behind) and days_active >= 3 and fichas_bajan:
+        color, text = "green", "Al día: atiende a los atrasados y las fichas van bajando"
+    elif unattended > 3 or days_active == 0:
+        color, text = "red", "Atrasada: hay personas sin atender desde hace días"
+    else:
+        color, text = "yellow", "En camino: le falta atender a algunas personas"
+    return {"color": color, "text": text, "unattended": unattended, "behind": len(behind), "actions_7d": acts_7, "days_active_7d": days_active,
+            "incomplete": incomplete_total, "incomplete_week_ago": trend}
 
 
 async def incomplete_profiles() -> list[dict]:

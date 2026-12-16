@@ -242,7 +242,20 @@ async def _tool(name: str, args: dict, user: dict) -> dict:
             return {"error": "No tienes permiso para ver el trabajo de esa persona. Solo lo ven ella misma, su líder inmediato, la pastora y la coordinación."}
         if len(visible) > 1:
             return {"varias_personas": [p["name"] for p in visible], "nota": "Pregunta a cuál se refiere (con apellido)."}
-        return {"persona": visible[0]["name"], **await work_summary(visible[0]["person_id"], user)}
+        out = {"persona": visible[0]["name"], **await work_summary(visible[0]["person_id"], user)}
+        # Si es la coordinación general (Pamela): cómo va su trabajo de coordinación (solo para la pastora).
+        try:
+            from access_control import is_general_coordinator, is_global_pastoral_authority
+            acct = await db.users.find_one({"person_id": visible[0]["person_id"], "is_active": {"$ne": False}}, {"_id": 0, "rol": 1, "role": 1, "access_level": 1, "capabilities": 1})
+            if acct and is_general_coordinator(acct) and is_global_pastoral_authority(user):
+                from resolve_today import overview
+                h = (await overview(current_user=user))["health"]
+                out["su_trabajo_de_coordinacion"] = {"estado": h["text"], "color": h["color"], "personas_atrasadas_sin_atender_2_dias": h["unattended"],
+                                                     "personas_atrasadas": h["behind"], "acciones_ultimos_7_dias": h["actions_7d"], "fichas_incompletas": h["incomplete"],
+                                                     "fichas_incompletas_hace_una_semana": h["incomplete_week_ago"]}
+        except Exception:  # noqa: BLE001
+            logger.exception("voice_live: salud de coordinación")
+        return out
     if name == "calendario":
         from church_calendar import list_calendar
         days = max(1, min(int(args.get("dias") or 30), 120))
