@@ -88,6 +88,12 @@ async def announce_visit(registration_id: str) -> None:
             return
         group = await db.front_groups.find_one({"front_group_id": duty["group_id"]}, {"_id": 0, "primary_leader_person_id": 1, "co_leader_person_id": 1})
         leaders = [item for item in [(group or {}).get("primary_leader_person_id"), (group or {}).get("co_leader_person_id")] if item]
+        try:
+            week = await current_week()
+            if week and week.get("selected_group_id") == duty["group_id"]:
+                leaders += [p["person_id"] for p in (await team_for_week(duty["group_id"], week))["people"] if p["person_id"] not in leaders]
+        except Exception:  # noqa: BLE001
+            logger.exception("No se pudo calcular la pareja de turno")
         await db.visitor_registrations.update_one({"registration_id": registration_id}, {"$set": {"front_duty.announced_at": now_utc()}})
         if leaders:
             from portal_notifications import notify_persons
@@ -255,6 +261,50 @@ async def stage_with_steps(doc: dict) -> dict:
     return stage
 
 
+# ------------------------------------------------------------------ pareja (o equipo) de turno dentro del grupo
+def _week_start_date(week: dict):
+    ws = as_utc(week.get("week_start"))
+    if isinstance(ws, str):
+        ws = datetime.fromisoformat(ws.replace("Z", "+00:00"))
+    return ws.date() if isinstance(ws, datetime) else None
+
+
+async def team_for_week(group_id: str, week: dict) -> dict:
+    """Cada semana le toca a una pareja (o persona) de la lista del grupo, en el orden de la lista; al terminar,
+    vuelve a empezar. La pastora, la coordinación o el líder pueden cambiar el turno de una semana."""
+    from front_groups import roster_view
+    group = await db.front_groups.find_one({"front_group_id": group_id}, {"_id": 0})
+    if not group:
+        return {"people": [], "options": []}
+    roster = await roster_view(group)
+    options = [{"key": "+".join(sorted(p["person_id"] for p in e["people"])), "people": [{"person_id": p["person_id"], "name": p.get("name") or "Persona"} for p in e["people"]]}
+               for e in roster["entries"] if e["people"]]
+    override = await db.front_duty_teams.find_one({"_id": f"{group_id}:{week['week_key']}"}, {"_id": 0})
+    if override and override.get("person_ids"):
+        ids = override["person_ids"]
+        names = await names_by_person(ids)
+        return {"people": [{"person_id": pid, "name": names.get(pid) or "Persona"} for pid in ids], "options": options, "chosen_by_hand": True}
+    if not options:
+        return {"people": [], "options": options}
+    start = _week_start_date(week)
+    anchor_doc = await db.front_duty_team_anchor.find_one({"_id": group_id})
+    if not anchor_doc and start:
+        anchor_doc = {"_id": group_id, "anchor": start.isoformat()}
+        await db.front_duty_team_anchor.update_one({"_id": group_id}, {"$setOnInsert": {"anchor": start.isoformat()}}, upsert=True)
+    try:
+        from datetime import date as _date
+        weeks = ((start - _date.fromisoformat(anchor_doc["anchor"])).days // 7) if start and anchor_doc else 0
+    except Exception:  # noqa: BLE001
+        weeks = 0
+    pick = options[weeks % len(options)]
+    return {"people": pick["people"], "options": options, "chosen_by_hand": False}
+
+
+class TeamChoice(BaseModel):
+    group_id: str = Field(..., max_length=80)
+    person_ids: list[str] = Field(default_factory=list, max_length=6)
+
+
 # ------------------------------------------------------------------ rutas
 @router.get("/current", response_model=dict)
 async def duty_current(current_user: dict = Depends(get_current_user)):
@@ -264,8 +314,34 @@ async def duty_current(current_user: dict = Depends(get_current_user)):
         return {"configured": False}
     allowed = await scope_group_ids(current_user)
     group_id = week["selected_group_id"]
+    team = await team_for_week(group_id, week)
+    me = current_user.get("person_id")
+    can_change = is_global(current_user) or bool(me and await db.front_group_assignments.find_one({"front_group_id": group_id, "person_id": me, "role": {"$in": ["leader", "co_leader"]}, "active": True}, {"_id": 1}))
     return {"configured": True, "week_key": week["week_key"], "week_start": iso(week["week_start"]), "week_end": iso(week["week_end"]),
-            "group": await group_card(group_id), "mine": allowed is not None and group_id in allowed}
+            "group": await group_card(group_id), "mine": allowed is not None and group_id in allowed,
+            "team": team["people"], "team_is_me": bool(me and any(p["person_id"] == me for p in team["people"])),
+            "team_options": team["options"] if can_change else [], "can_change_team": can_change, "team_chosen_by_hand": team.get("chosen_by_hand", False)}
+
+
+@router.put("/team", response_model=dict)
+async def set_team(payload: TeamChoice, current_user: dict = Depends(get_current_user)):
+    """Cambiar a quién le toca esta semana (la pastora, la coordinación o el líder del grupo)."""
+    week = await current_week()
+    if not week:
+        raise HTTPException(status_code=409, detail="La rotación semanal no está configurada")
+    me = current_user.get("person_id")
+    leads = bool(me and await db.front_group_assignments.find_one({"front_group_id": payload.group_id, "person_id": me, "role": {"$in": ["leader", "co_leader"]}, "active": True}, {"_id": 1}))
+    if not (is_global(current_user) or leads):
+        raise HTTPException(status_code=403, detail="Solo la pastora, la coordinación o el líder del grupo cambian el turno")
+    key = f"{payload.group_id}:{week['week_key']}"
+    if payload.person_ids:
+        await db.front_duty_teams.update_one({"_id": key}, {"$set": {"person_ids": payload.person_ids, "set_by": current_user["user_id"], "set_at": now_utc()}}, upsert=True)
+        from portal_notifications import notify_persons
+        await notify_persons(payload.person_ids, "front_duty_team", "Esta semana te toca darle seguimiento a las visitas",
+                             "Entra a «Mi inicio»: ahí están las visitas de esta semana. Si no das abasto, toca «Asignarle un mentor».", link="/mi-inicio")
+    else:
+        await db.front_duty_teams.delete_one({"_id": key})  # vuelve al orden de la lista
+    return await duty_current(current_user)
 
 
 @router.get("/inbox", response_model=dict)

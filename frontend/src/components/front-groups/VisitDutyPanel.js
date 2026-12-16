@@ -19,6 +19,27 @@ const loadMembers = (API, headers, groupId) => {
   return memberCache.get(groupId);
 };
 
+/* «Asignarle un mentor»: lista de los mentores de la iglesia con buscador y cuántas personas acompaña cada uno. */
+function MentorPicker({ item, members, onAssign, saving }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const mentors = members.filter((m) => m.role === 'mentor_outside' || m.is_mentor);
+  const norm = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const shown = mentors.filter((m) => !q || norm(m.name).includes(norm(q)));
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border-2 border-[#C8A951] bg-[#FFFDF7] text-[15px] font-semibold text-[#7A5F22]" data-testid={`duty-mentor-${item.registration_id}`}><UserCheck className="h-4 w-4" />Asignarle un mentor</button>;
+  return <div className="mt-2 space-y-2 rounded-lg border border-[#E8D9A8] bg-[#FFFDF7] p-2">
+    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar mentor por nombre" className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base" />
+    <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border bg-white">
+      {shown.map((m) => <li key={m.person_id}><button type="button" disabled={saving || !m.has_account} onClick={() => { onAssign(m.person_id); setOpen(false); }} className="flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2 text-left disabled:opacity-50">
+        <span className="text-[15px] font-semibold text-[#101D36]">{m.name}</span>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${!m.open_visits ? 'bg-emerald-100 text-emerald-800' : m.open_visits >= 3 ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-900'}`}>{!m.has_account ? 'sin cuenta' : m.open_visits ? `acompañando ${m.open_visits} ${m.open_visits === 1 ? 'persona' : 'personas'}` : 'libre'}</span>
+      </button></li>)}
+      {!shown.length && <li className="p-3 text-sm text-slate-500">{mentors.length ? 'Ningún mentor con ese nombre.' : 'Todavía no hay mentores nombrados (la pastora o Pamela los califican).'}</li>}
+    </ul>
+    <button type="button" onClick={() => setOpen(false)} className="min-h-10 w-full rounded-lg border border-slate-300 bg-white text-sm font-semibold">Cerrar</button>
+  </div>;
+}
+
 function AssignSelect({ item, onAssigned }) {
   const { API, getAuthHeaders } = useAuth();
   const [members, setMembers] = useState(null);
@@ -44,12 +65,13 @@ function AssignSelect({ item, onAssigned }) {
   };
 
   if (!members) return <Loader2 className="h-4 w-4 animate-spin text-slate-400" />;
-  return (
+  return (<>
+    <MentorPicker item={item} members={members} onAssign={assign} saving={saving} />
     <label className="mt-2 block">
       <span className="sr-only">Repartir a</span>
       <select value={item.assigned_person_id || ''} disabled={saving} onChange={(event) => assign(event.target.value)}
         className="h-11 w-full rounded-lg border border-[#D9D4C7] bg-white px-3 text-[15px]" data-testid={`duty-assign-${item.registration_id}`}>
-        <option value="">{item.assigned_person_id ? 'Quitar asignación' : 'Entregar a alguien de mi grupo o a un mentor…'}</option>
+        <option value="">{item.assigned_person_id ? 'Quitar asignación' : 'O entregar a alguien de mi grupo…'}</option>
         <optgroup label="Mi grupo">
           {members.filter((m) => m.role !== 'mentor_outside').map((member) => (
             <option key={member.person_id} value={member.person_id} disabled={!member.has_account}>
@@ -66,7 +88,7 @@ function AssignSelect({ item, onAssigned }) {
         </optgroup>}
       </select>
     </label>
-  );
+  </>);
 }
 
 const capitalize = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
@@ -132,12 +154,20 @@ export function VisitDutyPanel({ groupId }) {
     <section className="space-y-3 rounded-xl border border-[#E8E5DE] bg-white p-4 shadow-sm" data-testid="visit-duty-panel">
       <div>
         <h2 className="flex items-center gap-2 font-['Spectral'] text-lg font-semibold text-[#101D36]"><CalendarCheck className="h-4 w-4 text-[#9A7A2F]" />Visitas de turno</h2>
-        {current.configured ? (
+        {current.configured ? (<>
           <p className={`mt-1 rounded-md px-3 py-2 text-sm ${onDutyHere ? 'bg-amber-50 text-amber-900' : 'bg-[#FBFAF7] text-slate-600'}`} data-testid="visit-duty-current">
             {onDutyHere ? <b>¡Esta semana le toca a este grupo!</b> : <>Esta semana está de turno: <b>{current.group?.name}</b>{current.group?.leader_name ? ` (líder: ${current.group.leader_name})` : ''}.</>}
             {' '}Semana del {fmtWeek(current.week_start)}.
+            {current.team?.length > 0 && <span className="mt-1 block">Le toca a: <b>{current.team.map((p) => p.name).join(' y ')}</b>{current.team_chosen_by_hand ? ' (escogido para esta semana)' : ''}.</span>}
           </p>
-        ) : <p className="mt-1 text-sm text-slate-500">La rotación semanal todavía no está configurada (Consolidación → Configurar rotación).</p>}
+          {current.team_is_me && <p className="mt-2 rounded-md bg-[#101D36] px-3 py-2 text-sm font-semibold text-white" data-testid="visit-duty-my-turn">¡Esta semana te toca a ti! {inbox.totals ? `Tienen ${inbox.totals.total} ${inbox.totals.total === 1 ? 'visita' : 'visitas'} para dar seguimiento.` : ''} Toca cada persona y, si no dan abasto, «Asignarle un mentor».</p>}
+          {current.can_change_team && current.team_options?.length > 0 && <label className="mt-2 block text-xs font-semibold text-slate-600">Cambiar a quién le toca esta semana
+            <select value="" onChange={async (e) => { const v = e.target.value; if (!v) return; try { const r = await axios.put(`${API}/api/front-group-duty/team`, { group_id: current.group.front_group_id, person_ids: v === 'auto' ? [] : v.split('+') }, getAuthHeaders()); setCurrent(r.data); toast.success('Turno actualizado'); } catch (err) { toast.error(apiErrorMessage(err, 'No se pudo cambiar el turno')); } }} className="mt-1 h-11 w-full rounded-lg border border-[#D9D4C7] bg-white px-3 text-[15px]">
+              <option value="">Escoger…</option>
+              {current.team_chosen_by_hand && <option value="auto">Volver al orden de la lista</option>}
+              {current.team_options.map((o) => <option key={o.key} value={o.key}>{o.people.map((p) => p.name).join(' y ')}</option>)}
+            </select></label>}
+        </>) : <p className="mt-1 text-sm text-slate-500">La rotación semanal todavía no está configurada (Consolidación → Configurar rotación).</p>}
       </div>
 
       <div className="flex flex-wrap gap-2 text-xs">
