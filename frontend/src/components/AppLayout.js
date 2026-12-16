@@ -44,6 +44,7 @@ export function navAllowed(user, to, boardAllowed = false, isActiveMentor = fals
   if (item.to === '/finanzas' && !canViewFinanceModule(user)) return false;
   if (item.to === '/nucleo' && !(isPastoralAuthority(user) || hasAnyCapability(user, ['core.access.manage']))) return false;
   if (item.to.startsWith('/admin/') && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || canCreateOutreachCampaign(user))) return false;
+  if (item.to === '/actividad' && !isPastoralAuthority(user)) return false;
   if (item.to === '/parejas' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/activar-lideres' && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasAnyCapability(user, ['core.access.manage']))) return false;
   if (['/dashboard-general', '/mi-iglesia', '/cumplimiento', '/seguimiento-visitas', '/visitantes-por-dia'].includes(item.to) && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign'))) return false;
@@ -341,6 +342,7 @@ const breadcrumbMap = {
   '/mi-iglesia': 'Mi iglesia',
   '/activar-lideres': 'Activar líderes',
   '/calendario': 'Calendario 360',
+  '/actividad': '¿Quién usa la plataforma?',
   '/parejas': 'Ministerio de Parejas',
   '/mi-ministerio': 'Mi ministerio',
   '/mis-ministerios': 'Mis ministerios',
@@ -593,7 +595,7 @@ function SidebarContent({ onClose, testIdPrefix = '', boardAllowed = false, isAc
 }
 
 export default function AppLayout() {
-  const { user } = useAuth();
+  const { user, API, getAuthHeaders } = useAuth();
   const boardAccess = useBoardAccess();
   const mentorAccess = useMentorAccess();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -644,6 +646,18 @@ export default function AppLayout() {
   useEffect(() => {
     document.title = `${BRAND.name} | ${currentBreadcrumb}`;
   }, [currentBreadcrumb]);
+  // Actividad: mientras la app está abierta y visible, avisa cada minuto «sigo aquí» con la sección.
+  const pingTitle = React.useRef(currentBreadcrumb);
+  pingTitle.current = currentBreadcrumb;
+  useEffect(() => {
+    if (!user) return undefined;
+    const send = () => { if (document.visibilityState === 'visible') axios.post(`${API}/api/activity/ping`, { path: window.location.pathname, title: pingTitle.current || '' }, getAuthHeaders()).catch(() => {}); };
+    send();
+    const t = setInterval(send, 60000);
+    const onVis = () => { if (document.visibilityState === 'visible') send(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
+  }, [user?.id, user?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (isMapRoute) setMapSidebarOpen(false);

@@ -696,6 +696,8 @@ from church_calendar import router as church_calendar_router
 app.include_router(church_calendar_router)
 from voice_live import router as voice_live_router
 app.include_router(voice_live_router)
+from activity_log import router as activity_log_router
+app.include_router(activity_log_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog
@@ -885,7 +887,7 @@ async def startup():
     async def _one_time_fixes() -> None:
         log = logging.getLogger(__name__)
         for module, name in (("church_calendar", "seed_draft_2027"), ("cell_deletion", "purge_soft_deleted"), ("person_merge", "fix_double_principal_contacts"),
-                             ("person_domains", "backfill_phone_normalized"), ("cap_forms", "hide_submitted_from_non_managers")):
+                             ("person_domains", "backfill_phone_normalized"), ("cap_forms", "hide_submitted_from_non_managers"), ("activity_log", "ensure_indexes")):
             try:
                 await getattr(__import__(module), name)()
             except Exception:  # noqa: BLE001

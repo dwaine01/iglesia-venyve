@@ -1,0 +1,122 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
+import { Activity, ChevronDown, ChevronRight, Clock, Loader2, LogIn, Search, UserX, Users } from 'lucide-react';
+
+import { useAuth } from '../context/AuthContext';
+import { apiErrorMessage } from '../lib/apiErrors';
+
+/* Quién usa la plataforma (solo la pastora): quién entra, cuánto tiempo y en qué secciones. */
+const PERIODS = [[1, 'Hoy'], [7, '7 días'], [30, '30 días'], [90, '90 días']];
+const DAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+
+const fmtMin = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+function ago(iso) {
+  if (!iso) return 'Nunca ha entrado';
+  const d = new Date(iso); const mins = Math.round((Date.now() - d) / 60000);
+  if (mins < 5) return 'Ahora mismo';
+  if (mins < 60) return `Hace ${mins} min`;
+  const h = Math.round(mins / 60);
+  if (h < 24) return `Hace ${h} h`;
+  const days = Math.round(h / 24);
+  return days === 1 ? 'Ayer' : `Hace ${days} días`;
+}
+const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' }) : '');
+const dayLabel = (s) => { const [y, m, d] = s.split('-').map(Number); const dt = new Date(y, m - 1, d); return `${DAYS[dt.getDay()]} ${d}`; };
+
+function Tile({ icon: Icon, label, value, tone = '#101D36' }) {
+  return <div className="rounded-2xl border border-[#E8E5DE] bg-white p-4">
+    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500"><Icon className="h-4 w-4" style={{ color: tone }} />{label}</div>
+    <p className="mt-1 text-3xl font-bold" style={{ color: tone }}>{value}</p>
+  </div>;
+}
+
+function DayBars({ series }) {
+  const max = Math.max(1, ...series.map((s) => s.people));
+  return <div className="rounded-2xl border border-[#E8E5DE] bg-white p-4">
+    <p className="mb-3 text-sm font-semibold text-[#101D36]">Personas que entraron cada día</p>
+    <div className="flex h-36 items-end gap-1">
+      {series.map((s) => <div key={s.day} className="group flex flex-1 flex-col items-center justify-end" title={`${dayLabel(s.day)}: ${s.people} personas · ${fmtMin(s.minutes)}`}>
+        <span className="mb-1 text-[10px] font-semibold text-slate-600">{s.people || ''}</span>
+        <div className="w-full rounded-t-md bg-[#C8A951]" style={{ height: `${(s.people / max) * 100}%`, minHeight: s.people ? 4 : 0 }} />
+      </div>)}
+    </div>
+    {series.length <= 31 && <div className="mt-1 flex gap-1">{series.map((s) => <span key={s.day} className="flex-1 truncate text-center text-[9px] text-slate-400">{series.length > 14 ? s.day.slice(8) : dayLabel(s.day)}</span>)}</div>}
+  </div>;
+}
+
+function PersonRow({ p, open, onToggle }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [detail, setDetail] = useState(null);
+  useEffect(() => { if (open && !detail) axios.get(`${API}/api/activity/user/${p.user_id}`, { ...getAuthHeaders(), params: { days: 30 } }).then((r) => setDetail(r.data.items)).catch(() => setDetail([])); }, [open, detail, API, getAuthHeaders, p.user_id]);
+  return <li className="border-b border-slate-100 last:border-0">
+    <button type="button" onClick={onToggle} className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left active:bg-slate-50">
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${p.today ? 'bg-[#0aac23]' : 'bg-slate-300'}`} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold text-[#101D36]">{p.name}</span>
+        <span className="block truncate text-xs text-slate-500">{p.role} · {ago(p.last_seen)} · {p.top_sections.map((s) => s.name).slice(0, 2).join(', ')}</span>
+      </span>
+      <span className="shrink-0 text-right"><span className="block text-sm font-bold text-[#101D36]">{fmtMin(p.minutes)}</span><span className="block text-[11px] text-slate-500">{p.days} {p.days === 1 ? 'día' : 'días'} · {p.visits} {p.visits === 1 ? 'entrada' : 'entradas'}</span></span>
+      {open ? <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
+    </button>
+    {open && <div className="space-y-2 bg-[#FBF9F4] px-3 pb-3 pt-1">
+      {!detail ? <Loader2 className="mx-auto h-5 w-5 animate-spin text-slate-400" /> : !detail.length ? <p className="text-sm text-slate-500">Sin actividad en los últimos 30 días.</p>
+        : detail.map((d) => <div key={d.day} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm">
+          <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-[#101D36]"><span className="capitalize">{dayLabel(d.day)} · {d.day.slice(5).split('-').reverse().join('/')}</span><span>{fmtMin(d.minutes)}</span></p>
+          <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)} · {d.visits} {d.visits === 1 ? 'entrada' : 'entradas'}</p>
+          <p className="mt-1 text-xs text-slate-700">{d.sections.slice(0, 6).map((s) => `${s.name} (${fmtMin(s.minutes)})`).join(' · ')}</p>
+        </div>)}
+    </div>}
+  </li>;
+}
+
+export default function ActividadPage() {
+  const { API, getAuthHeaders } = useAuth();
+  const [days, setDays] = useState(7);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(null);
+  const [tab, setTab] = useState('active');
+  const load = useCallback(() => {
+    setData(null); setError('');
+    axios.get(`${API}/api/activity/summary`, { ...getAuthHeaders(), params: { days } }).then((r) => setData(r.data)).catch((e) => setError(apiErrorMessage(e, 'No se pudo cargar la actividad')));
+  }, [API, getAuthHeaders, days]);
+  useEffect(() => { load(); }, [load]);
+  const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const list = useMemo(() => (data ? (tab === 'active' ? data.active : data.inactive) : []).filter((p) => !q || norm(p.name).includes(norm(q))), [data, tab, q]);
+
+  return <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 pb-24" data-testid="activity-page">
+    <header className="rounded-2xl bg-gradient-to-br from-[#101D36] to-[#24365c] p-5 text-white">
+      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#E9C77B]"><Activity className="h-4 w-4" />Solo la pastora</p>
+      <h1 className="mt-1 font-['Spectral'] text-2xl font-bold">¿Quién usa la plataforma?</h1>
+      <p className="mt-1 text-sm text-white/75">Quién entra, cuánto tiempo se queda y en qué partes trabaja. Se cuenta el tiempo con la aplicación abierta en pantalla.</p>
+      <div className="mt-3 flex flex-wrap gap-2">{PERIODS.map(([n, label]) => <button key={n} type="button" onClick={() => setDays(n)} className={`min-h-10 rounded-full px-4 text-sm font-semibold ${days === n ? 'bg-[#E9C77B] text-[#101D36]' : 'bg-white/10 text-white'}`}>{label}</button>)}</div>
+    </header>
+    {error && <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+    {!data && !error && <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#9A7A2F]" />}
+    {data && <>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Tile icon={Users} label="Con acceso" value={data.totals.with_access} />
+        <Tile icon={LogIn} label={days === 1 ? 'Entraron hoy' : 'Entraron'} value={data.totals.entered} tone="#067a19" />
+        <Tile icon={Clock} label="Tiempo total" value={fmtMin(data.totals.minutes)} tone="#8a5a00" />
+        <Tile icon={UserX} label="No entraron" value={data.totals.never_in_period} tone="#b42324" />
+      </div>
+      {days > 1 && <DayBars series={data.series} />}
+      {data.top_sections.length > 0 && <div className="rounded-2xl border border-[#E8E5DE] bg-white p-4">
+        <p className="mb-2 text-sm font-semibold text-[#101D36]">Lo que más se usa</p>
+        <div className="space-y-1.5">{data.top_sections.map((s) => <div key={s.name} className="flex items-center gap-2 text-sm"><span className="w-40 shrink-0 truncate sm:w-56">{s.name}</span><div className="h-2.5 flex-1 rounded-full bg-slate-100"><div className="h-2.5 rounded-full bg-[#101D36]" style={{ width: `${(s.minutes / data.top_sections[0].minutes) * 100}%` }} /></div><span className="w-16 shrink-0 text-right text-xs text-slate-500">{fmtMin(s.minutes)}</span></div>)}</div>
+      </div>}
+      <section className="overflow-hidden rounded-2xl border border-[#E8E5DE] bg-white">
+        <div className="flex border-b border-slate-100">
+          <button type="button" onClick={() => setTab('active')} className={`min-h-12 flex-1 text-sm font-semibold ${tab === 'active' ? 'border-b-2 border-[#C8A951] text-[#101D36]' : 'text-slate-500'}`}>Entraron ({data.active.length})</button>
+          <button type="button" onClick={() => setTab('inactive')} className={`min-h-12 flex-1 text-sm font-semibold ${tab === 'inactive' ? 'border-b-2 border-[#C8A951] text-[#101D36]' : 'text-slate-500'}`}>No entraron ({data.inactive.length})</button>
+        </div>
+        <div className="relative p-3"><Search className="absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar persona" className="min-h-11 w-full rounded-xl border border-slate-300 pl-9 pr-3 text-base" /></div>
+        {tab === 'active'
+          ? <ul>{list.map((p) => <PersonRow key={p.user_id} p={p} open={open === p.user_id} onToggle={() => setOpen(open === p.user_id ? null : p.user_id)} />)}{!list.length && <li className="p-4 text-sm text-slate-500">Nadie todavía en este periodo.</li>}</ul>
+          : <ul>{list.map((p) => <li key={p.user_id} className="flex min-h-14 items-center gap-3 border-b border-slate-100 px-3 py-2 last:border-0"><UserX className="h-4 w-4 shrink-0 text-[#b42324]" /><span className="min-w-0 flex-1"><span className="block truncate font-semibold text-[#101D36]">{p.name}</span><span className="block text-xs text-slate-500">{p.role}</span></span><span className="shrink-0 text-xs text-slate-500">{p.last_seen ? `Última vez: ${ago(p.last_seen).toLowerCase()}` : 'Nunca ha entrado'}</span></li>)}{!list.length && <li className="p-4 text-sm text-slate-500">Todos entraron en este periodo.</li>}</ul>}
+      </section>
+      <p className="px-1 text-xs text-slate-500">Se empezó a medir el día en que se activó este módulo. «Nunca ha entrado» quiere decir que no ha entrado desde entonces.</p>
+    </>}
+  </div>;
+}

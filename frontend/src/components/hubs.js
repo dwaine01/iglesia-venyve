@@ -17,6 +17,7 @@ export const HUBS = {
       ['/dashboard-general', Crown, 'Panel General', 'Los números grandes de toda la iglesia'],
       ['/procesos/dashboard', Activity, 'Panel de Procesos', 'Consolidación, discipulado y mentoría en conjunto'],
       ['/estadisticas', BarChart3, 'Estadísticas globales', 'Tendencias y comparaciones'],
+      ['/actividad', Activity, '¿Quién usa la plataforma?', 'Quién entra, cuánto tiempo y qué hace'],
     ],
   },
   estructura: {

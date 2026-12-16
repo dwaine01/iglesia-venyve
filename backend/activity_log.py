@@ -1,0 +1,161 @@
+"""Actividad en la plataforma: quién entra, cuánto tiempo y qué secciones usa.
+
+La aplicación manda un «sigo aquí» cada minuto mientras la pantalla está abierta y visible
+(/api/activity/ping). Se guarda un resumen por persona y por día (no el contenido de lo que ve):
+primera y última entrada, minutos activos, cuántas veces entró y los minutos por sección.
+Solo la pastora ve el informe.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from server import db, get_current_user
+
+router = APIRouter(prefix="/api/activity", tags=["activity"])
+TZ = ZoneInfo("America/New_York")
+PING_SECONDS = 60
+NEW_VISIT_MINUTES = 15  # si pasa más de esto sin señal, cuenta como otra entrada
+
+
+def is_viewer(user: dict) -> bool:
+    from access_control import is_global_pastoral_authority
+    return is_global_pastoral_authority(user)
+
+
+def uid(user: dict) -> str:
+    return str(user.get("user_id") or user.get("id") or user.get("_id") or "")
+
+
+def section_key(title: str) -> str:
+    key = re.sub(r"[.$]", " ", (title or "").strip())[:60].strip()
+    return key or "Otra pantalla"
+
+
+class Ping(BaseModel):
+    path: str = Field(default="", max_length=200)
+    title: str = Field(default="", max_length=120)
+
+
+@router.post("/ping")
+async def ping(payload: Ping, current_user: dict = Depends(get_current_user)):
+    user_id = uid(current_user)
+    if not user_id:
+        return {"ok": False}
+    now = datetime.now(timezone.utc)
+    day = now.astimezone(TZ).date().isoformat()
+    doc_id = f"{user_id}:{day}"
+    doc = await db.activity_daily.find_one({"_id": doc_id}, {"last_seen": 1})
+    last = doc.get("last_seen") if doc else None
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    gap = (now - last).total_seconds() if last else None
+    if gap is not None and gap < PING_SECONDS * 0.75:
+        return {"ok": True}  # señal repetida (dos pestañas, recarga): no suma
+    inc = {"minutes": 1, f"sections.{section_key(payload.title)}": 1}
+    if gap is None or gap > NEW_VISIT_MINUTES * 60:
+        inc["visits"] = 1
+    await db.activity_daily.update_one({"_id": doc_id}, {
+        "$setOnInsert": {"user_id": user_id, "day": day, "first_seen": now},
+        "$set": {"last_seen": now, "person_id": current_user.get("person_id"), "last_path": payload.path[:200]},
+        "$inc": inc,
+    }, upsert=True)
+    return {"ok": True}
+
+
+def _name(user: dict) -> str:
+    return " ".join(x for x in [user.get("nombre") or user.get("name"), user.get("apellido")] if x) or user.get("email") or "Sin nombre"
+
+
+def _local(dt: Optional[datetime]) -> Optional[str]:
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(TZ).isoformat()
+
+
+ROLE_LABEL = {"pastor": "Pastora", "pastora": "Pastora", "admin": "Administración", "superadmin": "Administración", "lider": "Líder", "miembro": "Persona", "persona": "Persona"}
+
+
+@router.get("/summary")
+async def summary(days: int = 7, current_user: dict = Depends(get_current_user)):
+    if not is_viewer(current_user):
+        raise HTTPException(status_code=403, detail="Solo la pastora ve la actividad de la plataforma")
+    days = max(1, min(days, 90))
+    today = datetime.now(TZ).date()
+    start = (today - timedelta(days=days - 1)).isoformat()
+    rows: dict[str, dict] = {}
+    async for d in db.activity_daily.find({"day": {"$gte": start}}):
+        r = rows.setdefault(d["user_id"], {"minutes": 0, "visits": 0, "days": 0, "sections": {}, "last_seen": None, "today": False})
+        r["minutes"] += d.get("minutes", 0)
+        r["visits"] += d.get("visits", 0)
+        r["days"] += 1
+        r["today"] = r["today"] or d["day"] == today.isoformat()
+        for k, v in (d.get("sections") or {}).items():
+            r["sections"][k] = r["sections"].get(k, 0) + v
+        ls = d.get("last_seen")
+        if ls and (r["last_seen"] is None or ls > r["last_seen"]):
+            r["last_seen"] = ls
+    from bson import ObjectId
+    users = await db.users.find({"is_active": {"$ne": False}}, {"_id": 1, "nombre": 1, "name": 1, "apellido": 1, "email": 1, "rol": 1, "person_id": 1}).to_list(5000)
+    # Última vez que entró alguna vez (para quienes no entraron en el periodo).
+    ever = {x["_id"]: x["last"] async for x in db.activity_daily.aggregate([{"$group": {"_id": "$user_id", "last": {"$max": "$last_seen"}}}])}
+    active, inactive = [], []
+    for u in users:
+        u_id = str(u["_id"])
+        base = {"user_id": u_id, "person_id": u.get("person_id"), "name": _name(u), "role": ROLE_LABEL.get(str(u.get("rol") or "").lower(), (u.get("rol") or "").capitalize())}
+        r = rows.get(u_id)
+        if r:
+            top = sorted(r["sections"].items(), key=lambda kv: -kv[1])[:4]
+            active.append({**base, "minutes": r["minutes"], "visits": r["visits"], "days": r["days"], "today": r["today"],
+                           "last_seen": _local(r["last_seen"]), "top_sections": [{"name": k, "minutes": v} for k, v in top]})
+        else:
+            inactive.append({**base, "last_seen": _local(ever.get(u_id))})
+    active.sort(key=lambda x: -x["minutes"])
+    inactive.sort(key=lambda x: (x["last_seen"] is not None, x["last_seen"] or ""), reverse=True)
+    by_day: dict[str, dict] = {}
+    async for d in db.activity_daily.find({"day": {"$gte": start}}, {"day": 1, "minutes": 1}):
+        b = by_day.setdefault(d["day"], {"people": 0, "minutes": 0})
+        b["people"] += 1
+        b["minutes"] += d.get("minutes", 0)
+    series = []
+    for i in range(days):
+        day = (today - timedelta(days=days - 1 - i)).isoformat()
+        series.append({"day": day, **by_day.get(day, {"people": 0, "minutes": 0})})
+    sections: dict[str, int] = {}
+    for r in rows.values():
+        for k, v in r["sections"].items():
+            sections[k] = sections.get(k, 0) + v
+    return {
+        "days": days, "since": start, "today": today.isoformat(),
+        "totals": {"with_access": len(users), "entered": len(active), "entered_today": sum(1 for a in active if a["today"]),
+                   "minutes": sum(a["minutes"] for a in active), "never_in_period": len(inactive)},
+        "series": series,
+        "top_sections": [{"name": k, "minutes": v} for k, v in sorted(sections.items(), key=lambda kv: -kv[1])[:8]],
+        "active": active, "inactive": inactive,
+    }
+
+
+@router.get("/user/{user_id}")
+async def user_detail(user_id: str, days: int = 30, current_user: dict = Depends(get_current_user)):
+    if not is_viewer(current_user):
+        raise HTTPException(status_code=403, detail="Solo la pastora ve la actividad de la plataforma")
+    days = max(1, min(days, 90))
+    start = (datetime.now(TZ).date() - timedelta(days=days - 1)).isoformat()
+    out = []
+    async for d in db.activity_daily.find({"user_id": user_id, "day": {"$gte": start}}).sort("day", -1):
+        out.append({"day": d["day"], "first_seen": _local(d.get("first_seen")), "last_seen": _local(d.get("last_seen")),
+                    "minutes": d.get("minutes", 0), "visits": d.get("visits", 0),
+                    "sections": [{"name": k, "minutes": v} for k, v in sorted((d.get("sections") or {}).items(), key=lambda kv: -kv[1])]})
+    return {"user_id": user_id, "days": days, "items": out}
+
+
+async def ensure_indexes() -> None:
+    await db.activity_daily.create_index([("day", 1)])
+    await db.activity_daily.create_index([("user_id", 1), ("day", -1)])
