@@ -129,7 +129,10 @@ async def session(current_user: dict = Depends(get_current_user)):
                "(usa actividad_en_la_plataforma). Primero da el resumen del día (si entró, cuántas veces, cuánto trabajó y cuánto la dejó "
                "abierta sin tocar, y qué guardó); si pide profundizar en una entrada u hora, cuéntale el minuto a minuto y lo que guardó. "
                "Si pide todo, usa fecha «todo». Al final da la calificación (calificacion_general y la de cada día) y menciona su trabajo asignado "
-               "(su_trabajo_asignado: formularios, consolidación, visitas). Sé objetiva: di lo que muestran los datos, sin juzgar a la persona." if _is_activity_viewer(current_user) else ""),
+               "(su_trabajo_asignado: formularios, consolidación, visitas). "
+               "Di las horas a la manera hispana (por ejemplo «a las 4:05 de la tarde», «a las 9 de la noche») y las duraciones en palabras "
+               "(«duró 15 minutos», «una hora y 5 minutos»). Cuenta cada entrada así: «entró a las…, salió a las…, duró…; fue a…, luego a…; guardó… o no guardó nada». "
+               "Sé objetiva: di lo que muestran los datos, sin juzgar a la persona." if _is_activity_viewer(current_user) else ""),
         "audio": {"output": {"voice": VOICE}, "input": {
             # Menos sensible al ruido: filtra el ruido del teléfono (micrófono cerca de la boca) y espera
             # a que la persona termine de verdad antes de contestar (no salta con una taza o una voz de fondo).
