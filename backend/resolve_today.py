@@ -79,7 +79,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
     await apply_ladder(behind, current_user)
     # Las fichas incompletas por ahora solo las ve la pastora (el equipo las completa; Pamela no las ve todavía).
     from activity_log import is_viewer as _is_pastora_view
-    incomplete = await incomplete_profiles() if _is_pastora_view(current_user) else []
+    incomplete = await incomplete_profiles()
     log = [{k: a.get(k) for k in ("person_name", "kind", "note", "by_name", "at", "field")} async for a in db.coordination_actions.find({"day": day}, {"_id": 0}).sort("at", -1).limit(60)]
     by_field: dict[str, int] = {}
     for p in incomplete:
@@ -89,7 +89,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
     # La valoración del trabajo de la coordinación la ve SOLO la pastora (Pamela no ve su calificación).
     from activity_log import is_viewer as _is_pastora
     health = await coordination_health(behind, len(incomplete)) if _is_pastora(current_user) else None
-    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "health": health, "show_profiles": _is_pastora_view(current_user),
+    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "health": health, "show_profiles": True,
             "kinds": DONE_KINDS, "fields": FIELDS}
 
 
@@ -221,11 +221,21 @@ async def incomplete_profiles() -> list[dict]:
         if str(p.get("estado_civil") or "").lower().startswith("casad") and pid not in rels: miss.append("conyuge")
         if pid not in assigned: miss.append("asignacion")
         if m and str(m.get("status") or "").lower() in ("active", "activo", "activa") and not m.get("card_issue_date"): miss.append("carne")
+        justified = [{"field": f, "label": FIELDS[f], "reason": exempt[pid][f].get("reason"), "by_name": exempt[pid][f].get("by_name")} for f in miss if f in exempt.get(pid, {})]
         miss = [f for f in miss if f not in exempt.get(pid, {})]
         if miss:
             out.append({"person_id": pid, "name": " ".join(x for x in [p.get("nombre"), p.get("apellido")] if x) or "Persona",
-                        "missing": [{"field": f, "label": FIELDS[f]} for f in miss]})
+                        "missing": [{"field": f, "label": FIELDS[f]} for f in miss], "justified": justified})
     out.sort(key=lambda x: (-len(x["missing"]), x["name"].lower()))
+    # Teléfono para llamar y el historial de intentos (llamadas, mensajes) para completar la ficha.
+    ids_out = [x["person_id"] for x in out[:400]]
+    phones = await phones_of(ids_out)
+    hist: dict[str, list] = {}
+    async for a in db.coordination_actions.find({"person_id": {"$in": ids_out}, "kind_area": {"$in": ["profile", "profile_contact"]}}, {"_id": 0}).sort("at", 1):
+        hist.setdefault(a["person_id"], []).append({"day": a.get("day"), "kind": a.get("kind"), "note": a.get("note"), "by_name": a.get("by_name")})
+    for x in out[:400]:
+        x["phone"] = phones.get(x["person_id"])
+        x["history"] = hist.get(x["person_id"], [])
     return out
 
 
@@ -277,6 +287,20 @@ async def _log(user: dict, person_id: str, kind: str, note: str, area: str, noti
 async def mark_done(payload: Done, current_user: dict = Depends(get_current_user)):
     guard(current_user)
     await _log(current_user, payload.person_id, payload.kind, payload.note.strip(), "behind", payload.notify_pastor)
+    return {"ok": True}
+
+
+class ProfileContact(BaseModel):
+    person_id: str = Field(..., max_length=40)
+    kind: str = Field(..., pattern="^(called|wrote|reminded|other)$")
+    note: str = Field(default="", max_length=600)
+
+
+@router.post("/profile-contact")
+async def profile_contact(payload: ProfileContact, current_user: dict = Depends(get_current_user)):
+    """Intento para completar la ficha (llamé, escribí…): queda en su historial con la fecha."""
+    guard(current_user)
+    await _log(current_user, payload.person_id, payload.kind, payload.note.strip(), "profile_contact", False)
     return {"ok": True}
 
 

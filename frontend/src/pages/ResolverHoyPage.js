@@ -63,6 +63,13 @@ function ProfileCard({ p, onChanged, readOnly }) {
   const { API, getAuthHeaders } = useAuth();
   const [field, setField] = useState(null);
   const [reason, setReason] = useState('');
+  const [trying, setTrying] = useState(false);
+  const [tryKind, setTryKind] = useState('called');
+  const [tryNote, setTryNote] = useState('');
+  const saveTry = async () => {
+    try { await axios.post(`${API}/api/resolve-today/profile-contact`, { person_id: p.person_id, kind: tryKind, note: tryNote }, getAuthHeaders()); toast.success('Intento anotado'); setTrying(false); setTryNote(''); onChanged(); }
+    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo anotar')); }
+  };
   const save = async () => {
     try { await axios.post(`${API}/api/resolve-today/exempt`, { person_id: p.person_id, field: field.field, reason }, getAuthHeaders()); toast.success('Justificado'); setField(null); setReason(''); onChanged(); }
     catch (e) { toast.error(apiErrorMessage(e, 'Escribe por qué no se puede conseguir')); }
@@ -74,6 +81,18 @@ function ProfileCard({ p, onChanged, readOnly }) {
     </div>
     <p className="mt-1 text-xs text-slate-500">{readOnly ? 'Le falta:' : 'Le falta (toca un dato si no se puede conseguir):'}</p>
     <div className="mt-1 flex flex-wrap gap-1.5">{p.missing.map((m) => readOnly ? <span key={m.field} className="rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-[#b42324]">{m.label}</span> : <button key={m.field} type="button" onClick={() => setField(m)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${field?.field === m.field ? 'bg-[#b42324] text-white' : 'bg-red-50 text-[#b42324]'}`}>{m.label}</button>)}</div>
+    {p.justified?.length > 0 && <div className="mt-2 rounded-xl bg-slate-50 p-2 text-xs text-slate-600"><p className="font-semibold">Justificado:</p>{p.justified.map((j) => <p key={j.field}>• {j.label}: {j.reason} ({j.by_name})</p>)}</div>}
+    {p.history?.length > 0 && <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Intentos para completarla ({p.history.length})</summary>
+      <ul className="mt-1 space-y-0.5">{p.history.map((h, i) => <li key={i}>{h.day?.split('-').reverse().join('/')} · {h.kind}{h.note ? ` — ${h.note}` : ''} ({h.by_name})</li>)}</ul></details>}
+    {!readOnly && <div className="mt-2 grid grid-cols-2 gap-2">
+      {p.phone ? <a href={`tel:${p.phone}`} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-slate-300 text-sm font-semibold text-[#101D36]"><Phone className="h-4 w-4" />Llamar</a> : <span className="inline-flex min-h-11 items-center justify-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-400">Sin teléfono</span>}
+      <button type="button" onClick={() => setTrying(!trying)} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-[#C8A951] text-sm font-semibold text-[#7A5F22]"><ClipboardCheck className="h-4 w-4" />Anotar intento</button>
+    </div>}
+    {trying && !readOnly && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
+      <div className="flex flex-wrap gap-1.5">{[['called', 'Le llamé'], ['wrote', 'Le escribí'], ['reminded', 'Le recordé'], ['other', 'Otra cosa']].map(([k, l]) => <button key={k} type="button" onClick={() => setTryKind(k)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${tryKind === k ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white'}`}>{l}</button>)}</div>
+      <textarea value={tryNote} onChange={(e) => setTryNote(e.target.value)} rows={2} placeholder="Ej.: no contestó; dijo que manda la foto mañana" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
+      <button type="button" onClick={saveTry} className="min-h-11 w-full rounded-xl bg-[#067a19] font-bold text-white">Guardar intento</button>
+    </div>}
     {field && !readOnly && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
       <p className="text-sm font-semibold text-[#101D36]">«{field.label}» no se puede conseguir porque…</p>
       <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Ej.: investigué y no tiene teléfono; no quiso dar su dirección" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
