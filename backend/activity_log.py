@@ -42,6 +42,8 @@ class Ping(BaseModel):
     title: str = Field(default="", max_length=120)
     session_id: str = Field(default="", max_length=40)   # una por cada vez que se abre la aplicación
     event: str = Field(default="ping", pattern="^(open|ping|close)$")
+    active: bool = True            # tocó, escribió o se movió en este último minuto
+    actions: list[dict] = Field(default_factory=list, max_length=30)  # [{label, at}] lo que guardó (sin contenido)
 
 
 def _aware(dt):
@@ -86,11 +88,30 @@ async def ping(payload: Ping, current_user: dict = Depends(get_current_user)):
         counted_idx = idx
     # Minutos: uno por cada minuto con la app en pantalla (no se cuenta doble con dos pestañas).
     last_tick = _aware(doc.get("last_tick"))
+    pushes: dict = {}
     if payload.event == "ping" and (last_tick is None or (now - last_tick).total_seconds() >= PING_SECONDS * 0.75):
         update["$inc"].update({"minutes": 1, f"sections.{section}": 1})
+        if not payload.active:
+            update["$inc"]["idle_minutes"] = 1
         update["$set"]["last_tick"] = now
         if counted_idx is not None:
             update["$inc"][f"sessions.{counted_idx}.minutes"] = 1
+            if not payload.active:
+                update["$inc"][f"sessions.{counted_idx}.idle"] = 1
+            # Minuto a minuto: en qué sección estaba y si estaba haciendo algo o la tenía abierta sin tocar.
+            pushes[f"sessions.{counted_idx}.ticks"] = {"t": now, "s": section, "a": bool(payload.active)}
+    acts = [{"t": now, "label": str(a.get("label") or "")[:80]} for a in payload.actions[:30] if a.get("label")]
+    if acts and isinstance(update.get("$push", {}).get("sessions"), dict):
+        update["$push"]["sessions"]["actions"] = acts
+        update["$inc"]["actions"] = len(acts)
+        acts = []
+    if acts and counted_idx is not None:
+        pushes[f"sessions.{counted_idx}.actions"] = {"$each": acts}
+        update["$inc"]["actions"] = len(acts)
+    elif acts:
+        update["$inc"]["actions"] = len(acts)
+    if pushes:
+        update["$push"] = {**update.get("$push", {}), **{k: (v if "$each" in v else {"$each": [v]}) for k, v in pushes.items()}}
     if not update["$inc"]:
         update.pop("$inc")
     await db.activity_daily.update_one({"_id": doc_id}, update, upsert=True)
@@ -172,8 +193,10 @@ async def summary(days: int = 7, current_user: dict = Depends(get_current_user))
     start = (today - timedelta(days=days - 1)).isoformat()
     rows: dict[str, dict] = {}
     async for d in db.activity_daily.find({"day": {"$gte": start}}):
-        r = rows.setdefault(d["user_id"], {"minutes": 0, "visits": 0, "days": 0, "sections": {}, "last_seen": None, "today": False})
+        r = rows.setdefault(d["user_id"], {"minutes": 0, "visits": 0, "days": 0, "sections": {}, "last_seen": None, "today": False, "idle": 0, "acts": 0})
         r["minutes"] += d.get("minutes", 0)
+        r["idle"] += d.get("idle_minutes", 0)
+        r["acts"] += d.get("actions", 0)
         r["visits"] += d.get("visits", 0)
         r["days"] += 1
         r["today"] = r["today"] or d["day"] == today.isoformat()
@@ -196,7 +219,7 @@ async def summary(days: int = 7, current_user: dict = Depends(get_current_user))
         r = rows.get(u_id)
         if r:
             top = sorted(r["sections"].items(), key=lambda kv: -kv[1])[:4]
-            active.append({**base, "minutes": r["minutes"], "visits": r["visits"], "days": r["days"], "today": r["today"],
+            active.append({**base, "minutes": r["minutes"], "idle_minutes": r["idle"], "actions": r["acts"], "visits": r["visits"], "days": r["days"], "today": r["today"],
                            "last_seen": _local(r["last_seen"]), "top_sections": [{"name": k, "minutes": v} for k, v in top]})
         else:
             inactive.append({**base, "last_seen": _local(ever.get(u_id))})
@@ -226,6 +249,40 @@ async def summary(days: int = 7, current_user: dict = Depends(get_current_user))
     }
 
 
+def session_view(x: dict) -> dict:
+    """Una entrada: cuánto duró, cuánto estuvo activo y cuánto la dejó abierta sin tocar, el tiempo por
+    sección, lo que guardó y la línea de tiempo (tramos seguidos en la misma sección y estado)."""
+    ticks = x.get("ticks") or []
+    by_section: dict[str, dict] = {}
+    for t in ticks:
+        b = by_section.setdefault(t.get("s") or "Otra pantalla", {"name": t.get("s") or "Otra pantalla", "minutes": 0, "idle": 0})
+        b["minutes"] += 1
+        if not t.get("a", True):
+            b["idle"] += 1
+    timeline = []
+    for t in ticks:
+        sec, act, at = t.get("s") or "Otra pantalla", bool(t.get("a", True)), t.get("t")
+        if timeline and timeline[-1]["section"] == sec and timeline[-1]["active"] == act:
+            timeline[-1]["to"] = at
+            timeline[-1]["minutes"] += 1
+        else:
+            # Cada aviso cierra un minuto: el tramo empieza un minuto antes del primer aviso.
+            timeline.append({"from": (_aware(at) - timedelta(seconds=PING_SECONDS)) if at else at, "to": at, "section": sec, "active": act, "minutes": 1})
+    for seg in timeline:
+        seg["from"], seg["to"] = _local(seg["from"]), _local(seg["to"])
+    minutes = x.get("minutes", 0)
+    idle = x.get("idle", sum(1 for t in ticks if not t.get("a", True)))
+    return {
+        "start": _local(x.get("start")), "end": _local(x.get("end")),
+        "seconds": int((_aware(x.get("end")) - _aware(x.get("start"))).total_seconds()) if x.get("start") and x.get("end") else 0,
+        "minutes": minutes, "idle_minutes": idle, "active_minutes": max(0, minutes - idle),
+        "sections": (x.get("sections") or [])[:8],
+        "by_section": sorted(by_section.values(), key=lambda b: -b["minutes"]),
+        "actions": [{"at": _local(a.get("t")), "label": a.get("label")} for a in (x.get("actions") or [])][:60],
+        "timeline": timeline[:80], "detailed": bool(ticks),
+    }
+
+
 @router.get("/user/{user_id}")
 async def user_detail(user_id: str, days: int = 30, start: Optional[str] = None, end: Optional[str] = None, current_user: dict = Depends(get_current_user)):
     """Detalle de una persona. Con start/end (AAAA-MM-DD) muestra ese rango (una semana, un día)."""
@@ -241,9 +298,8 @@ async def user_detail(user_id: str, days: int = 30, start: Optional[str] = None,
         out.append({"day": d["day"], "first_seen": _local(d.get("first_seen")), "last_seen": _local(d.get("last_seen")),
                     "minutes": d.get("minutes", 0), "visits": d.get("visits", 0),
                     "sections": [{"name": k, "minutes": v} for k, v in sorted((d.get("sections") or {}).items(), key=lambda kv: -kv[1])],
-                    "sessions": sorted([{"start": _local(x.get("start")), "end": _local(x.get("end")), "minutes": x.get("minutes", 0), "sections": (x.get("sections") or [])[:8],
-                                         "seconds": int((_aware(x.get("end")) - _aware(x.get("start"))).total_seconds()) if x.get("start") and x.get("end") else 0}
-                                        for x in (d.get("sessions") or [])], key=lambda x: x["start"] or "")})
+                    "idle_minutes": d.get("idle_minutes", 0), "actions": d.get("actions", 0),
+                    "sessions": sorted([session_view(x) for x in (d.get("sessions") or [])], key=lambda x: x["start"] or "")})
     return {"user_id": user_id, "start": start, "end": end, "items": out,
             "totals": {"days": len(out), "visits": sum(len(x["sessions"]) or x["visits"] for x in out), "minutes": sum(x["minutes"] for x in out)}}
 

@@ -25,6 +25,7 @@ import { InvasionTodayProvider } from '../context/InvasionTodayContext';
 import { RadioProvider } from '../context/RadioContext';
 import { RadioBanner, RadioPTT } from './invasions/RadioDock';
 import { LiveVoiceFloating, LiveVoiceProvider } from './help/LiveVoice';
+import { installActivityTracker, takeActivity } from '../lib/activityTracker';
 import { ContextGuideButton } from './guides/ContextGuideButton';
 import { FloatingLibraryScanButton } from './library/FloatingLibraryScanButton';
 import { resolveRouteGuide } from './guides/guideRouteMap';
@@ -652,11 +653,13 @@ export default function AppLayout() {
   pingTitle.current = currentBreadcrumb;
   useEffect(() => {
     if (!user) return undefined;
+    installActivityTracker(() => pingTitle.current);
     const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     let sid = newId();
     let hiddenAt = null;
     const send = (event) => {
-      const body = { path: window.location.pathname, title: pingTitle.current || '', session_id: sid, event };
+      const act = takeActivity();
+      const body = { path: window.location.pathname, title: pingTitle.current || '', session_id: sid, event, active: event === 'open' ? true : act.active, actions: act.actions };
       // Al cerrar se usa fetch con keepalive para que el aviso salga aunque el teléfono mande la app al fondo.
       if (event === 'close') { try { fetch(`${API}/api/activity/ping`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(getAuthHeaders().headers || {}) }, body: JSON.stringify(body) }).catch(() => {}); } catch { /* sin fetch */ } return; }
       axios.post(`${API}/api/activity/ping`, body, getAuthHeaders()).catch(() => {});

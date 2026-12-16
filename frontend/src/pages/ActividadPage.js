@@ -60,6 +60,32 @@ function weekRange(offset = 0) {
 const clockSec = (s) => (s ? new Date(s).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '');
 const dur = (sec) => (sec < 60 ? `${Math.max(sec, 1)} s` : fmtMin(Math.round(sec / 60)));
 
+function SessionCard({ n, x }) {
+  const [open, setOpen] = useState(false);
+  const idlePct = x.minutes ? Math.round((x.idle_minutes / x.minutes) * 100) : 0;
+  const lazy = x.detailed && x.minutes >= 5 && idlePct >= 70 && !x.actions.length;
+  return <li className={`rounded-xl border p-3 text-xs ${lazy ? 'border-red-200 bg-red-50/60' : 'border-[#E8E5DE] bg-[#FFFDF8]'}`}>
+    <button type="button" onClick={() => setOpen(!open)} className="w-full text-left">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-bold text-[#101D36]">Entrada {n}</span><span className="rounded-full bg-[#101D36] px-2 py-0.5 font-semibold text-white">{dur(x.seconds)}</span>{lazy && <span className="rounded-full bg-[#b42324] px-2 py-0.5 font-semibold text-white">Abierta sin hacer nada</span>}</p>
+      <p className="mt-0.5 text-slate-600">Abrió <b>{clockSec(x.start)}</b> · cerró <b>{clockSec(x.end)}</b></p>
+      {x.detailed && <div className="mt-2">
+        <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="bg-[#0aac23]" style={{ width: `${100 - idlePct}%` }} /><div className="bg-[#dc3c3d]/70" style={{ width: `${idlePct}%` }} /></div>
+        <p className="mt-1 text-slate-600"><span className="font-semibold text-[#067a19]">Trabajando {fmtMin(x.active_minutes)}</span> · <span className="font-semibold text-[#b42324]">Sin tocar nada {fmtMin(x.idle_minutes)}</span> · {x.actions.length ? `${x.actions.length} ${x.actions.length === 1 ? 'cosa guardada' : 'cosas guardadas'}` : 'no guardó nada'}</p>
+      </div>}
+      <p className="mt-1 font-semibold text-[#7A5F22]">{open ? 'Ocultar detalle ▲' : 'Ver qué hizo ▼'}</p>
+    </button>
+    {open && <div className="mt-2 space-y-2">
+      {x.by_section?.length > 0 && <div><p className="font-semibold text-[#101D36]">Tiempo por sección</p>
+        <ul className="mt-1 space-y-0.5">{x.by_section.map((b) => <li key={b.name} className="flex justify-between gap-2"><span>{b.name}</span><span className="shrink-0 text-slate-600">{fmtMin(b.minutes)}{b.idle ? <span className="text-[#b42324]"> ({fmtMin(b.idle)} sin tocar)</span> : ''}</span></li>)}</ul></div>}
+      <div><p className="font-semibold text-[#101D36]">Lo que guardó</p>
+        {x.actions.length ? <ul className="mt-1 space-y-0.5">{x.actions.map((a, i) => <li key={i}><span className="text-slate-500">{clock(a.at)}</span> · {a.label}</li>)}</ul> : <p className="text-slate-500">No guardó, envió ni cambió nada en esta entrada.</p>}</div>
+      {x.timeline?.length > 0 && <div><p className="font-semibold text-[#101D36]">Minuto a minuto</p>
+        <ul className="mt-1 space-y-0.5">{x.timeline.map((t, i) => <li key={i} className="flex gap-2"><span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${t.active ? 'bg-[#0aac23]' : 'bg-[#dc3c3d]'}`} /><span><span className="text-slate-500">{clock(t.from)}–{clock(t.to)}</span> · {t.section} · {t.active ? 'usándola' : <span className="font-semibold text-[#b42324]">abierta sin tocar</span>} ({fmtMin(t.minutes)})</span></li>)}</ul></div>}
+      {!x.detailed && <p className="text-slate-500">Esta entrada es de antes del detalle minuto a minuto. Secciones: {x.sections.join(' → ')}</p>}
+    </div>}
+  </li>;
+}
+
 function PersonRow({ p, open, onToggle }) {
   const { API, getAuthHeaders } = useAuth();
   const [range, setRange] = useState('week');
@@ -79,7 +105,7 @@ function PersonRow({ p, open, onToggle }) {
         <span className="block truncate font-semibold text-[#101D36]">{p.name}</span>
         <span className="block truncate text-xs text-slate-500">{p.role} · {ago(p.last_seen)} · {p.top_sections.map((s) => s.name).slice(0, 2).join(', ')}</span>
       </span>
-      <span className="shrink-0 text-right"><span className="block text-sm font-bold text-[#101D36]">{fmtMin(p.minutes)}</span><span className="block text-[11px] text-slate-500">{p.days} {p.days === 1 ? 'día' : 'días'} · {p.visits} {p.visits === 1 ? 'entrada' : 'entradas'}</span>{p.visits > 0 && <span className="block text-[11px] text-slate-500">≈ {fmtMin(Math.round(p.minutes / p.visits))} por entrada</span>}</span>
+      <span className="shrink-0 text-right"><span className="block text-sm font-bold text-[#101D36]">{fmtMin(p.minutes)}</span><span className="block text-[11px] text-slate-500">{p.days} {p.days === 1 ? 'día' : 'días'} · {p.visits} {p.visits === 1 ? 'entrada' : 'entradas'}</span>{p.visits > 0 && <span className="block text-[11px] text-slate-500">≈ {fmtMin(Math.round(p.minutes / p.visits))} por entrada</span>}{p.idle_minutes > 0 && <span className="block text-[11px] font-semibold text-[#b42324]">{fmtMin(p.idle_minutes)} sin tocar nada</span>}</span>
       {open ? <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
     </button>
     {open && <div className="space-y-2 bg-[#FBF9F4] px-3 pb-3 pt-2" data-testid="activity-person-detail">
@@ -95,10 +121,7 @@ function PersonRow({ p, open, onToggle }) {
         {!detail.items.length ? <p className="rounded-xl bg-white p-3 text-sm text-slate-500">No entró en este periodo.</p>
           : detail.items.map((d) => <div key={d.day} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm">
             <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-[#101D36]"><span className="capitalize">{dayLabel(d.day)} · {d.day.slice(5).split('-').reverse().join('/')}</span><span>{d.sessions?.length || d.visits} {(d.sessions?.length || d.visits) === 1 ? 'entrada' : 'entradas'} · {fmtMin(d.minutes)}</span></p>
-            {d.sessions?.length > 0 ? <ol className="mt-2 space-y-1.5 border-l-2 border-[#C8A951] pl-3">{d.sessions.map((x, i) => <li key={i} className="text-xs">
-              <span className="font-semibold text-[#101D36]">{i + 1}. Abrió {clockSec(x.start)} · cerró {clockSec(x.end)}</span><span className="ml-1 rounded-full bg-[#FBF6EA] px-2 py-0.5 font-semibold text-[#7A5F22]">{dur(x.seconds)}</span>
-              {x.sections.length > 0 && <span className="block text-slate-600">{x.sections.join(' → ')}</span>}
-            </li>)}</ol> : <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)}</p>}
+            {d.sessions?.length > 0 ? <ol className="mt-2 space-y-2">{d.sessions.map((x, i) => <SessionCard key={i} n={i + 1} x={x} />)}</ol> : <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)}</p>}
           </div>)}
       </>}
     </div>}
