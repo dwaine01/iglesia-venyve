@@ -42,7 +42,7 @@ async def pending_by_person() -> dict[str, dict]:
             days = (today - due).days
             for pid in item["people"]:
                 if item["status"] == "overdue":
-                    add(pid, "form", f"VENCIDO: {item['form_code']} {title} ({item['period_label']})", days)
+                    add(pid, "form", f"{item['form_code']} {title} ({item['period_label']}) ya pasó su fecha", days)
                 elif (due - today).days <= 2:
                     add(pid, "form", f"{item['form_code']} {title}: vence {'hoy' if due == today else 'mañana' if (due - today).days == 1 else 'en 2 días'}")
     except Exception:  # noqa: BLE001
@@ -117,14 +117,14 @@ async def send_round(slot: int) -> int:
         n = len(items)
         lines = [t for _, t in items[:4]] + ([f"y {n - 4} más"] if n > 4 else [])
         urgent = r["max_overdue"] > 0
-        title = (f"⚠️ Tienes {n} {'pendiente' if n == 1 else 'pendientes'} (algo está vencido)" if urgent
-                 else f"🔔 Tienes {n} {'pendiente' if n == 1 else 'pendientes'}")
+        title = (f"🙌 ¡Vamos que se puede! Tienes {n} {'pendiente' if n == 1 else 'pendientes'} (uno ya pasó su fecha)" if urgent
+                 else f"🔔 Hoy te toca: {n} {'pendiente' if n == 1 else 'pendientes'}")
         # El aviso nuevo reemplaza al recordatorio anterior sin leer.
         users = [str(u["_id"]) async for u in db.users.find({"person_id": pid, "is_active": {"$ne": False}}, {"_id": 1})]
         if not users:
             continue
         await db.portal_notifications.delete_many({"recipient_user_id": {"$in": users}, "type": "pending_reminder", "read_at": None})
-        await notify_persons([pid], "pending_reminder", title, " · ".join(lines) + ". Entra y ponte al día.", link="/mi-inicio", urgent=urgent)
+        await notify_persons([pid], "pending_reminder", title, " · ".join(lines) + ". Entra y déjalo en verde. ¡Dios te bendiga!", link="/mi-inicio", urgent=urgent)
         sent += 1
         if slot == SLOTS[-1] and r["max_overdue"] >= 3:
             for leader in await leader_of(pid):
@@ -133,8 +133,8 @@ async def send_round(slot: int) -> int:
         names = await person_names([p for ps in escalate.values() for p in ps])
         for leader, people in escalate.items():
             who = ", ".join(names.get(p) or "alguien" for p in people[:5])
-            await notify_persons([leader], "pending_escalation", "Alguien de tu grupo lleva días atrasado",
-                                 f"{who} tiene cosas vencidas hace 3 días o más. Acompáñalo para que se ponga al día.", link="/como-van-mis-lideres", urgent=True)
+            await notify_persons([leader], "pending_escalation", "Alguien de tu grupo necesita tu apoyo",
+                                 f"{who} tiene cosas pendientes desde hace 3 días o más. Llámalo con cariño y ayúdalo a ponerse al día.", link="/como-van-mis-lideres", urgent=True)
     return sent
 
 

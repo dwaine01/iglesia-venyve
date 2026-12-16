@@ -141,8 +141,8 @@ async def remind(payload: Remind, current_user: dict = Depends(get_current_user)
     guard(current_user)
     from portal_notifications import notify_persons
     me = (current_user.get("nombre") or current_user.get("name") or "Coordinación").split(" ")[0]
-    n = await notify_persons([payload.person_id], "coordination_reminder", f"⚠️ {me} te recuerda: tienes cosas atrasadas",
-                             (payload.message or "Entra a «Mi inicio» y ponte al día hoy, por favor.") , link="/mi-inicio", urgent=True)
+    n = await notify_persons([payload.person_id], "coordination_reminder", f"🙏 {me} te recuerda con cariño: tienes cosas pendientes",
+                             (payload.message or "Entra a «Mi inicio» y déjalo en verde hoy. ¡Contamos contigo!") , link="/mi-inicio", urgent=True)
     if not n:
         raise HTTPException(status_code=409, detail="Esta persona no tiene cuenta en la plataforma: llámala por teléfono")
     await _log(current_user, payload.person_id, "reminded", "Le envié un recordatorio por la plataforma", "behind", notify_pastor=False)
