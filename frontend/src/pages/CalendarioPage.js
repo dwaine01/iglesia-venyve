@@ -313,6 +313,17 @@ export default function CalendarioPage() {
   const tbdThisMonth = filt(data.tbd).filter((e) => e.month_hint === monthKey);
   const move = (n) => { const next = new Date(cursor.getFullYear(), cursor.getMonth() + n, 1); setCursor(next); setSelectedDay(iso(next)); };
   const presentCats = [...new Set(data.events.map((e) => e.category))].filter((k) => CAT[k]);
+  // Al tocar un tipo (retiro, escuela…), el calendario salta a su próxima fecha y muestra todas sus fechas.
+  const goTo = (dateStr) => { const d = new Date(`${dateStr}T12:00:00`); setCursor(new Date(d.getFullYear(), d.getMonth(), 1)); setSelectedDay(dateStr); setMode('month'); };
+  const pickCat = (k) => {
+    setCatFilter(k);
+    if (k === 'all') return;
+    const list = data.events.filter((e) => e.category === k).sort((a, b) => a.start_date.localeCompare(b.start_date));
+    const today = iso(new Date());
+    const next = list.find((e) => (e.end_date || e.start_date) >= today) || list[0];
+    if (next) goTo(next.start_date);
+  };
+  const catDates = catFilter === 'all' ? [] : [...events].sort((a, b) => a.start_date.localeCompare(b.start_date));
   const counts = ['proposed', 'confirmed', 'approved'].map((k) => [k, [...data.events.filter((e) => !e.occurrence && !e.readonly), ...data.tbd, ...data.recurring].filter((e) => e.status === k).length]);
 
   return (
@@ -344,7 +355,14 @@ export default function CalendarioPage() {
       <NextUp events={data.events} onOpen={setOpen} />
       {presentCats.length > 1 && <div className="flex gap-2 overflow-x-auto pb-1" data-testid="calendar-categories">
         <button type="button" onClick={() => setCatFilter('all')} className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-semibold ${catFilter === 'all' ? 'border-[#101D36] bg-[#101D36] text-white' : 'bg-white text-slate-700'}`}>Todo</button>
-        {presentCats.map((k) => { const c = CAT[k]; const Icon = c.icon; const on = catFilter === k; return <button key={k} type="button" onClick={() => setCatFilter(on ? 'all' : k)} className="inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-sm font-semibold" style={on ? { background: c.color, borderColor: c.color, color: '#fff' } : { background: c.soft, borderColor: c.soft, color: c.color }}><Icon className="h-3.5 w-3.5" />{CATEGORY[k]}</button>; })}
+        {presentCats.map((k) => { const c = CAT[k]; const Icon = c.icon; const on = catFilter === k; return <button key={k} type="button" onClick={() => pickCat(on ? 'all' : k)} className="inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-sm font-semibold" style={on ? { background: c.color, borderColor: c.color, color: '#fff' } : { background: c.soft, borderColor: c.soft, color: c.color }}><Icon className="h-3.5 w-3.5" />{CATEGORY[k]}</button>; })}
+      </div>}
+      {catFilter !== 'all' && CAT[catFilter] && <div className="rounded-2xl border-2 p-3" style={{ borderColor: CAT[catFilter].color, background: CAT[catFilter].soft }} data-testid="calendar-category-dates">
+        <p className="mb-2 flex items-center justify-between text-sm font-bold" style={{ color: CAT[catFilter].color }}><span>Fechas de {CATEGORY[catFilter]} ({catDates.length})</span><button type="button" onClick={() => setCatFilter('all')} className="text-xs underline">Ver todo</button></p>
+        <div className="flex gap-2 overflow-x-auto pb-1">{catDates.map((ev, i) => { const d = new Date(`${ev.start_date}T12:00:00`); const on = selectedDay === ev.start_date; return <button key={`${ev.event_id}-${i}`} type="button" onClick={() => goTo(ev.start_date)} className={`shrink-0 rounded-xl border bg-white px-3 py-2 text-left ${on ? 'ring-2' : ''}`} style={on ? { borderColor: CAT[catFilter].color, '--tw-ring-color': CAT[catFilter].color } : {}}>
+          <p className="text-xs font-semibold uppercase text-slate-500">{d.toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' })}</p>
+          <p className="max-w-[12rem] truncate text-sm font-semibold text-[#101D36]">{ev.title}</p>
+        </button>; })}</div>
       </div>}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1">
