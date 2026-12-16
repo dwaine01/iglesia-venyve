@@ -11,7 +11,7 @@ import { apiErrorMessage } from '../lib/apiErrors';
 const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const hora = (iso) => { if (!iso) return ''; const d = new Date(iso); const h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'de la mañana' : h < 19 ? 'de la tarde' : 'de la noche'}`; };
 
-function BehindCard({ p, kinds, onChanged }) {
+function BehindCard({ p, kinds, onChanged, readOnly }) {
   const { API, getAuthHeaders } = useAuth();
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState('called');
@@ -43,13 +43,13 @@ function BehindCard({ p, kinds, onChanged }) {
     </div>}
     {p.history?.length > 0 && <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Lo que se ha hecho ({p.history.length})</summary>
       <ul className="mt-1 space-y-0.5">{p.history.map((h, i) => <li key={i}>{h.day?.split('-').reverse().join('/')} · {h.kind}{h.note ? ` — ${h.note}` : ''} ({h.by_name})</li>)}</ul></details>}
-    {p.step?.level === 3 && <button type="button" onClick={async () => { const note = window.prompt('¿Algo que quieras decirle a la pastora? (opcional)') || ''; try { await axios.post(`${API}/api/resolve-today/escalate`, { person_id: p.person_id, note }, getAuthHeaders()); toast.success('Se lo pasaste a la pastora'); onChanged(); } catch (e) { toast.error(apiErrorMessage(e, 'No se pudo pasar a la pastora')); } }} className="mt-2 min-h-11 w-full rounded-xl bg-[#b42324] font-bold text-white">Pasárselo a la pastora</button>}
-    <div className="mt-3 grid grid-cols-3 gap-2">
+    {!readOnly && p.step?.level === 3 && <button type="button" onClick={async () => { const note = window.prompt('¿Algo que quieras decirle a la pastora? (opcional)') || ''; try { await axios.post(`${API}/api/resolve-today/escalate`, { person_id: p.person_id, note }, getAuthHeaders()); toast.success('Se lo pasaste a la pastora'); onChanged(); } catch (e) { toast.error(apiErrorMessage(e, 'No se pudo pasar a la pastora')); } }} className="mt-2 min-h-11 w-full rounded-xl bg-[#b42324] font-bold text-white">Pasárselo a la pastora</button>}
+    {!readOnly && <div className="mt-3 grid grid-cols-3 gap-2">
       {p.phone ? <a href={`tel:${p.phone}`} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-slate-300 text-sm font-semibold text-[#101D36]"><Phone className="h-4 w-4" />Llamar</a> : <span className="inline-flex min-h-11 items-center justify-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-400">Sin teléfono</span>}
       <button type="button" disabled={busy === 'remind'} onClick={remind} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-[#C8A951] text-sm font-semibold text-[#7A5F22] disabled:opacity-50">{busy === 'remind' ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}Recordarle</button>
       <button type="button" onClick={() => setOpen(!open)} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-[#101D36] text-sm font-semibold text-white"><CheckCircle2 className="h-4 w-4" />Lo resolví</button>
-    </div>
-    {open && <div className="mt-3 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
+    </div>}
+    {open && !readOnly && <div className="mt-3 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
       <p className="text-sm font-semibold text-[#101D36]">¿Qué hiciste?</p>
       <div className="flex flex-wrap gap-1.5">{Object.entries(kinds).map(([k, label]) => <button key={k} type="button" onClick={() => setKind(k)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${kind === k ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>{label}</button>)}</div>
       <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Cuéntalo en pocas palabras (ej.: lo llamé, dijo que mañana entrega el B-02)" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
@@ -59,7 +59,7 @@ function BehindCard({ p, kinds, onChanged }) {
   </li>;
 }
 
-function ProfileCard({ p, onChanged }) {
+function ProfileCard({ p, onChanged, readOnly }) {
   const { API, getAuthHeaders } = useAuth();
   const [field, setField] = useState(null);
   const [reason, setReason] = useState('');
@@ -70,11 +70,11 @@ function ProfileCard({ p, onChanged }) {
   return <li className="rounded-2xl border border-[#E8E5DE] bg-white p-4">
     <div className="flex items-start justify-between gap-2">
       <p className="font-semibold text-[#101D36]">{p.name}</p>
-      <Link to={`/personas/${p.person_id}`} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl bg-[#101D36] px-3 text-sm font-semibold text-white"><IdCard className="h-4 w-4" />Completar ficha</Link>
+      <Link to={`/personas/${p.person_id}`} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl bg-[#101D36] px-3 text-sm font-semibold text-white"><IdCard className="h-4 w-4" />{readOnly ? 'Ver ficha' : 'Completar ficha'}</Link>
     </div>
-    <p className="mt-1 text-xs text-slate-500">Le falta (toca un dato si no se puede conseguir):</p>
-    <div className="mt-1 flex flex-wrap gap-1.5">{p.missing.map((m) => <button key={m.field} type="button" onClick={() => setField(m)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${field?.field === m.field ? 'bg-[#b42324] text-white' : 'bg-red-50 text-[#b42324]'}`}>{m.label}</button>)}</div>
-    {field && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
+    <p className="mt-1 text-xs text-slate-500">{readOnly ? 'Le falta:' : 'Le falta (toca un dato si no se puede conseguir):'}</p>
+    <div className="mt-1 flex flex-wrap gap-1.5">{p.missing.map((m) => readOnly ? <span key={m.field} className="rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-[#b42324]">{m.label}</span> : <button key={m.field} type="button" onClick={() => setField(m)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${field?.field === m.field ? 'bg-[#b42324] text-white' : 'bg-red-50 text-[#b42324]'}`}>{m.label}</button>)}</div>
+    {field && !readOnly && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
       <p className="text-sm font-semibold text-[#101D36]">«{field.label}» no se puede conseguir porque…</p>
       <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Ej.: investigué y no tiene teléfono; no quiso dar su dirección" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
       <div className="flex gap-2"><button type="button" onClick={() => setField(null)} className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white font-semibold">Cancelar</button><button type="button" disabled={reason.trim().length < 5} onClick={save} className="min-h-11 flex-[2] rounded-xl bg-[#101D36] font-semibold text-white disabled:opacity-50">Guardar justificación</button></div>
@@ -83,7 +83,9 @@ function ProfileCard({ p, onChanged }) {
 }
 
 export default function ResolverHoyPage() {
-  const { API, getAuthHeaders } = useAuth();
+  const { API, getAuthHeaders, user } = useAuth();
+  // La pastora solo mira (Pamela es quien actúa).
+  const readOnly = ['pastor', 'pastora'].includes(String(user?.rol || '').toLowerCase()) || String(user?.access_level || '').toLowerCase() === 'pastor';
   const [data, setData] = useState(null);
   const [tab, setTab] = useState('profiles');
   const [q, setQ] = useState('');
@@ -119,13 +121,13 @@ export default function ResolverHoyPage() {
       </div>}
       <div className="flex rounded-2xl border border-[#E8E5DE] bg-white">{data.show_profiles && tabBtn('profiles', `Fichas (${data.incomplete_total})`)}{tabBtn('behind', `Equipos y líderes (${pendingBehind})`)}{tabBtn('log', `Hecho hoy (${data.log.length})`)}</div>
       {tab !== 'log' && <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar persona" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-base" /></div>}
-      {tab === 'behind' && (behind.length ? <ul className="space-y-3">{behind.sort((a, b) => Number(Boolean(a.done_today)) - Number(Boolean(b.done_today))).map((p) => <BehindCard key={p.person_id} p={p} kinds={data.kinds} onChanged={load} />)}</ul>
+      {tab === 'behind' && (behind.length ? <ul className="space-y-3">{behind.sort((a, b) => Number(Boolean(a.done_today)) - Number(Boolean(b.done_today))).map((p) => <BehindCard key={p.person_id} p={p} kinds={data.kinds} onChanged={load} readOnly={readOnly} />)}</ul>
         : <p className="rounded-2xl bg-emerald-50 p-4 text-center font-semibold text-[#067a19]">¡Todos al día! No hay nadie atrasado.</p>)}
       {tab === 'profiles' && data.by_field?.length > 0 && <div className="rounded-2xl border border-[#E8E5DE] bg-white p-3">
         <p className="mb-2 text-sm font-semibold text-[#101D36]">Qué falta en Persona 360 (toca para ver quiénes)</p>
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">{data.by_field.map((f) => <button key={f.field} type="button" onClick={() => setFieldFilter(fieldFilter === f.field ? null : f.field)} className={`flex min-h-11 items-center justify-between rounded-xl px-3 text-left text-sm ${fieldFilter === f.field ? 'bg-[#101D36] text-white' : 'bg-red-50 text-[#7a1a1b]'}`}><span>{f.count} {f.count === 1 ? 'perfil necesita' : 'perfiles necesitan'} <b>{f.label.toLowerCase()}</b></span><span className="text-xs">{fieldFilter === f.field ? 'quitar filtro' : 'ver'}</span></button>)}</div>
       </div>}
-      {tab === 'profiles' && (incomplete.length ? <ul className="space-y-3">{incomplete.map((p) => <ProfileCard key={p.person_id} p={p} onChanged={load} />)}</ul>
+      {tab === 'profiles' && (incomplete.length ? <ul className="space-y-3">{incomplete.map((p) => <ProfileCard key={p.person_id} p={p} onChanged={load} readOnly={readOnly} />)}</ul>
         : <p className="rounded-2xl bg-emerald-50 p-4 text-center font-semibold text-[#067a19]">Todas las fichas están completas.</p>)}
       {tab === 'log' && (data.log.length ? <ul className="space-y-2">{data.log.map((a, i) => <li key={i} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm"><p className="font-semibold text-[#101D36]">{a.person_name} · {a.kind}</p>{a.note && <p className="text-slate-700">{a.note}</p>}<p className="text-xs text-slate-500">{a.by_name} · {hora(a.at)}</p></li>)}</ul>
         : <p className="flex items-center gap-2 rounded-2xl bg-white p-4 text-sm text-slate-500"><UserX className="h-4 w-4" />Todavía no se ha anotado nada hoy.</p>)}
