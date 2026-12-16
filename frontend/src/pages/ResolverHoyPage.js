@@ -129,6 +129,10 @@ export default function ResolverHoyPage() {
       </div>}
     </header>
     {!data ? <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#9A7A2F]" /> : <>
+      {data.can_toggle_profiles && <label className="flex items-center justify-between gap-3 rounded-2xl border border-[#E8E5DE] bg-white p-3 text-sm" data-testid="profiles-switch">
+        <span><b className="text-[#101D36]">Fichas para Pamela</b><span className="block text-xs text-slate-500">{data.profiles_for_coordination ? 'Activadas: Pamela completa las fichas, llama y anota intentos.' : 'Apagadas: por ahora solo tú las ves. Actívalas cuando quieras que Pamela las trabaje.'}</span></span>
+        <input type="checkbox" checked={Boolean(data.profiles_for_coordination)} onChange={async (e) => { try { await axios.put(`${API}/api/resolve-today/profiles-switch`, { enabled: e.target.checked }, getAuthHeaders()); toast.success(e.target.checked ? 'Fichas activadas para Pamela' : 'Fichas apagadas para Pamela'); load(); } catch (err) { toast.error(apiErrorMessage(err, 'No se pudo cambiar')); } }} className="h-6 w-6" />
+      </label>}
       {data.health && <div className={`rounded-2xl border-2 p-4 ${data.health.color === 'green' ? 'border-[#0aac23] bg-[#e7f7ea]' : data.health.color === 'yellow' ? 'border-[#fbb315] bg-[#fff4d6]' : 'border-[#dc3c3d] bg-[#fdeaea]'}`} data-testid="coordination-health">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">¿Cómo va la coordinación?</p>
         <p className={`mt-0.5 text-lg font-bold ${data.health.color === 'green' ? 'text-[#067a19]' : data.health.color === 'yellow' ? 'text-[#8a5a00]' : 'text-[#b42324]'}`}>{data.health.color === 'green' ? '🟢' : data.health.color === 'yellow' ? '🟡' : '🔴'} {data.health.text}</p>

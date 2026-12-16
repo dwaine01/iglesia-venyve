@@ -79,7 +79,10 @@ async def overview(current_user: dict = Depends(get_current_user)):
     await apply_ladder(behind, current_user)
     # Las fichas incompletas por ahora solo las ve la pastora (el equipo las completa; Pamela no las ve todavía).
     from activity_log import is_viewer as _is_pastora_view
-    incomplete = await incomplete_profiles()
+    # Las fichas para la coordinación quedan APAGADAS hasta que la pastora (o administración) las active.
+    profiles_on = await profiles_enabled()
+    show_profiles = _is_pastora_view(current_user) or profiles_on
+    incomplete = await incomplete_profiles() if show_profiles else []
     log = [{k: a.get(k) for k in ("person_name", "kind", "note", "by_name", "at", "field")} async for a in db.coordination_actions.find({"day": day}, {"_id": 0}).sort("at", -1).limit(60)]
     by_field: dict[str, int] = {}
     for p in incomplete:
@@ -89,7 +92,8 @@ async def overview(current_user: dict = Depends(get_current_user)):
     # La valoración del trabajo de la coordinación la ve SOLO la pastora (Pamela no ve su calificación).
     from activity_log import is_viewer as _is_pastora
     health = await coordination_health(behind, len(incomplete)) if _is_pastora(current_user) else None
-    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "health": health, "show_profiles": True,
+    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "health": health, "show_profiles": show_profiles, "profiles_for_coordination": profiles_on,
+            "can_toggle_profiles": __import__("access_control").is_global_pastoral_authority(current_user),
             "kinds": DONE_KINDS, "fields": FIELDS}
 
 
@@ -288,6 +292,25 @@ async def mark_done(payload: Done, current_user: dict = Depends(get_current_user
     guard(current_user)
     await _log(current_user, payload.person_id, payload.kind, payload.note.strip(), "behind", payload.notify_pastor)
     return {"ok": True}
+
+
+async def profiles_enabled() -> bool:
+    doc = await db.app_settings.find_one({"_id": "resolve_today"}, {"_id": 0, "profiles_for_coordination": 1})
+    return bool((doc or {}).get("profiles_for_coordination"))
+
+
+class ProfilesSwitch(BaseModel):
+    enabled: bool
+
+
+@router.put("/profiles-switch")
+async def profiles_switch(payload: ProfilesSwitch, current_user: dict = Depends(get_current_user)):
+    """Activar o apagar las fichas para la coordinación (Pamela)."""
+    from access_control import is_global_pastoral_authority
+    if not is_global_pastoral_authority(current_user):
+        raise HTTPException(status_code=403, detail="Solo la pastora o administración")
+    await db.app_settings.update_one({"_id": "resolve_today"}, {"$set": {"profiles_for_coordination": payload.enabled, "updated_at": datetime.now(timezone.utc)}}, upsert=True)
+    return {"profiles_for_coordination": payload.enabled}
 
 
 class ProfileContact(BaseModel):

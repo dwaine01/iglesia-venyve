@@ -88,10 +88,12 @@ async def pending_by_person() -> dict[str, dict]:
         from resolve_today import coordinator_pending_count, incomplete_profiles
         coords = [u["person_id"] async for u in db.users.find({"is_active": {"$ne": False}, "person_id": {"$nin": [None, ""]}}, {"_id": 0, "person_id": 1, "rol": 1, "role": 1, "access_level": 1, "capabilities": 1}) if is_general_coordinator(u)]
         if coords:
-            behind, incomplete = await coordinator_pending_count(), len(await incomplete_profiles())
+            from resolve_today import profiles_enabled
+            behind = await coordinator_pending_count()
+            incomplete = len(await incomplete_profiles()) if await profiles_enabled() else 0
             if behind or incomplete:
                 for pid in coords:
-                    add(pid, "resolve", f"Asuntos para resolver hoy: {behind} personas por acompañar y {incomplete} fichas por completar")
+                    add(pid, "resolve", f"Asuntos para resolver hoy: {behind} personas por acompañar" + (f" y {incomplete} fichas por completar" if incomplete else ""))
     except Exception:  # noqa: BLE001
         logger.exception("recordatorios: coordinación")
     return out
