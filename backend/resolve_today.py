@@ -77,7 +77,9 @@ async def overview(current_user: dict = Depends(get_current_user)):
     for b in behind:
         b["phone"] = phones.get(b["person_id"])
     await apply_ladder(behind, current_user)
-    incomplete = await incomplete_profiles()
+    # Las fichas incompletas por ahora solo las ve la pastora (el equipo las completa; Pamela no las ve todavía).
+    from activity_log import is_viewer as _is_pastora_view
+    incomplete = await incomplete_profiles() if _is_pastora_view(current_user) else []
     log = [{k: a.get(k) for k in ("person_name", "kind", "note", "by_name", "at", "field")} async for a in db.coordination_actions.find({"day": day}, {"_id": 0}).sort("at", -1).limit(60)]
     by_field: dict[str, int] = {}
     for p in incomplete:
@@ -87,7 +89,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
     # La valoración del trabajo de la coordinación la ve SOLO la pastora (Pamela no ve su calificación).
     from activity_log import is_viewer as _is_pastora
     health = await coordination_health(behind, len(incomplete)) if _is_pastora(current_user) else None
-    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "health": health,
+    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "health": health, "show_profiles": _is_pastora_view(current_user),
             "kinds": DONE_KINDS, "fields": FIELDS}
 
 

@@ -90,6 +90,7 @@ export default function ResolverHoyPage() {
   const [fieldFilter, setFieldFilter] = useState(null);
   const load = useCallback(() => axios.get(`${API}/api/resolve-today`, getAuthHeaders()).then((r) => setData(r.data)).catch((e) => toast.error(apiErrorMessage(e, 'No se pudo cargar'))), [API, getAuthHeaders]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (data && !data.show_profiles && tab === 'profiles') setTab('behind'); }, [data, tab]);
   const behind = useMemo(() => (data?.behind || []).filter((p) => !q || norm(p.name).includes(norm(q))), [data, q]);
   const incomplete = useMemo(() => (data?.incomplete || []).filter((p) => (!q || norm(p.name).includes(norm(q))) && (!fieldFilter || p.missing.some((m) => m.field === fieldFilter))), [data, q, fieldFilter]);
   const pendingBehind = (data?.behind || []).filter((p) => !p.done_today).length;
@@ -99,10 +100,10 @@ export default function ResolverHoyPage() {
     <header className="rounded-2xl bg-gradient-to-br from-[#101D36] to-[#24365c] p-5 text-white">
       <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#E9C77B]"><ClipboardCheck className="h-4 w-4" />Coordinación general</p>
       <h1 className="mt-1 font-['Spectral'] text-2xl font-bold">Asuntos para resolver hoy</h1>
-      <p className="mt-1 text-sm text-white/75">Pon a todos al día y deja cada ficha de Persona 360 completa. Lo que hagas queda anotado y la pastora se entera.</p>
-      {data && <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+      <p className="mt-1 text-sm text-white/75">Acompaña a cada persona hasta que se ponga al día. Lo que hagas queda anotado y la pastora se entera.</p>
+      {data && <div className={`mt-3 grid gap-2 text-center ${data.show_profiles ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <div className="rounded-xl bg-white/10 p-2"><p className="text-2xl font-bold">{pendingBehind}</p><p className="text-[11px] text-white/70">personas por atender</p></div>
-        <div className="rounded-xl bg-white/10 p-2"><p className="text-2xl font-bold">{data.incomplete_total}</p><p className="text-[11px] text-white/70">fichas incompletas</p></div>
+        {data.show_profiles && <div className="rounded-xl bg-white/10 p-2"><p className="text-2xl font-bold">{data.incomplete_total}</p><p className="text-[11px] text-white/70">fichas incompletas</p></div>}
         <div className="rounded-xl bg-white/10 p-2"><p className="text-2xl font-bold">{data.log.length}</p><p className="text-[11px] text-white/70">cosas hechas hoy</p></div>
       </div>}
     </header>
@@ -116,7 +117,7 @@ export default function ResolverHoyPage() {
           <li>Fichas incompletas: {data.health.incomplete}{data.health.incomplete_week_ago != null ? ` (hace una semana: ${data.health.incomplete_week_ago})` : ''}</li>
         </ul>
       </div>}
-      <div className="flex rounded-2xl border border-[#E8E5DE] bg-white">{tabBtn('profiles', `Fichas (${data.incomplete_total})`)}{tabBtn('behind', `Equipos y líderes (${pendingBehind})`)}{tabBtn('log', `Hecho hoy (${data.log.length})`)}</div>
+      <div className="flex rounded-2xl border border-[#E8E5DE] bg-white">{data.show_profiles && tabBtn('profiles', `Fichas (${data.incomplete_total})`)}{tabBtn('behind', `Equipos y líderes (${pendingBehind})`)}{tabBtn('log', `Hecho hoy (${data.log.length})`)}</div>
       {tab !== 'log' && <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar persona" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-base" /></div>}
       {tab === 'behind' && (behind.length ? <ul className="space-y-3">{behind.sort((a, b) => Number(Boolean(a.done_today)) - Number(Boolean(b.done_today))).map((p) => <BehindCard key={p.person_id} p={p} kinds={data.kinds} onChanged={load} />)}</ul>
         : <p className="rounded-2xl bg-emerald-50 p-4 text-center font-semibold text-[#067a19]">¡Todos al día! No hay nadie atrasado.</p>)}
