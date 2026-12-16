@@ -76,6 +76,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
     phones = await phones_of([b["person_id"] for b in behind])
     for b in behind:
         b["phone"] = phones.get(b["person_id"])
+    await apply_ladder(behind, current_user)
     incomplete = await incomplete_profiles()
     log = [{k: a.get(k) for k in ("person_name", "kind", "note", "by_name", "at", "field")} async for a in db.coordination_actions.find({"day": day}, {"_id": 0}).sort("at", -1).limit(60)]
     by_field: dict[str, int] = {}
@@ -85,6 +86,74 @@ async def overview(current_user: dict = Depends(get_current_user)):
     by_field_list = [{"field": f, "label": FIELDS[f], "count": n} for f, n in sorted(by_field.items(), key=lambda kv: -kv[1])]
     return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list,
             "kinds": DONE_KINDS, "fields": FIELDS}
+
+
+# ------------------------------------------------------------------ escalera: aviso → llamada → pastora
+STEP_TEXT = {
+    1: "Paso 1: mándale un aviso o escríbele",
+    2: "Paso 2: ya le escribiste y todavía no lo ha hecho. Ahora llámalo",
+    3: "Paso 3: ya lo llamaste y sigue pendiente. Pásaselo a la pastora",
+}
+
+
+async def apply_ladder(behind: list[dict], user: dict) -> None:
+    """Cada persona atrasada lleva su «caso»: qué se ha hecho (con fecha) y cuál es el siguiente paso.
+    Cuando la persona se pone al día, el caso se cierra solo."""
+    behind_ids = {b["person_id"] for b in behind}
+    closed = {c["person_id"]: c["closed_at"] async for c in db.coordination_cases.aggregate([{"$group": {"_id": "$person_id", "closed_at": {"$max": "$closed_at"}}}, {"$project": {"_id": 0, "person_id": "$_id", "closed_at": 1}}])}
+    history: dict[str, list] = {}
+    async for a in db.coordination_actions.find({"kind_area": {"$in": ["behind", "escalated"]}}, {"_id": 0}).sort("at", 1):
+        since = closed.get(a["person_id"])
+        at = a.get("at")
+        if since and at and (at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at) <= (since.replace(tzinfo=timezone.utc) if since.tzinfo is None else since):
+            continue
+        history.setdefault(a["person_id"], []).append(a)
+    # Se puso al día: se cierra su caso solo (y queda anotado).
+    for pid, acts in history.items():
+        if pid not in behind_ids and acts:
+            now = datetime.now(timezone.utc)
+            await db.coordination_cases.insert_one({"person_id": pid, "closed_at": now, "how": "se puso al día"})
+            await db.coordination_actions.insert_one({"day": today(), "at": now, "person_id": pid, "person_name": acts[-1].get("person_name"), "kind": "✔ Se puso al día",
+                                                      "note": "Ya entregó lo que le faltaba; el caso se cerró solo.", "by_name": "La plataforma", "kind_area": "closed"})
+    day = today()
+    for b in behind:
+        acts = history.get(b["person_id"], [])
+        b["history"] = [{"day": a.get("day"), "at": a.get("at").isoformat() if a.get("at") else None, "kind": a.get("kind"), "note": a.get("note"), "by_name": a.get("by_name")} for a in acts]
+        kinds = [a.get("kind") for a in acts]
+        if any(a.get("kind_area") == "escalated" for a in acts):
+            b["step"] = {"level": 4, "text": "Ya se le pasó a la pastora. Sigue pendiente de que lo resuelva."}
+            continue
+        level = 1
+        if any(k in (DONE_KINDS["reminded"], DONE_KINDS["wrote"]) for k in kinds):
+            level = 2
+        if DONE_KINDS["called"] in kinds:
+            level = 3
+        acted_today = bool(acts) and acts[-1].get("day") == day
+        b["step"] = {"level": level, "text": STEP_TEXT[level], "acted_today": acted_today,
+                     "wait": "Ya hiciste algo hoy. Si mañana sigue pendiente, te digo el siguiente paso." if acted_today and level > 1 else None}
+
+
+class Escalate(BaseModel):
+    person_id: str = Field(..., max_length=40)
+    note: str = Field(default="", max_length=600)
+
+
+@router.post("/escalate")
+async def escalate(payload: Escalate, current_user: dict = Depends(get_current_user)):
+    """Último paso: la pastora recibe el caso con todo lo que se hizo."""
+    guard(current_user)
+    from cap_forms_schedule import pastoral_person_ids
+    from portal_notifications import notify_persons
+    name = await _person_name(payload.person_id)
+    acts = [a async for a in db.coordination_actions.find({"person_id": payload.person_id, "kind_area": "behind"}, {"_id": 0}).sort("at", -1).limit(6)]
+    resumen = "; ".join(f"{a.get('day')}: {a.get('kind')}{' (' + a['note'] + ')' if a.get('note') else ''}" for a in reversed(acts))
+    by = (current_user.get("nombre") or current_user.get("name") or "Coordinación").split(" ")[0]
+    await notify_persons(await pastoral_person_ids(), "coordination_escalated", f"{by} te pasa el caso de {name}",
+                         f"Sigue sin ponerse al día. Lo que se hizo: {resumen or 'sin registro'}. {payload.note}".strip(), link="/resolver-hoy", urgent=True)
+    now = datetime.now(timezone.utc)
+    await db.coordination_actions.insert_one({"day": today(), "at": now, "person_id": payload.person_id, "person_name": name, "kind": "Se lo pasé a la pastora",
+                                              "note": payload.note.strip(), "by_user_id": current_user.get("user_id"), "by_name": current_user.get("nombre") or current_user.get("name"), "kind_area": "escalated"})
+    return {"ok": True}
 
 
 async def incomplete_profiles() -> list[dict]:

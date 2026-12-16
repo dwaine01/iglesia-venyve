@@ -38,6 +38,12 @@ function BehindCard({ p, kinds, onChanged }) {
         {p.done_today && <p className="mt-2 flex items-center gap-1 text-sm font-semibold text-[#067a19]"><CheckCircle2 className="h-4 w-4" />Hoy: {p.done_today.kind}{p.done_today.note ? ` — ${p.done_today.note}` : ''} ({p.done_today.by_name}, {hora(p.done_today.at)})</p>}
       </div>
     </div>
+    {p.step && <div className={`mt-3 rounded-xl px-3 py-2 text-sm font-semibold ${p.step.level >= 3 ? 'bg-red-50 text-[#b42324]' : p.step.level === 2 ? 'bg-amber-50 text-[#8a5a00]' : 'bg-[#EEF1F6] text-[#101D36]'}`}>
+      {p.step.text}{p.step.wait && <span className="block text-xs font-normal">{p.step.wait}</span>}
+    </div>}
+    {p.history?.length > 0 && <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Lo que se ha hecho ({p.history.length})</summary>
+      <ul className="mt-1 space-y-0.5">{p.history.map((h, i) => <li key={i}>{h.day?.split('-').reverse().join('/')} · {h.kind}{h.note ? ` — ${h.note}` : ''} ({h.by_name})</li>)}</ul></details>}
+    {p.step?.level === 3 && <button type="button" onClick={async () => { const note = window.prompt('¿Algo que quieras decirle a la pastora? (opcional)') || ''; try { await axios.post(`${API}/api/resolve-today/escalate`, { person_id: p.person_id, note }, getAuthHeaders()); toast.success('Se lo pasaste a la pastora'); onChanged(); } catch (e) { toast.error(apiErrorMessage(e, 'No se pudo pasar a la pastora')); } }} className="mt-2 min-h-11 w-full rounded-xl bg-[#b42324] font-bold text-white">Pasárselo a la pastora</button>}
     <div className="mt-3 grid grid-cols-3 gap-2">
       {p.phone ? <a href={`tel:${p.phone}`} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-slate-300 text-sm font-semibold text-[#101D36]"><Phone className="h-4 w-4" />Llamar</a> : <span className="inline-flex min-h-11 items-center justify-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-400">Sin teléfono</span>}
       <button type="button" disabled={busy === 'remind'} onClick={remind} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-[#C8A951] text-sm font-semibold text-[#7A5F22] disabled:opacity-50">{busy === 'remind' ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}Recordarle</button>
