@@ -50,10 +50,28 @@ function DayBars({ series }) {
   </div>;
 }
 
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function weekRange(offset = 0) {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const monday = new Date(t); monday.setDate(t.getDate() - ((t.getDay() + 6) % 7) - offset * 7);
+  const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
+  return [iso(monday), iso(offset === 0 ? t : sunday)];
+}
+const clockSec = (s) => (s ? new Date(s).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '');
+const dur = (sec) => (sec < 60 ? `${Math.max(sec, 1)} s` : fmtMin(Math.round(sec / 60)));
+
 function PersonRow({ p, open, onToggle }) {
   const { API, getAuthHeaders } = useAuth();
+  const [range, setRange] = useState('week');
+  const [day, setDay] = useState(iso(new Date()));
   const [detail, setDetail] = useState(null);
-  useEffect(() => { if (open && !detail) axios.get(`${API}/api/activity/user/${p.user_id}`, { ...getAuthHeaders(), params: { days: 30 } }).then((r) => setDetail(r.data.items)).catch(() => setDetail([])); }, [open, detail, API, getAuthHeaders, p.user_id]);
+  useEffect(() => {
+    if (!open) return;
+    const [start, end] = range === 'week' ? weekRange(0) : range === 'last' ? weekRange(1) : range === 'day' ? [day, day] : [iso(new Date(Date.now() - 29 * 86400000)), iso(new Date())];
+    setDetail(null);
+    axios.get(`${API}/api/activity/user/${p.user_id}`, { ...getAuthHeaders(), params: { start, end } }).then((r) => setDetail(r.data)).catch(() => setDetail({ items: [], totals: { days: 0, visits: 0, minutes: 0 } }));
+  }, [open, range, day, API, getAuthHeaders, p.user_id]);
+  const chip = (key, label) => <button type="button" onClick={() => setRange(key)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${range === key ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>{label}</button>;
   return <li className="border-b border-slate-100 last:border-0">
     <button type="button" onClick={onToggle} className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left active:bg-slate-50">
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${p.today ? 'bg-[#0aac23]' : 'bg-slate-300'}`} />
@@ -64,18 +82,25 @@ function PersonRow({ p, open, onToggle }) {
       <span className="shrink-0 text-right"><span className="block text-sm font-bold text-[#101D36]">{fmtMin(p.minutes)}</span><span className="block text-[11px] text-slate-500">{p.days} {p.days === 1 ? 'día' : 'días'} · {p.visits} {p.visits === 1 ? 'entrada' : 'entradas'}</span>{p.visits > 0 && <span className="block text-[11px] text-slate-500">≈ {fmtMin(Math.round(p.minutes / p.visits))} por entrada</span>}</span>
       {open ? <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
     </button>
-    {open && <div className="space-y-2 bg-[#FBF9F4] px-3 pb-3 pt-1">
+    {open && <div className="space-y-2 bg-[#FBF9F4] px-3 pb-3 pt-2" data-testid="activity-person-detail">
+      <div className="flex flex-wrap items-center gap-1.5">{chip('week', 'Esta semana')}{chip('last', 'Semana pasada')}{chip('30', '30 días')}{chip('day', 'Un día')}
+        {range === 'day' && <input type="date" value={day} max={iso(new Date())} onChange={(e) => e.target.value && setDay(e.target.value)} className="min-h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm" />}</div>
       <div className="rounded-xl bg-white p-3 text-xs"><p className="font-semibold text-[#101D36]">Desde que tiene acceso</p><HistoryLine h={p.history} /></div>
-      {!detail ? <Loader2 className="mx-auto h-5 w-5 animate-spin text-slate-400" /> : !detail.length ? <p className="text-sm text-slate-500">Sin actividad en los últimos 30 días.</p>
-        : detail.map((d) => <div key={d.day} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm">
-          <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-[#101D36]"><span className="capitalize">{dayLabel(d.day)} · {d.day.slice(5).split('-').reverse().join('/')}</span><span>{fmtMin(d.minutes)}</span></p>
-          <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)} · {d.visits} {d.visits === 1 ? 'entrada' : 'entradas'}</p>
-          {d.sessions?.length > 0 && <ul className="mt-2 space-y-1.5 border-l-2 border-[#C8A951] pl-3">{d.sessions.map((x, i) => <li key={i} className="text-xs">
-            <span className="font-semibold text-[#101D36]">{clock(x.start)} – {clock(x.end)}</span><span className="ml-1 rounded-full bg-[#FBF6EA] px-2 py-0.5 font-semibold text-[#7A5F22]">{fmtMin(x.minutes)}</span>
-            {x.sections.length > 0 && <span className="block text-slate-600">{x.sections.join(' → ')}</span>}
-          </li>)}</ul>}
-          <p className="mt-2 text-xs text-slate-700"><b>En total ese día:</b> {d.sections.slice(0, 6).map((s) => `${s.name} (${fmtMin(s.minutes)})`).join(' · ')}</p>
-        </div>)}
+      {!detail ? <Loader2 className="mx-auto h-5 w-5 animate-spin text-slate-400" /> : <>
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl bg-white p-2"><p className="text-xl font-bold text-[#101D36]">{detail.totals.visits}</p><p className="text-[11px] text-slate-500">veces que entró</p></div>
+          <div className="rounded-xl bg-white p-2"><p className="text-xl font-bold text-[#101D36]">{detail.totals.days}</p><p className="text-[11px] text-slate-500">{detail.totals.days === 1 ? 'día' : 'días'}</p></div>
+          <div className="rounded-xl bg-white p-2"><p className="text-xl font-bold text-[#8a5a00]">{fmtMin(detail.totals.minutes)}</p><p className="text-[11px] text-slate-500">en pantalla</p></div>
+        </div>
+        {!detail.items.length ? <p className="rounded-xl bg-white p-3 text-sm text-slate-500">No entró en este periodo.</p>
+          : detail.items.map((d) => <div key={d.day} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm">
+            <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-[#101D36]"><span className="capitalize">{dayLabel(d.day)} · {d.day.slice(5).split('-').reverse().join('/')}</span><span>{d.sessions?.length || d.visits} {(d.sessions?.length || d.visits) === 1 ? 'entrada' : 'entradas'} · {fmtMin(d.minutes)}</span></p>
+            {d.sessions?.length > 0 ? <ol className="mt-2 space-y-1.5 border-l-2 border-[#C8A951] pl-3">{d.sessions.map((x, i) => <li key={i} className="text-xs">
+              <span className="font-semibold text-[#101D36]">{i + 1}. Abrió {clockSec(x.start)} · cerró {clockSec(x.end)}</span><span className="ml-1 rounded-full bg-[#FBF6EA] px-2 py-0.5 font-semibold text-[#7A5F22]">{dur(x.seconds)}</span>
+              {x.sections.length > 0 && <span className="block text-slate-600">{x.sections.join(' → ')}</span>}
+            </li>)}</ol> : <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)}</p>}
+          </div>)}
+      </>}
     </div>}
   </li>;
 }

@@ -646,17 +646,33 @@ export default function AppLayout() {
   useEffect(() => {
     document.title = `${BRAND.name} | ${currentBreadcrumb}`;
   }, [currentBreadcrumb]);
-  // Actividad: mientras la app está abierta y visible, avisa cada minuto «sigo aquí» con la sección.
+  // Actividad: cada vez que se abre la aplicación (o se vuelve a ella tras 1 minuto o más afuera) es una «entrada»
+  // con su hora exacta de inicio; mientras está en pantalla avisa cada minuto; al salir marca la hora de cierre.
   const pingTitle = React.useRef(currentBreadcrumb);
   pingTitle.current = currentBreadcrumb;
   useEffect(() => {
     if (!user) return undefined;
-    const send = () => { if (document.visibilityState === 'visible') axios.post(`${API}/api/activity/ping`, { path: window.location.pathname, title: pingTitle.current || '' }, getAuthHeaders()).catch(() => {}); };
-    send();
-    const t = setInterval(send, 60000);
-    const onVis = () => { if (document.visibilityState === 'visible') send(); };
+    const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    let sid = newId();
+    let hiddenAt = null;
+    const send = (event) => {
+      const body = { path: window.location.pathname, title: pingTitle.current || '', session_id: sid, event };
+      // Al cerrar se usa fetch con keepalive para que el aviso salga aunque el teléfono mande la app al fondo.
+      if (event === 'close') { try { fetch(`${API}/api/activity/ping`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(getAuthHeaders().headers || {}) }, body: JSON.stringify(body) }).catch(() => {}); } catch { /* sin fetch */ } return; }
+      axios.post(`${API}/api/activity/ping`, body, getAuthHeaders()).catch(() => {});
+    };
+    if (document.visibilityState === 'visible') send('open');
+    const t = setInterval(() => { if (document.visibilityState === 'visible') send('ping'); }, 60000);
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); send('close'); return; }
+      if (!hiddenAt || Date.now() - hiddenAt >= 60000) sid = newId(); // estuvo afuera 1 minuto o más: nueva entrada
+      hiddenAt = null;
+      send('open');
+    };
+    const onHide = () => send('close');
     document.addEventListener('visibilitychange', onVis);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
+    window.addEventListener('pagehide', onHide);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', onHide); };
   }, [user?.id, user?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
