@@ -25,7 +25,7 @@ FIELDS = {
     "foto": "Foto", "telefono": "Teléfono", "direccion": "Dirección", "fecha_nacimiento": "Fecha de nacimiento",
     "genero": "Género", "estado_civil": "Estado civil", "membresia": "¿Es miembro? (membresía)", "conyuge": "Esposo/a (relación familiar)",
     "asignacion": "Célula o grupo frontal", "carne": "Carné de miembro",
-    "traspaso": "Pasarla a Consolidación o a la Puerta 2",
+    "llamada": "Llamarla y corroborar sus datos", "traspaso": "Pasarla a Consolidación o a la Puerta 2",
 }
 # Persona nueva (visita o nuevo creyente): todavía no se le exige foto, membresía, carné ni célula.
 NEW_PERSON_SKIP = {"foto", "membresia", "carne", "asignacion"}
@@ -224,6 +224,7 @@ async def incomplete_profiles() -> list[dict]:
         elif f.get("assigned_person_id") or d.get("assigned_person_id") or d.get("group_id"): handed.setdefault(v["person_id"], "Puerta 2 / grupo de turno")
     async for h in db.person_handoffs.find({"person_id": {"$in": list(new_ids)}}, {"_id": 0}).sort("at", 1):
         handed[h["person_id"]] = f"{HANDOFF_TO.get(h.get('to'), h.get('to'))} (lo anotó {h.get('by_name') or 'coordinación'})"
+    called = {c["person_id"]: c async for c in db.welcome_calls.find({"person_id": {"$in": list(new_ids)}}, {"_id": 0}).sort("at", 1)}
     exempt: dict[str, dict] = {}
     async for x in db.person_data_exemptions.find({}, {"_id": 0}):
         exempt.setdefault(x["person_id"], {})[x["field"]] = x
@@ -245,13 +246,14 @@ async def incomplete_profiles() -> list[dict]:
         is_new = pid in new_ids
         if is_new:
             miss = [f for f in miss if f not in NEW_PERSON_SKIP]
+            if pid not in called: miss.append("llamada")
             if pid not in handed: miss.append("traspaso")
         justified = [{"field": f, "label": FIELDS[f], "reason": exempt[pid][f].get("reason"), "by_name": exempt[pid][f].get("by_name")} for f in miss if f in exempt.get(pid, {})]
         miss = [f for f in miss if f not in exempt.get(pid, {})]
         if miss:
             out.append({"person_id": pid, "name": " ".join(x for x in [p.get("nombre"), p.get("apellido")] if x) or "Persona",
                         "missing": [{"field": f, "label": FIELDS[f]} for f in miss], "justified": justified,
-                        "is_new": is_new, "handed_to": handed.get(pid)})
+                        "is_new": is_new, "handed_to": handed.get(pid), "welcome_call": called.get(pid)})
     out.sort(key=lambda x: (-len(x["missing"]), x["name"].lower()))
     # Teléfono para llamar y el historial de intentos (llamadas, mensajes) para completar la ficha.
     ids_out = [x["person_id"] for x in out[:400]]
@@ -366,6 +368,50 @@ async def exempt(payload: Exempt, current_user: dict = Depends(get_current_user)
         "by_name": current_user.get("nombre") or current_user.get("name"), "at": datetime.now(timezone.utc)}}, upsert=True)
     await _log(current_user, payload.person_id, "justified", f"{FIELDS[payload.field]}: {payload.reason.strip()}", "profile", False, payload.field)
     return {"ok": True}
+
+
+class WelcomeCall(BaseModel):
+    """Lo que Pamela pregunta en la llamada a la persona nueva."""
+    person_id: str = Field(..., max_length=40)
+    reached: bool = True
+    casado: Optional[str] = Field(None, max_length=40)
+    hijos: Optional[str] = Field(None, max_length=200)
+    cristiano: Optional[str] = Field(None, max_length=40)
+    iglesia: Optional[str] = Field(None, max_length=200)
+    de_donde: Optional[str] = Field(None, max_length=200)
+    volver: Optional[str] = Field(None, max_length=40)
+    seguimiento: Optional[str] = Field(None, max_length=40)
+    corroborated: bool = False
+    note: str = Field("", max_length=1000)
+
+
+WELCOME_Q = [("casado", "¿Es casado/a?"), ("hijos", "¿Tiene hijos?"), ("cristiano", "¿Es cristiano/a?"), ("iglesia", "¿A qué iglesia va?"),
+             ("de_donde", "¿De dónde nos visita?"), ("volver", "¿Quiere volver a visitarnos?"), ("seguimiento", "¿Quiere seguimiento?")]
+
+
+@router.post("/welcome-call")
+async def welcome_call(payload: WelcomeCall, current_user: dict = Depends(get_current_user)):
+    """Llamada de bienvenida: si contestó, guarda sus respuestas; si no, queda como intento."""
+    guard(current_user)
+    if not payload.reached:
+        await _log(current_user, payload.person_id, "called", "Llamada de bienvenida: no contestó" + (f". {payload.note.strip()}" if payload.note.strip() else ""), "profile_contact", False, "llamada")
+        return {"ok": True, "saved": False}
+    if not payload.corroborated:
+        raise HTTPException(status_code=422, detail="Primero corrobora con la persona los datos de su ficha")
+    answers = {k: (getattr(payload, k) or "").strip() for k, _ in WELCOME_Q}
+    by = current_user.get("nombre") or current_user.get("name")
+    await db.welcome_calls.update_one({"person_id": payload.person_id}, {"$set": {"person_id": payload.person_id, "answers": answers, "note": payload.note.strip(), "corroborated": True,
+                                       "by_user_id": current_user.get("user_id"), "by_name": by, "at": datetime.now(timezone.utc)}}, upsert=True)
+    # Si dijo su estado civil y la ficha no lo tiene, se guarda en Persona 360.
+    civil = answers.get("casado", "").lower()
+    if civil in ("sí", "si", "casado", "casada"):
+        try:
+            await db.persons.update_one({"_id": ObjectId(payload.person_id), "$or": [{"estado_civil": None}, {"estado_civil": ""}, {"estado_civil": {"$exists": False}}]}, {"$set": {"estado_civil": "casado"}})
+        except Exception:  # noqa: BLE001
+            pass
+    summary = "; ".join(f"{label} {answers[k]}" for k, label in WELCOME_Q if answers.get(k))
+    await _log(current_user, payload.person_id, "called", f"Contactada y corroborada: {summary}" + (f". {payload.note.strip()}" if payload.note.strip() else ""), "profile", False, "llamada")
+    return {"ok": True, "saved": True}
 
 
 class Handoff(BaseModel):

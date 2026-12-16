@@ -59,6 +59,10 @@ function BehindCard({ p, kinds, onChanged, readOnly }) {
   </li>;
 }
 
+const SI_NO = ['Sí', 'No', 'No sabe'];
+const WELCOME_Q = [['casado', '¿Es casado/a?', SI_NO], ['hijos', '¿Tiene hijos? ¿Cuántos?'], ['cristiano', '¿Es cristiano/a?', SI_NO], ['iglesia', '¿A qué iglesia va?'],
+  ['de_donde', '¿De dónde nos visita?'], ['volver', '¿Quiere volver a visitarnos?', SI_NO], ['seguimiento', '¿Quiere seguimiento?', SI_NO]];
+
 function ProfileCard({ p, onChanged, readOnly }) {
   const { API, getAuthHeaders } = useAuth();
   const [field, setField] = useState(null);
@@ -69,6 +73,11 @@ function ProfileCard({ p, onChanged, readOnly }) {
   const saveTry = async () => {
     try { await axios.post(`${API}/api/resolve-today/profile-contact`, { person_id: p.person_id, kind: tryKind, note: tryNote }, getAuthHeaders()); toast.success('Intento anotado'); setTrying(false); setTryNote(''); onChanged(); }
     catch (e) { toast.error(apiErrorMessage(e, 'No se pudo anotar')); }
+  };
+  const [call, setCall] = useState({});
+  const saveCall = async (reached) => {
+    try { const r = await axios.post(`${API}/api/resolve-today/welcome-call`, { person_id: p.person_id, reached, ...call }, getAuthHeaders()); toast.success(r.data.saved ? 'Contactada y corroborada' : 'Anotado: no contestó'); setField(null); setCall({}); onChanged(); }
+    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo guardar la llamada')); }
   };
   const [handTo, setHandTo] = useState('consolidacion');
   const [handNote, setHandNote] = useState('');
@@ -103,13 +112,25 @@ function ProfileCard({ p, onChanged, readOnly }) {
       <textarea value={tryNote} onChange={(e) => setTryNote(e.target.value)} rows={2} placeholder="Ej.: no contestó; dijo que manda la foto mañana" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
       <button type="button" onClick={saveTry} className="min-h-11 w-full rounded-xl bg-[#067a19] font-bold text-white">Guardar intento</button>
     </div>}
+    {p.welcome_call && <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold text-[#067a19]">✓ Contactada y corroborada ({p.welcome_call.by_name})</summary>
+      <ul className="mt-1 space-y-0.5">{WELCOME_Q.filter(([k]) => p.welcome_call.answers?.[k]).map(([k, l]) => <li key={k}>{l} <b>{p.welcome_call.answers[k]}</b></li>)}{p.welcome_call.note && <li>Nota: {p.welcome_call.note}</li>}</ul></details>}
+    {field?.field === 'llamada' && !readOnly && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
+      <p className="text-sm font-semibold text-[#101D36]">Llámala, termina su ficha y pregúntale…</p>
+      {p.phone && <a href={`tel:${p.phone}`} className="inline-flex min-h-11 w-full items-center justify-center gap-1 rounded-xl bg-[#101D36] text-sm font-semibold text-white"><Phone className="h-4 w-4" />Llamar ahora</a>}
+      {WELCOME_Q.map(([k, l, opts]) => <div key={k}><p className="text-sm text-[#101D36]">{l}</p>
+        {opts ? <div className="mt-1 flex flex-wrap gap-1.5">{opts.map((o) => <button key={o} type="button" onClick={() => setCall({ ...call, [k]: call[k] === o ? '' : o })} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${call[k] === o ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white'}`}>{o}</button>)}</div>
+          : <input value={call[k] || ''} onChange={(e) => setCall({ ...call, [k]: e.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base" />}</div>)}
+      <label className="flex items-start gap-2 rounded-xl border border-[#C8A951] bg-white p-3 text-sm text-[#101D36]"><input type="checkbox" checked={Boolean(call.corroborated)} onChange={(e) => setCall({ ...call, corroborated: e.target.checked })} className="mt-0.5 h-5 w-5" /><span>Le leí los datos que puso en la tableta y los corregí en su ficha (<Link to={`/personas/${p.person_id}`} className="font-semibold underline">abrir ficha</Link>).</span></label>
+      <textarea value={call.note || ''} onChange={(e) => setCall({ ...call, note: e.target.value })} rows={2} placeholder="Algo más que dijo (oración, necesidad…)" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
+      <div className="flex gap-2"><button type="button" onClick={() => saveCall(false)} className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white text-sm font-semibold">No contestó</button><button type="button" disabled={!call.corroborated} onClick={() => saveCall(true)} className="min-h-11 flex-[2] rounded-xl bg-[#067a19] font-semibold text-white disabled:opacity-50">Contactada y corroborada</button></div>
+    </div>}
     {field?.field === 'traspaso' && !readOnly && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
       <p className="text-sm font-semibold text-[#101D36]">¿A quién se la entregaste?</p>
       <div className="flex flex-wrap gap-1.5">{[['consolidacion', 'Consolidación'], ['puerta2', 'Puerta 2'], ['grupo_frontal', 'Grupo frontal de turno'], ['otro', 'Otro']].map(([k, l]) => <button key={k} type="button" onClick={() => setHandTo(k)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${handTo === k ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white'}`}>{l}</button>)}</div>
       <textarea value={handNote} onChange={(e) => setHandNote(e.target.value)} rows={2} placeholder="Ej.: se la pasé a la hermana Ana de consolidación" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
       <div className="flex gap-2"><button type="button" onClick={() => setField(null)} className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white font-semibold">Cancelar</button><button type="button" onClick={saveHandoff} className="min-h-11 flex-[2] rounded-xl bg-[#067a19] font-semibold text-white">Guardar entrega</button></div>
     </div>}
-    {field && field.field !== 'traspaso' && !readOnly && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
+    {field && !['traspaso', 'llamada'].includes(field.field) && !readOnly && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
       <p className="text-sm font-semibold text-[#101D36]">«{field.label}» no se puede conseguir porque…</p>
       <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Ej.: investigué y no tiene teléfono; no quiso dar su dirección" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
       <div className="flex gap-2"><button type="button" onClick={() => setField(null)} className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white font-semibold">Cancelar</button><button type="button" disabled={reason.trim().length < 5} onClick={save} className="min-h-11 flex-[2] rounded-xl bg-[#101D36] font-semibold text-white disabled:opacity-50">Guardar justificación</button></div>
