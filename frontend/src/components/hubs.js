@@ -1,4 +1,4 @@
-import {
+import { FileText,
   Activity, Award, Baby, BarChart3, BookHeart, BookMarked, BookOpen, Bus, Calendar, Church, CircleHelp,
   ClipboardCheck, ClipboardList, Compass, Crown, DatabaseBackup, DatabaseZap, DoorOpen, Droplets, FlaskConical, Footprints, Gauge, Gavel, GitMerge,
   GraduationCap, Heart, HeartHandshake, IdCard, Landmark, MapPinned, Network, Presentation, RadioTower, Search, ShieldCheck, Home, Trash2, UserPlus, Users,
@@ -68,6 +68,7 @@ export const HUBS = {
   reportes: {
     title: 'Reportes y manuales', subtitle: 'Lo que te reportan y los manuales del modelo', icon: ClipboardList,
     items: [
+      ['/reportes', FileText, 'Reportes para imprimir', 'Membresía, jóvenes, damas, caballeros, niños, parejas, visitas del mes: PDF y Excel'],
       ['/formularios', ClipboardList, 'Rendimiento de reportes', 'Cuánto entrega cada equipo frontal; desde ahí abres cualquier reporte'],
       ['/manual-cap', BookMarked, 'Manual CAP', 'Consultar el modelo y el cuaderno'],
       ['/presentacion', Presentation, 'Manual de 7 semanas', 'El manual de presentación'],

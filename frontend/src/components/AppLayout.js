@@ -27,6 +27,7 @@ import { RadioBanner, RadioPTT } from './invasions/RadioDock';
 import { LiveVoiceFloating, LiveVoiceProvider } from './help/LiveVoice';
 import { installActivityTracker, takeActivity } from '../lib/activityTracker';
 import PushNudge from './PushNudge';
+import ReportButton from './ReportButton';
 import { ContextGuideButton } from './guides/ContextGuideButton';
 import { FloatingLibraryScanButton } from './library/FloatingLibraryScanButton';
 import { resolveRouteGuide } from './guides/guideRouteMap';
@@ -47,6 +48,7 @@ export function navAllowed(user, to, boardAllowed = false, isActiveMentor = fals
   if (item.to === '/nucleo' && !(isPastoralAuthority(user) || hasAnyCapability(user, ['core.access.manage']))) return false;
   if (item.to.startsWith('/admin/') && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || canCreateOutreachCampaign(user))) return false;
   if (item.to === '/actividad' && !(['pastor', 'pastora'].includes(String(user?.rol || '').toLowerCase()) || String(user?.access_level || '').toLowerCase() === 'pastor')) return false;
+  if (item.to === '/reportes' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/resolver-hoy' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/mentores' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/parejas' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
@@ -351,6 +353,7 @@ const breadcrumbMap = {
   '/actividad': '¿Quién usa la plataforma?',
   '/mentores': 'Mentores de la iglesia',
   '/resolver-hoy': 'Asuntos para resolver hoy',
+  '/reportes': 'Reportes para imprimir',
   '/parejas': 'Ministerio de Parejas',
   '/mi-ministerio': 'Mi ministerio',
   '/mis-ministerios': 'Mis ministerios',
@@ -755,6 +758,7 @@ export default function AppLayout() {
               <RadioButton />
               <HelpButton />
               <HowToUseButton />
+              <ReportButton title={currentBreadcrumb} />
               <PortalNotificationsBell />
             </div>
           </div>
@@ -764,6 +768,11 @@ export default function AppLayout() {
         <PushNudge />
         <RadioBanner />
         <div className={`min-h-0 flex-1 ${isMapRoute ? 'overflow-hidden' : 'overflow-y-auto'}`} data-testid="app-page-scroll-container">
+          <div className="hidden border-b border-slate-300 px-2 pb-2 print:block" data-testid="print-header">
+            <p className="text-xs uppercase tracking-wider text-slate-500">Casa de Oración Ven y Ve · VEN Y VE 360</p>
+            <p className="text-lg font-bold text-[#101D36]">{currentBreadcrumb}</p>
+            <p className="text-xs text-slate-500">Reporte del {new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}{user?.nombre ? ` · por ${user.nombre}` : ''}</p>
+          </div>
           {location.state?.fromChurch && location.pathname !== '/mi-iglesia' && (
             <div className="border-b border-[#E8E5DE] bg-white px-4 py-2" data-print-hide>
               <Link to="/mi-iglesia" className="inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold text-[#101D36]" data-testid="back-to-church"><ArrowLeft className="h-4 w-4" />Volver a Mi iglesia</Link>

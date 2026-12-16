@@ -38,6 +38,36 @@ export default function PersonasListPage() {
   const [cleanupError, setCleanupError] = useState('');
   const [cleanupPhrase, setCleanupPhrase] = useState('');
 
+  // Lista completa con los filtros puestos: para Excel o para imprimir/PDF.
+  const fetchAll = useCallback(async () => {
+    const all = [];
+    for (let pg = 1; pg < 200; pg += 1) {
+      const res = await axios.get(`${API}/api/core/persons/directory/search`, { ...getAuthHeaders(), params: { q: query || undefined, talent_id: talentId || undefined, genero: gender || undefined, age_group: ageGroup || undefined, ministry_id: ministryId || undefined, ministry_role_id: ministryRoleId || undefined, limit: 100, page: pg } });
+      all.push(...(res.data.items || []));
+      if (all.length >= (res.data.total || 0) || !(res.data.items || []).length) break;
+    }
+    return all.map((p) => ({ numero: p.person_number || '', nombre: p.nombre || '', apellido: p.apellido || '', edad: p.age_years ?? '', grupo_edad: p.age_group_label || '',
+      habilidades: [p.talents?.ocupacion_principal?.nombre, ...((p.talents?.habilidades || []).map((t) => t.nombre))].filter(Boolean).join(', ') }));
+  }, [API, getAuthHeaders, query, talentId, gender, ageGroup, ministryId, ministryRoleId]);
+  const [exporting, setExporting] = useState('');
+  const exportList = async (kind) => {
+    setExporting(kind);
+    try {
+      const rows = await fetchAll();
+      const cols = [['numero', 'Número'], ['nombre', 'Nombre'], ['apellido', 'Apellido'], ['edad', 'Edad'], ['grupo_edad', 'Grupo de edad'], ['habilidades', 'Ocupación / habilidades']];
+      if (kind === 'csv') {
+        const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
+        const csv = '\ufeff' + [cols.map((c) => esc(c[1])).join(','), ...rows.map((r) => cols.map((c) => esc(r[c[0]])).join(','))].join('\n');
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `personas_360_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+      } else {
+        const w = window.open('', '_blank');
+        const cell = (v) => String(v).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+        w.document.write(`<html><head><title>Persona 360</title><style>body{font-family:system-ui,sans-serif;margin:24px;color:#101D36}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #ccc;padding:4px 6px;text-align:left}th{background:#f3f1ec}h1{font-size:18px;margin:0}p{color:#555;font-size:12px}</style></head><body><h1>Casa de Oración Ven y Ve · Persona 360</h1><p>${rows.length} personas · ${new Date().toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })}</p><table><thead><tr>${cols.map((c) => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td>${cell(r[c[0]])}</td>`).join('')}</tr>`).join('')}</tbody></table><script>setTimeout(()=>window.print(),300)</script></body></html>`);
+        w.document.close();
+      }
+    } catch { toast.error('No se pudo preparar la lista'); } finally { setExporting(''); }
+  };
+
   const fetchPersons = useCallback(async (search) => {
     setLoading(true);
     setError('');
@@ -185,6 +215,11 @@ export default function PersonasListPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
+            <div className="mb-3 flex flex-wrap gap-2" data-print-hide>
+              <button type="button" disabled={Boolean(exporting)} onClick={() => exportList('print')} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-[#101D36] disabled:opacity-50">{exporting === 'print' ? 'Preparando…' : 'Imprimir / PDF de la lista completa'}</button>
+              <button type="button" disabled={Boolean(exporting)} onClick={() => exportList('csv')} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-[#101D36] disabled:opacity-50">{exporting === 'csv' ? 'Preparando…' : 'Descargar en Excel'}</button>
+              <span className="self-center text-xs text-slate-500">Con los filtros que tengas puestos.</span>
+            </div>
             <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-7">
               <div className="relative md:col-span-2">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />

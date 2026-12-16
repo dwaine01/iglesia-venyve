@@ -73,6 +73,7 @@ const CalendarioPage = lazyPage(() => import('./pages/CalendarioPage'));
 const ActividadPage = lazyPage(() => import('./pages/ActividadPage'));
 const MentoresPage = lazyPage(() => import('./pages/MentoresPage'));
 const ResolverHoyPage = lazyPage(() => import('./pages/ResolverHoyPage'));
+const ReportesPage = lazyPage(() => import('./pages/ReportesPage'));
 const CalendarioPantallaPage = lazyPage(() => import('./pages/CalendarioPantallaPage'));
 const HubPage = lazyPage(() => import('./pages/HubPage'));
 const VisitantesPorDiaPage = lazyPage(() => import('./pages/VisitantesPorDiaPage'));
@@ -448,6 +449,7 @@ function App() {
             <Route path="actividad" element={<ActividadPage />} />
             <Route path="mentores" element={<MentoresPage />} />
             <Route path="resolver-hoy" element={<ResolverHoyPage />} />
+            <Route path="reportes" element={<ReportesPage />} />
             <Route path="centro/:hubKey" element={<HubPage />} />
             <Route path="visitantes-por-dia" element={<VisitantesPorDiaPage />} />
             <Route path="visitantes-por-dia/:registrationId" element={<VisitanteDetallePage />} />
