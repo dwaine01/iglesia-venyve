@@ -21,6 +21,12 @@ function ago(iso) {
   return days === 1 ? 'Ayer' : `Hace ${days} días`;
 }
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' }) : '');
+const dateLabel = (iso) => (iso ? new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+function HistoryLine({ h }) {
+  if (!h) return null;
+  if (!h.activated) return <span className="block text-xs font-semibold text-[#b42324]">Nunca activó su cuenta (sigue con la clave temporal)</span>;
+  return <span className="block text-xs text-slate-500">{h.first_entry ? `Primera entrada: ${dateLabel(h.first_entry)}` : 'Cuenta activada'}{h.last_action ? ` · Última acción registrada: ${dateLabel(h.last_action)}` : ''}</span>;
+}
 const dayLabel = (s) => { const [y, m, d] = s.split('-').map(Number); const dt = new Date(y, m - 1, d); return `${DAYS[dt.getDay()]} ${d}`; };
 
 function Tile({ icon: Icon, label, value, tone = '#101D36' }) {
@@ -59,6 +65,7 @@ function PersonRow({ p, open, onToggle }) {
       {open ? <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
     </button>
     {open && <div className="space-y-2 bg-[#FBF9F4] px-3 pb-3 pt-1">
+      <div className="rounded-xl bg-white p-3 text-xs"><p className="font-semibold text-[#101D36]">Desde que tiene acceso</p><HistoryLine h={p.history} /></div>
       {!detail ? <Loader2 className="mx-auto h-5 w-5 animate-spin text-slate-400" /> : !detail.length ? <p className="text-sm text-slate-500">Sin actividad en los últimos 30 días.</p>
         : detail.map((d) => <div key={d.day} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm">
           <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-[#101D36]"><span className="capitalize">{dayLabel(d.day)} · {d.day.slice(5).split('-').reverse().join('/')}</span><span>{fmtMin(d.minutes)}</span></p>
@@ -114,9 +121,10 @@ export default function ActividadPage() {
         <div className="relative p-3"><Search className="absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar persona" className="min-h-11 w-full rounded-xl border border-slate-300 pl-9 pr-3 text-base" /></div>
         {tab === 'active'
           ? <ul>{list.map((p) => <PersonRow key={p.user_id} p={p} open={open === p.user_id} onToggle={() => setOpen(open === p.user_id ? null : p.user_id)} />)}{!list.length && <li className="p-4 text-sm text-slate-500">Nadie todavía en este periodo.</li>}</ul>
-          : <ul>{list.map((p) => <li key={p.user_id} className="flex min-h-14 items-center gap-3 border-b border-slate-100 px-3 py-2 last:border-0"><UserX className="h-4 w-4 shrink-0 text-[#b42324]" /><span className="min-w-0 flex-1"><span className="block truncate font-semibold text-[#101D36]">{p.name}</span><span className="block text-xs text-slate-500">{p.role}</span></span><span className="shrink-0 text-xs text-slate-500">{p.last_seen ? `Última vez: ${ago(p.last_seen).toLowerCase()}` : 'Nunca ha entrado'}</span></li>)}{!list.length && <li className="p-4 text-sm text-slate-500">Todos entraron en este periodo.</li>}</ul>}
+          : <ul>{list.map((p) => <li key={p.user_id} className="flex min-h-14 items-center gap-3 border-b border-slate-100 px-3 py-2 last:border-0"><UserX className="h-4 w-4 shrink-0 text-[#b42324]" /><span className="min-w-0 flex-1"><span className="block truncate font-semibold text-[#101D36]">{p.name}</span><span className="block text-xs text-slate-500">{p.role}</span><HistoryLine h={p.history} /></span>{p.last_seen && <span className="shrink-0 text-xs text-slate-500">Última vez: {ago(p.last_seen).toLowerCase()}</span>}</li>)}{!list.length && <li className="p-4 text-sm text-slate-500">Todos entraron en este periodo.</li>}</ul>}
       </section>
-      <p className="px-1 text-xs text-slate-500">Se empezó a medir el día en que se activó este módulo. «Nunca ha entrado» quiere decir que no ha entrado desde entonces.</p>
+      {data.never_activated > 0 && <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-[#b42324]"><b>{data.never_activated}</b> {data.never_activated === 1 ? 'persona tiene' : 'personas tienen'} acceso pero <b>nunca activaron su cuenta</b>: no han entrado ni una vez desde que se les dio acceso. Están en «No entraron».</p>}
+      <p className="px-1 text-xs text-slate-500">Los minutos y las secciones se miden desde que se activó este módulo. Para lo de antes, cada persona muestra si activó su cuenta, cuándo entró por primera vez y la última acción que dejó registrada.</p>
     </>}
   </div>;
 }

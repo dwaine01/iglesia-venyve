@@ -83,6 +83,57 @@ def _local(dt: Optional[datetime]) -> Optional[str]:
 ROLE_LABEL = {"pastor": "Pastora", "pastora": "Pastora", "admin": "Administración", "superadmin": "Administración", "lider": "Líder", "miembro": "Persona", "persona": "Persona"}
 
 
+async def _max_by(coll: str, key: str, at: str, match: Optional[dict] = None) -> dict:
+    out = {}
+    try:
+        pipeline = ([{"$match": match}] if match else []) + [{"$match": {key: {"$ne": None}, at: {"$ne": None}}}, {"$group": {"_id": f"${key}", "at": {"$max": f"${at}"}}}]
+        async for x in db[coll].aggregate(pipeline):
+            out[str(x["_id"])] = x["at"]
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _later(a, b):
+    if a is None: return b
+    if b is None: return a
+    try:
+        aa = a if a.tzinfo else a.replace(tzinfo=timezone.utc)
+        bb = b if b.tzinfo else b.replace(tzinfo=timezone.utc)
+        return a if aa >= bb else b
+    except Exception:  # noqa: BLE001
+        return a
+
+
+async def history_map(users: list[dict]) -> dict:
+    """Lo que se sabe de ANTES de este módulo: si activó su cuenta, cuándo entró por primera vez
+    y la última acción que dejó registrada (formularios, grupos, operaciones, etc.)."""
+    consents = {str(k): v for k, v in (await _max_by("access_consents", "user_id", "accepted_at")).items()}
+    first_consent = {}
+    try:
+        async for x in db.access_consents.aggregate([{"$group": {"_id": "$user_id", "at": {"$min": "$accepted_at"}}}]):
+            first_consent[str(x["_id"])] = x["at"]
+    except Exception:  # noqa: BLE001
+        pass
+    invites = await _max_by("access_invitations", "user_id", "used_at")
+    by_user = {}
+    for coll, key, at in (("front_group_audit_events", "actor_user_id", "occurred_at"), ("operation_audit_events", "actor_user_id", "occurred_at"),
+                          ("formation_audit_events", "actor_user_id", "occurred_at"), ("cap_form_audit", "user_id", "at")):
+        for k, v in (await _max_by(coll, key, at)).items():
+            by_user[k] = _later(by_user.get(k), v)
+    by_person = await _max_by("cap_form_submissions", "author_person_id", "submitted_at")
+    out = {}
+    for u in users:
+        u_id = str(u["_id"])
+        first = first_consent.get(u_id) or invites.get(u_id) or u.get("onboarding_completed_at")
+        last = _later(by_user.get(u_id), by_person.get(str(u.get("person_id")))) if u.get("person_id") else by_user.get(u_id)
+        last = _later(last, consents.get(u_id))
+        last = _later(last, u.get("last_login_at"))
+        activated = not u.get("must_change_password") or bool(first)
+        out[u_id] = {"activated": activated, "first_entry": _local(first), "last_action": _local(last), "logins": u.get("login_count") or 0}
+    return out
+
+
 @router.get("/summary")
 async def summary(days: int = 7, current_user: dict = Depends(get_current_user)):
     if not is_viewer(current_user):
@@ -103,13 +154,16 @@ async def summary(days: int = 7, current_user: dict = Depends(get_current_user))
         if ls and (r["last_seen"] is None or ls > r["last_seen"]):
             r["last_seen"] = ls
     from bson import ObjectId
-    users = await db.users.find({"is_active": {"$ne": False}}, {"_id": 1, "nombre": 1, "name": 1, "apellido": 1, "email": 1, "rol": 1, "person_id": 1}).to_list(5000)
+    users = await db.users.find({"is_active": {"$ne": False}}, {"_id": 1, "nombre": 1, "name": 1, "apellido": 1, "email": 1, "rol": 1, "person_id": 1,
+                                                                 "must_change_password": 1, "onboarding_completed_at": 1, "last_login_at": 1, "login_count": 1}).to_list(5000)
+    hist = await history_map(users)
     # Última vez que entró alguna vez (para quienes no entraron en el periodo).
     ever = {x["_id"]: x["last"] async for x in db.activity_daily.aggregate([{"$group": {"_id": "$user_id", "last": {"$max": "$last_seen"}}}])}
     active, inactive = [], []
     for u in users:
         u_id = str(u["_id"])
-        base = {"user_id": u_id, "person_id": u.get("person_id"), "name": _name(u), "role": ROLE_LABEL.get(str(u.get("rol") or "").lower(), (u.get("rol") or "").capitalize())}
+        base = {"user_id": u_id, "person_id": u.get("person_id"), "name": _name(u), "role": ROLE_LABEL.get(str(u.get("rol") or "").lower(), (u.get("rol") or "").capitalize()),
+                "history": hist.get(u_id, {})}
         r = rows.get(u_id)
         if r:
             top = sorted(r["sections"].items(), key=lambda kv: -kv[1])[:4]
@@ -139,6 +193,7 @@ async def summary(days: int = 7, current_user: dict = Depends(get_current_user))
         "series": series,
         "top_sections": [{"name": k, "minutes": v} for k, v in sorted(sections.items(), key=lambda kv: -kv[1])[:8]],
         "active": active, "inactive": inactive,
+        "never_activated": sum(1 for x in inactive if not x["history"].get("activated")),
     }
 
 

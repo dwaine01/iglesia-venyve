@@ -1422,6 +1422,7 @@ async def login(user: UserLogin, request: Request):
     await db.login_attempts.delete_one({"identifier": attempt_id})
     if not user_is_active(db_user):
         raise HTTPException(status_code=401, detail="Credenciales incorrectas")
+    await db.users.update_one({"_id": db_user["_id"]}, {"$set": {"last_login_at": datetime.now(timezone.utc)}, "$inc": {"login_count": 1}})
 
     user_id = str(db_user["_id"])
     token = create_token(
