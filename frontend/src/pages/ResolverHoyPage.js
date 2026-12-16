@@ -129,10 +129,6 @@ export default function ResolverHoyPage() {
       </div>}
     </header>
     {!data ? <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#9A7A2F]" /> : <>
-      {data.can_toggle_profiles && <label className="flex items-center justify-between gap-3 rounded-2xl border border-[#E8E5DE] bg-white p-3 text-sm" data-testid="profiles-switch">
-        <span><b className="text-[#101D36]">Fichas para Pamela</b><span className="block text-xs text-slate-500">{data.profiles_for_coordination ? 'Activadas: Pamela completa las fichas, llama y anota intentos.' : 'Apagadas: por ahora solo tú las ves. Actívalas cuando quieras que Pamela las trabaje.'}</span></span>
-        <input type="checkbox" checked={Boolean(data.profiles_for_coordination)} onChange={async (e) => { try { await axios.put(`${API}/api/resolve-today/profiles-switch`, { enabled: e.target.checked }, getAuthHeaders()); toast.success(e.target.checked ? 'Fichas activadas para Pamela' : 'Fichas apagadas para Pamela'); load(); } catch (err) { toast.error(apiErrorMessage(err, 'No se pudo cambiar')); } }} className="h-6 w-6" />
-      </label>}
       {data.health && (() => {
         const h = data.health;
         const tone = h.color === 'green' ? ['#067a19', '#e7f7ea', '#0aac23', '🟢 Al día'] : h.color === 'yellow' ? ['#8a5a00', '#fff4d6', '#fbb315', '🟡 En camino'] : ['#b42324', '#fdeaea', '#dc3c3d', '🔴 Atrasada'];
