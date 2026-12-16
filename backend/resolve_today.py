@@ -96,7 +96,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
     # La valoración del trabajo de la coordinación la ve SOLO la pastora (Pamela no ve su calificación).
     from activity_log import is_viewer as _is_pastora
     health = await coordination_health(behind, len(incomplete), profiles_on) if _is_pastora(current_user) else None
-    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "health": health, "show_profiles": show_profiles, "profiles_for_coordination": profiles_on,
+    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "new_people": sum(1 for p in incomplete if p.get("is_new")), "health": health, "show_profiles": show_profiles, "profiles_for_coordination": profiles_on,
             "can_toggle_profiles": __import__("access_control").is_global_pastoral_authority(current_user),
             "kinds": DONE_KINDS, "fields": FIELDS}
 
@@ -200,7 +200,7 @@ async def coordination_health(behind: list[dict], incomplete_total: int, profile
 
 async def incomplete_profiles() -> list[dict]:
     persons = await db.persons.find({"is_archived": {"$ne": True}, "merged_into_person_id": {"$exists": False}, "is_test": {"$ne": True}},
-                                    {"nombre": 1, "apellido": 1, "fecha_nacimiento": 1, "cumpleanos_dia": 1, "genero": 1, "estado_civil": 1, "age_category": 1}).to_list(20000)
+                                    {"nombre": 1, "apellido": 1, "fecha_nacimiento": 1, "cumpleanos_dia": 1, "genero": 1, "estado_civil": 1, "age_category": 1, "created_source": 1}).to_list(20000)
     ids = [str(p["_id"]) for p in persons]
     photos = set(await db.person_photos.distinct("person_id", {"person_id": {"$in": ids}}))
     phones = set(await db.person_contacts.distinct("person_id", {"person_id": {"$in": ids}, "tipo": "telefono"}))
@@ -212,13 +212,14 @@ async def incomplete_profiles() -> list[dict]:
     assigned = set(await db.cell_memberships.distinct("person_id", {"active": True})) | set(await db.front_group_assignments.distinct("person_id", {"active": True})) \
         | set(await db.cell_role_assignments.distinct("person_id", {"active": True}))
     # Personas nuevas: vinieron por la tableta de visitas o están en Consolidación, y aún no son miembros activos.
-    new_ids = set(await db.visitor_registrations.distinct("person_id", {"person_id": {"$in": ids}, "status": "complete", "test_data": {"$ne": True}}))
+    new_ids = set(await db.visitor_registrations.distinct("person_id", {"person_id": {"$in": ids}, "status": {"$nin": ["draft", "discarded"]}}))
+    new_ids |= {str(p["_id"]) for p in persons if str(p.get("created_source") or "").startswith("visitor")}  # creadas por la tableta
     in_consolidation = set(await db.process_enrollments.distinct("person_id", {"process_key": "consolidation", "person_id": {"$in": ids}}))
     new_ids |= in_consolidation
     new_ids = {i for i in new_ids if str((members.get(i) or {}).get("status") or "").lower() not in ("active", "activo", "activa")}
     # ¿Ya se la entregaron a alguien? Consolidación, la Puerta 2 / el grupo de turno, o Pamela lo anotó.
     handed: dict[str, str] = {i: "Consolidación" for i in in_consolidation}
-    async for v in db.visitor_registrations.find({"person_id": {"$in": list(new_ids)}, "status": "complete"}, {"_id": 0, "person_id": 1, "followup": 1, "front_duty": 1}):
+    async for v in db.visitor_registrations.find({"person_id": {"$in": list(new_ids)}, "status": {"$nin": ["draft", "discarded"]}}, {"_id": 0, "person_id": 1, "followup": 1, "front_duty": 1}):
         f, d = v.get("followup") or {}, v.get("front_duty") or {}
         if f.get("enrollment_id"): handed.setdefault(v["person_id"], "Consolidación")
         elif f.get("assigned_person_id") or d.get("assigned_person_id") or d.get("group_id"): handed.setdefault(v["person_id"], "Puerta 2 / grupo de turno")
