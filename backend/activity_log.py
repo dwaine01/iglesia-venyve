@@ -65,6 +65,12 @@ async def ping(payload: Ping, current_user: dict = Depends(get_current_user)):
     sessions = doc.get("sessions") or []
     sid = payload.session_id or "sin-id"
     idx = next((i for i, x in enumerate(sessions) if x.get("sid") == sid), None)
+    if idx is None and sessions and payload.session_id:
+        # Si volvió a abrir a los pocos segundos (se recargó la app, miró otra cosa un momento), es la MISMA entrada.
+        last_end = _aware(sessions[-1].get("end"))
+        if last_end and (now - last_end).total_seconds() < 120:
+            idx = len(sessions) - 1
+            update_sid = True
     if idx is None and payload.session_id == "" and sessions:
         # Versión vieja de la app (sin número de entrada): sigue la última si fue hace poco.
         last_end = _aware(sessions[-1].get("end"))
@@ -85,6 +91,8 @@ async def ping(payload: Ping, current_user: dict = Depends(get_current_user)):
         counted_idx = None
     else:
         update["$set"][f"sessions.{idx}.end"] = now
+        if locals().get("update_sid"):
+            update["$set"][f"sessions.{idx}.sid"] = sid
         update["$addToSet"] = {f"sessions.{idx}.sections": section}
         counted_idx = idx
     # Minutos: uno por cada minuto con la app en pantalla (no se cuenta doble con dos pestañas).
@@ -266,6 +274,12 @@ def rate(active_minutes: int, idle_minutes: int, actions: int) -> dict:
     return {"nivel": "bajo", "texto": "Casi no trabajó: la tuvo abierta sin tocar y no guardó nada"}
 
 
+def _split_short(views: list[dict]) -> dict:
+    """Las entradas de menos de 30 segundos sin nada guardado no se listan (solo se cuentan)."""
+    keep = [v for v in views if v["seconds"] >= 30 or v["actions"]]
+    return {"sessions": keep, "short_visits": len(views) - len(keep)}
+
+
 def session_view(x: dict) -> dict:
     """Una entrada: cuánto duró, cuánto estuvo activo y cuánto la dejó abierta sin tocar, el tiempo por
     sección, lo que guardó y la línea de tiempo (tramos seguidos en la misma sección y estado)."""
@@ -338,7 +352,7 @@ async def user_detail(user_id: str, days: int = 30, start: Optional[str] = None,
                     "sections": [{"name": k, "minutes": v} for k, v in sorted((d.get("sections") or {}).items(), key=lambda kv: -kv[1])],
                     "idle_minutes": d.get("idle_minutes", 0), "actions": d.get("actions", 0),
                     "rating": rate(max(0, d.get("minutes", 0) - d.get("idle_minutes", 0)), d.get("idle_minutes", 0), d.get("actions", 0)),
-                    "sessions": sorted([session_view(x) for x in (d.get("sessions") or [])], key=lambda x: x["start"] or "")})
+                    **_split_short(sorted([session_view(x) for x in (d.get("sessions") or [])], key=lambda x: x["start"] or ""))})
     return {"user_id": user_id, "start": start, "end": end, "items": out,
             "totals": {"days": len(out), "visits": sum(len(x["sessions"]) or x["visits"] for x in out), "minutes": sum(x["minutes"] for x in out)}}
 
@@ -372,6 +386,8 @@ async def connection_report(start: Optional[str] = None, end: Optional[str] = No
         name = _name(users.get(uid_, {})) if uid_ in users else "Cuenta"
         for x in sessions:
             v = session_view(x)
+            if v["seconds"] < 30 and not v["actions"]:
+                continue  # entradas de unos segundos (recargas, un vistazo): no se listan
             entries.append({"persona": name, "dia": d["day"], "entro": v["start"], "salio": v["end"], "segundos": v["seconds"], "minutos_trabajando": v["active_minutes"],
                             "minutos_sin_tocar": v["idle_minutes"], "cosas_guardadas": len(v["actions"]), "secciones": " → ".join(r["section"] for r in v["route"]) or ", ".join(v["sections"]),
                             "calificacion": (v.get("rating") or {}).get("texto") or ""})
