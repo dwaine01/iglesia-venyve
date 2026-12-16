@@ -78,7 +78,7 @@ ACTIVITY_TOOL = {"type": "function", "name": "actividad_en_la_plataforma",
     "description": "SOLO para la pastora: qué hizo una persona en la aplicación un día (si entró, cuántas veces, hora exacta de apertura y cierre, cuánto trabajó y cuánto la dejó abierta sin tocar, tiempo por sección, lo que guardó y el minuto a minuto). Úsala cuando pregunte qué hizo alguien en la plataforma.",
     "parameters": {"type": "object", "properties": {
         "nombre": {"type": "string", "description": "Nombre de la persona"},
-        "fecha": {"type": "string", "description": "Día en formato AAAA-MM-DD. Si dice hoy, ayer o un día de la semana, conviértelo; si no dice, hoy."},
+        "fecha": {"type": "string", "description": "Día en formato AAAA-MM-DD. Si dice hoy, ayer o un día de la semana, conviértelo; si no dice, hoy. Si pide TODO (desde el principio, todo su historial) pon «todo»."},
         "hasta": {"type": "string", "description": "Opcional: último día (AAAA-MM-DD) si pregunta por varios días o una semana."}},
         "required": ["nombre"]}}
 
@@ -128,7 +128,8 @@ async def session(current_user: dict = Depends(get_current_user)):
             + (f" Hoy es {date.today().isoformat()}. Quien habla es la PASTORA: puede preguntarte qué hizo cualquier persona en la plataforma "
                "(usa actividad_en_la_plataforma). Primero da el resumen del día (si entró, cuántas veces, cuánto trabajó y cuánto la dejó "
                "abierta sin tocar, y qué guardó); si pide profundizar en una entrada u hora, cuéntale el minuto a minuto y lo que guardó. "
-               "Sé objetiva: di lo que muestran los datos, sin juzgar a la persona." if _is_activity_viewer(current_user) else ""),
+               "Si pide todo, usa fecha «todo». Al final da la calificación (calificacion_general y la de cada día) y menciona su trabajo asignado "
+               "(su_trabajo_asignado: formularios, consolidación, visitas). Sé objetiva: di lo que muestran los datos, sin juzgar a la persona." if _is_activity_viewer(current_user) else ""),
         "audio": {"output": {"voice": VOICE}, "input": {
             # Menos sensible al ruido: filtra el ruido del teléfono (micrófono cerca de la boca) y espera
             # a que la persona termine de verdad antes de contestar (no salta con una taza o una voz de fondo).
@@ -267,22 +268,41 @@ async def _tool(name: str, args: dict, user: dict) -> dict:
             return {"persona": people[0]["name"], "nota": "Esta persona no tiene cuenta en la plataforma, así que no puede entrar."}
         start = str(args.get("fecha") or date.today().isoformat())
         end = str(args.get("hasta") or start)
-        if not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", start) or not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", end):
+        if start == "todo":
+            end = date.today().isoformat() if end == "todo" else end
+        elif not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", start):
             start = end = date.today().isoformat()
+        if not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", end):
+            end = date.today().isoformat()
         data = await user_detail(str(acct["_id"]), start=start, end=end, current_user=user)
         if not data["items"]:
             return {"persona": people[0]["name"], "desde": start, "hasta": end, "resultado": "No entró a la plataforma en esos días."}
         dias = []
+        detallado = len(data["items"]) <= 3  # para muchos días, sin el minuto a minuto (se pide por día)
         for d in data["items"]:
             entradas = []
             for i, x in enumerate(d["sessions"], 1):
                 entradas.append({"entrada": i, "abrio": x["start"], "cerro": x["end"], "duracion_segundos": x["seconds"],
                                  "minutos_trabajando": x["active_minutes"], "minutos_sin_tocar": x["idle_minutes"],
                                  "tiempo_por_seccion": x["by_section"], "lo_que_guardo": x["actions"] or "nada",
-                                 "minuto_a_minuto": [{"de": t["from"], "a": t["to"], "seccion": t["section"], "estado": "usándola" if t["active"] else "abierta sin tocar"} for t in x["timeline"]]})
+                                 "calificacion": (x.get("rating") or {}).get("texto"),
+                                 **({"minuto_a_minuto": [{"de": t["from"], "a": t["to"], "seccion": t["section"], "estado": "usándola" if t["active"] else "abierta sin tocar"} for t in x["timeline"]]} if detallado else {})})
             dias.append({"dia": d["day"], "veces_que_entro": len(d["sessions"]) or d["visits"], "minutos_en_pantalla": d["minutes"],
-                         "minutos_sin_tocar": d.get("idle_minutes", 0), "entradas": entradas})
-        return {"persona": people[0]["name"], "desde": start, "hasta": end, "dias": dias}
+                         "minutos_sin_tocar": d.get("idle_minutes", 0), "cosas_guardadas": d.get("actions", 0),
+                         "calificacion_del_dia": (d.get("rating") or {}).get("texto"), "entradas": entradas})
+        from activity_log import rate
+        tot_idle = sum(x["minutos_sin_tocar"] for x in dias)
+        tot_min = sum(x["minutos_en_pantalla"] for x in dias)
+        tot_act = sum(x["cosas_guardadas"] for x in dias)
+        general = rate(max(0, tot_min - tot_idle), tot_idle, tot_act)
+        out = {"persona": people[0]["name"], "desde": data["start"], "hasta": data["end"], "dias_que_entro": len(dias),
+               "calificacion_general": general["texto"], "nota": "La calificación mide el uso de la plataforma (activo y lo guardado), no a la persona. Los datos empiezan desde que se activó la medición.",
+               "dias": dias}
+        try:
+            out["su_trabajo_asignado"] = await work_summary(people[0]["person_id"], user)
+        except Exception:  # noqa: BLE001
+            pass
+        return out
     return {"error": "Herramienta desconocida"}
 
 

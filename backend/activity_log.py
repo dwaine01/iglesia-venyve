@@ -250,6 +250,19 @@ async def summary(days: int = 7, current_user: dict = Depends(get_current_user))
     }
 
 
+def rate(active_minutes: int, idle_minutes: int, actions: int) -> dict:
+    """Calificación objetiva del uso (no de la persona): cuánto trabajó en pantalla y si guardó algo."""
+    total = active_minutes + idle_minutes
+    ratio = (active_minutes / total) if total else 0
+    if total == 0 and actions == 0:
+        return {"nivel": "sin_datos", "texto": "Sin datos suficientes"}
+    if actions > 0 and (ratio >= 0.6 or active_minutes >= 15):
+        return {"nivel": "bueno", "texto": "Trabajó: estuvo activa y guardó trabajo"}
+    if actions > 0 or ratio >= 0.4:
+        return {"nivel": "parcial", "texto": "Trabajo parcial: algo de actividad" + ("" if actions else ", sin guardar nada")}
+    return {"nivel": "bajo", "texto": "Casi no trabajó: la tuvo abierta sin tocar y no guardó nada"}
+
+
 def session_view(x: dict) -> dict:
     """Una entrada: cuánto duró, cuánto estuvo activo y cuánto la dejó abierta sin tocar, el tiempo por
     sección, lo que guardó y la línea de tiempo (tramos seguidos en la misma sección y estado)."""
@@ -281,6 +294,7 @@ def session_view(x: dict) -> dict:
         "by_section": sorted(by_section.values(), key=lambda b: -b["minutes"]),
         "actions": [{"at": _local(a.get("t")), "label": a.get("label")} for a in (x.get("actions") or [])][:60],
         "timeline": timeline[:80], "detailed": bool(ticks),
+        "rating": rate(max(0, minutes - idle), idle, len(x.get("actions") or [])) if ticks else None,
     }
 
 
@@ -290,6 +304,9 @@ async def user_detail(user_id: str, days: int = 30, start: Optional[str] = None,
     if not is_viewer(current_user):
         raise HTTPException(status_code=403, detail="Solo la pastora ve la actividad de la plataforma")
     days = max(1, min(days, 90))
+    if start == "todo":
+        first = await db.activity_daily.find_one({"user_id": user_id}, {"day": 1}, sort=[("day", 1)])
+        start = (first or {}).get("day") or datetime.now(TZ).date().isoformat()
     if not (start and re.fullmatch(r"\d{4}-\d{2}-\d{2}", start)):
         start = (datetime.now(TZ).date() - timedelta(days=days - 1)).isoformat()
     if not (end and re.fullmatch(r"\d{4}-\d{2}-\d{2}", end)):
@@ -300,6 +317,7 @@ async def user_detail(user_id: str, days: int = 30, start: Optional[str] = None,
                     "minutes": d.get("minutes", 0), "visits": d.get("visits", 0),
                     "sections": [{"name": k, "minutes": v} for k, v in sorted((d.get("sections") or {}).items(), key=lambda kv: -kv[1])],
                     "idle_minutes": d.get("idle_minutes", 0), "actions": d.get("actions", 0),
+                    "rating": rate(max(0, d.get("minutes", 0) - d.get("idle_minutes", 0)), d.get("idle_minutes", 0), d.get("actions", 0)),
                     "sessions": sorted([session_view(x) for x in (d.get("sessions") or [])], key=lambda x: x["start"] or "")})
     return {"user_id": user_id, "start": start, "end": end, "items": out,
             "totals": {"days": len(out), "visits": sum(len(x["sessions"]) or x["visits"] for x in out), "minutes": sum(x["minutes"] for x in out)}}

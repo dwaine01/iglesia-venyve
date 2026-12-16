@@ -50,6 +50,12 @@ function DayBars({ series }) {
   </div>;
 }
 
+const RATE = { bueno: ['#067a19', '#e7f7ea'], parcial: ['#8a5a00', '#fff4d6'], bajo: ['#b42324', '#fdeaea'], sin_datos: ['#3d4a63', '#eef1f6'] };
+function RatingBadge({ r }) {
+  if (!r) return null;
+  const [fg, bg] = RATE[r.nivel] || RATE.sin_datos;
+  return <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: fg, background: bg }}>{r.texto}</span>;
+}
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function weekRange(offset = 0) {
   const t = new Date(); t.setHours(0, 0, 0, 0);
@@ -67,6 +73,7 @@ function SessionCard({ n, x }) {
   return <li className={`rounded-xl border p-3 text-xs ${lazy ? 'border-red-200 bg-red-50/60' : 'border-[#E8E5DE] bg-[#FFFDF8]'}`}>
     <button type="button" onClick={() => setOpen(!open)} className="w-full text-left">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-bold text-[#101D36]">Entrada {n}</span><span className="rounded-full bg-[#101D36] px-2 py-0.5 font-semibold text-white">{dur(x.seconds)}</span>{lazy && <span className="rounded-full bg-[#b42324] px-2 py-0.5 font-semibold text-white">Abierta sin hacer nada</span>}</p>
+      {x.rating && <p className="mt-1"><RatingBadge r={x.rating} /></p>}
       <p className="mt-0.5 text-slate-600">Abrió <b>{clockSec(x.start)}</b> · cerró <b>{clockSec(x.end)}</b></p>
       {x.detailed && <div className="mt-2">
         <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="bg-[#0aac23]" style={{ width: `${100 - idlePct}%` }} /><div className="bg-[#dc3c3d]/70" style={{ width: `${idlePct}%` }} /></div>
@@ -93,7 +100,7 @@ function PersonRow({ p, open, onToggle }) {
   const [detail, setDetail] = useState(null);
   useEffect(() => {
     if (!open) return;
-    const [start, end] = range === 'week' ? weekRange(0) : range === 'last' ? weekRange(1) : range === 'day' ? [day, day] : [iso(new Date(Date.now() - 29 * 86400000)), iso(new Date())];
+    const [start, end] = range === 'week' ? weekRange(0) : range === 'last' ? weekRange(1) : range === 'day' ? [day, day] : range === 'all' ? ['todo', iso(new Date())] : [iso(new Date(Date.now() - 29 * 86400000)), iso(new Date())];
     setDetail(null);
     axios.get(`${API}/api/activity/user/${p.user_id}`, { ...getAuthHeaders(), params: { start, end } }).then((r) => setDetail(r.data)).catch(() => setDetail({ items: [], totals: { days: 0, visits: 0, minutes: 0 } }));
   }, [open, range, day, API, getAuthHeaders, p.user_id]);
@@ -109,7 +116,7 @@ function PersonRow({ p, open, onToggle }) {
       {open ? <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
     </button>
     {open && <div className="space-y-2 bg-[#FBF9F4] px-3 pb-3 pt-2" data-testid="activity-person-detail">
-      <div className="flex flex-wrap items-center gap-1.5">{chip('week', 'Esta semana')}{chip('last', 'Semana pasada')}{chip('30', '30 días')}{chip('day', 'Un día')}
+      <div className="flex flex-wrap items-center gap-1.5">{chip('week', 'Esta semana')}{chip('last', 'Semana pasada')}{chip('30', '30 días')}{chip('all', 'Todo')}{chip('day', 'Un día')}
         {range === 'day' && <input type="date" value={day} max={iso(new Date())} onChange={(e) => e.target.value && setDay(e.target.value)} className="min-h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm" />}</div>
       <div className="rounded-xl bg-white p-3 text-xs"><p className="font-semibold text-[#101D36]">Desde que tiene acceso</p><HistoryLine h={p.history} /></div>
       {!detail ? <Loader2 className="mx-auto h-5 w-5 animate-spin text-slate-400" /> : <>
@@ -121,6 +128,7 @@ function PersonRow({ p, open, onToggle }) {
         {!detail.items.length ? <p className="rounded-xl bg-white p-3 text-sm text-slate-500">No entró en este periodo.</p>
           : detail.items.map((d) => <div key={d.day} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm">
             <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-[#101D36]"><span className="capitalize">{dayLabel(d.day)} · {d.day.slice(5).split('-').reverse().join('/')}</span><span>{d.sessions?.length || d.visits} {(d.sessions?.length || d.visits) === 1 ? 'entrada' : 'entradas'} · {fmtMin(d.minutes)}</span></p>
+            {d.rating && d.rating.nivel !== 'sin_datos' && <p className="mt-1"><RatingBadge r={d.rating} /></p>}
             {d.sessions?.length > 0 ? <ol className="mt-2 space-y-2">{d.sessions.map((x, i) => <SessionCard key={i} n={i + 1} x={x} />)}</ol> : <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)}</p>}
           </div>)}
       </>}
