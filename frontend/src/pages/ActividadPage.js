@@ -110,7 +110,7 @@ function SessionCard({ n, x }) {
     {/* Una sola línea: hora, cuánto duró y si trabajó. Se toca para ver más. */}
     <button type="button" onClick={() => setOpen(!open)} className="flex min-h-12 w-full items-center gap-2 px-3 py-2 text-left">
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
-      <span className="min-w-0 flex-1 text-[13px] text-slate-700"><b className="text-[#101D36]">{n}.</b> {clock(x.start)} · <b>{dur(x.seconds)}</b>{x.detailed ? <> · {x.actions.length ? <span className="font-semibold text-[#067a19]">guardó {x.actions.length}</span> : <span className="text-[#b42324]">no guardó nada</span>}</> : ''}</span>
+      <span className="min-w-0 flex-1 text-[13px] text-slate-700"><b className="text-[#101D36]">{n}.</b> {clock(x.start)} · <b>{dur(x.seconds)}</b>{x.device ? <span className="text-slate-500"> · {x.device.startsWith('Celular') ? '📱' : x.device === 'Tableta' ? '📱' : '💻'} {x.device}</span> : ''}{x.detailed ? <> · {x.actions.length ? <span className="font-semibold text-[#067a19]">guardó {x.actions.length}</span> : <span className="text-[#b42324]">no guardó nada</span>}</> : ''}</span>
       <span className="shrink-0 text-[11px] font-semibold text-[#7A5F22]">{open ? '▲' : 'ver ▼'}</span>
     </button>
     {open && <div className="space-y-2 border-t border-slate-100 px-3 pb-3 pt-2">

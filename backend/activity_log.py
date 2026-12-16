@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from server import db, get_current_user
@@ -51,8 +51,22 @@ def _aware(dt):
     return dt.replace(tzinfo=timezone.utc) if dt is not None and dt.tzinfo is None else dt
 
 
+def device_of(ua: str) -> str:
+    """De dónde entró: celular (iPhone/Android), tableta o computadora."""
+    u = (ua or "").lower()
+    if "ipad" in u or ("tablet" in u) or ("android" in u and "mobile" not in u):
+        return "Tableta"
+    if "iphone" in u:
+        return "Celular (iPhone)"
+    if "android" in u:
+        return "Celular (Android)"
+    if "mobile" in u:
+        return "Celular"
+    return "Computadora"
+
+
 @router.post("/ping")
-async def ping(payload: Ping, current_user: dict = Depends(get_current_user)):
+async def ping(payload: Ping, request: Request, current_user: dict = Depends(get_current_user)):
     """open: abrió (o volvió a) la aplicación · ping: sigue con ella en pantalla (cada minuto) ·
     close: la cerró o la mandó al fondo. Cada apertura es una «entrada» con su hora exacta de inicio y de cierre."""
     user_id = uid(current_user)
@@ -85,7 +99,8 @@ async def ping(payload: Ping, current_user: dict = Depends(get_current_user)):
     if idx is None:
         if payload.event == "close":
             return {"ok": True}
-        update["$push"] = {"sessions": {"sid": sid, "start": now, "end": now, "minutes": 0, "sections": [section], "path": [{"t": now, "s": section}]}}
+        update["$push"] = {"sessions": {"sid": sid, "start": now, "end": now, "minutes": 0, "sections": [section], "path": [{"t": now, "s": section}],
+                                         "device": device_of(request.headers.get("user-agent", ""))}}
         update["$inc"]["visits"] = 1
         idx = len(sessions)
         counted_idx = None
@@ -321,7 +336,7 @@ def session_view(x: dict) -> dict:
         idle_by = {b["name"]: b["idle"] for b in by_section.values()}
         by_section = {k: {"name": k, "seconds": v, "minutes": round(v / 60), "idle": idle_by.get(k, 0)} for k, v in per.items()}
     return {
-        "start": _local(x.get("start")), "end": _local(x.get("end")),
+        "start": _local(x.get("start")), "end": _local(x.get("end")), "device": x.get("device"),
         "seconds": int((_aware(x.get("end")) - _aware(x.get("start"))).total_seconds()) if x.get("start") and x.get("end") else 0,
         "minutes": minutes, "idle_minutes": idle, "active_minutes": max(0, minutes - idle),
         "sections": (x.get("sections") or [])[:8],
@@ -389,7 +404,7 @@ async def connection_report(start: Optional[str] = None, end: Optional[str] = No
             if v["seconds"] < 30 and not v["actions"]:
                 continue  # entradas de unos segundos (recargas, un vistazo): no se listan
             entries.append({"persona": name, "dia": d["day"], "entro": v["start"], "salio": v["end"], "segundos": v["seconds"], "minutos_trabajando": v["active_minutes"],
-                            "minutos_sin_tocar": v["idle_minutes"], "cosas_guardadas": len(v["actions"]), "secciones": " → ".join(r["section"] for r in v["route"]) or ", ".join(v["sections"]),
+                            "minutos_sin_tocar": v["idle_minutes"], "cosas_guardadas": len(v["actions"]), "secciones": " → ".join(r["section"] for r in v["route"]) or ", ".join(v["sections"]), "dispositivo": v.get("device") or "",
                             "calificacion": (v.get("rating") or {}).get("texto") or ""})
     rows = []
     for uid_, u in users.items():
@@ -405,9 +420,9 @@ async def connection_report(start: Optional[str] = None, end: Optional[str] = No
         buf = _io.StringIO()
         buf.write("﻿")
         w = _csv.writer(buf)
-        w.writerow(["Persona", "Día", "Entró", "Salió", "Duración (min)", "Trabajando (min)", "Sin tocar (min)", "Cosas guardadas", "Recorrido", "Calificación"])
+        w.writerow(["Persona", "Día", "Dispositivo", "Entró", "Salió", "Duración (min)", "Trabajando (min)", "Sin tocar (min)", "Cosas guardadas", "Recorrido", "Calificación"])
         for e in entries:
-            w.writerow([e["persona"], e["dia"], (e["entro"] or "")[11:19], (e["salio"] or "")[11:19], round(e["segundos"] / 60, 1), e["minutos_trabajando"], e["minutos_sin_tocar"], e["cosas_guardadas"], e["secciones"], e["calificacion"]])
+            w.writerow([e["persona"], e["dia"], e["dispositivo"], (e["entro"] or "")[11:19], (e["salio"] or "")[11:19], round(e["segundos"] / 60, 1), e["minutos_trabajando"], e["minutos_sin_tocar"], e["cosas_guardadas"], e["secciones"], e["calificacion"]])
         return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="conexion_{start}_a_{end}.csv"'})
     return {"start": start, "end": end, "people": rows, "entries": entries[:3000],
             "totals": {"conectados": sum(1 for r in rows if r["veces"]), "sin_entrar": sum(1 for r in rows if not r["veces"]), "minutos": sum(r["minutos"] for r in rows)}}

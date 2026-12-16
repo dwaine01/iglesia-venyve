@@ -95,9 +95,9 @@ function ConnectionReport() {
       <section className="overflow-x-auto rounded-2xl border border-[#E8E5DE] bg-white">
         <p className="px-4 py-3 font-semibold text-[#101D36]">Detalle de cada entrada ({data.entries.length})</p>
         <table className="w-full min-w-[900px] text-left text-[12px]">
-          <thead className="bg-[#F3F1EC] text-[11px] uppercase text-slate-600"><tr><th className="px-2 py-2">Persona</th><th className="px-2 py-2">Día</th><th className="px-2 py-2">Entró</th><th className="px-2 py-2">Salió</th><th className="px-2 py-2">Duró</th><th className="px-2 py-2">Trabajando / sin tocar</th><th className="px-2 py-2">Guardó</th><th className="px-2 py-2">Recorrido</th></tr></thead>
-          <tbody>{data.entries.map((e, i) => <tr key={i} className="border-t border-slate-100"><td className="px-2 py-1">{e.persona}</td><td className="px-2 py-1">{fmt(e.dia)}</td><td className="px-2 py-1">{hora(e.entro)}</td><td className="px-2 py-1">{hora(e.salio)}</td><td className="px-2 py-1">{dur(e.segundos)}</td><td className="px-2 py-1">{e.minutos_trabajando} / {e.minutos_sin_tocar} min</td><td className="px-2 py-1">{e.cosas_guardadas}</td><td className="px-2 py-1">{e.secciones}</td></tr>)}
-            {!data.entries.length && <tr><td colSpan={8} className="px-3 py-4 text-slate-500">Nadie se conectó en esas fechas.</td></tr>}</tbody>
+          <thead className="bg-[#F3F1EC] text-[11px] uppercase text-slate-600"><tr><th className="px-2 py-2">Persona</th><th className="px-2 py-2">Día</th><th className="px-2 py-2">Desde</th><th className="px-2 py-2">Entró</th><th className="px-2 py-2">Salió</th><th className="px-2 py-2">Duró</th><th className="px-2 py-2">Trabajando / sin tocar</th><th className="px-2 py-2">Guardó</th><th className="px-2 py-2">Recorrido</th></tr></thead>
+          <tbody>{data.entries.map((e, i) => <tr key={i} className="border-t border-slate-100"><td className="px-2 py-1">{e.persona}</td><td className="px-2 py-1">{fmt(e.dia)}</td><td className="px-2 py-1">{e.dispositivo || '—'}</td><td className="px-2 py-1">{hora(e.entro)}</td><td className="px-2 py-1">{hora(e.salio)}</td><td className="px-2 py-1">{dur(e.segundos)}</td><td className="px-2 py-1">{e.minutos_trabajando} / {e.minutos_sin_tocar} min</td><td className="px-2 py-1">{e.cosas_guardadas}</td><td className="px-2 py-1">{e.secciones}</td></tr>)}
+            {!data.entries.length && <tr><td colSpan={9} className="px-3 py-4 text-slate-500">Nadie se conectó en esas fechas.</td></tr>}</tbody>
         </table>
       </section>
     </>}
