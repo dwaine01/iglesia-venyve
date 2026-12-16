@@ -26,6 +26,7 @@ import { RadioProvider } from '../context/RadioContext';
 import { RadioBanner, RadioPTT } from './invasions/RadioDock';
 import { LiveVoiceFloating, LiveVoiceProvider } from './help/LiveVoice';
 import { installActivityTracker, takeActivity } from '../lib/activityTracker';
+import PushNudge from './PushNudge';
 import { ContextGuideButton } from './guides/ContextGuideButton';
 import { FloatingLibraryScanButton } from './library/FloatingLibraryScanButton';
 import { resolveRouteGuide } from './guides/guideRouteMap';
@@ -756,6 +757,7 @@ export default function AppLayout() {
         </div>
 
         {/* Radio global: quién habla / activar audio, en cualquier pantalla. */}
+        <PushNudge />
         <RadioBanner />
         <div className={`min-h-0 flex-1 ${isMapRoute ? 'overflow-hidden' : 'overflow-y-auto'}`} data-testid="app-page-scroll-container">
           {location.state?.fromChurch && location.pathname !== '/mi-iglesia' && (

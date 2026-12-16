@@ -896,6 +896,8 @@ async def startup():
     app.state.one_time_fixes = _asyncio_fix.create_task(_one_time_fixes())
     from church_calendar import reminder_loop as _calendar_reminders
     app.state.calendar_reminders = _asyncio_fix.create_task(_calendar_reminders())
+    from reminders import reminder_loop as _pending_reminders
+    app.state.pending_reminders = _asyncio_fix.create_task(_pending_reminders())
     await ensure_front_group_work_indexes()
     await ensure_front_group_routing_indexes()
     await ensure_front_group_duty_indexes()

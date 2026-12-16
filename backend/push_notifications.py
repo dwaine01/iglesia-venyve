@@ -32,13 +32,39 @@ def _webpush():
         return None, None
 
 
+_generated: dict = {}  # llaves VAPID creadas por el propio servidor (guardadas en la base, nunca en el código)
+
+
 def push_settings() -> dict:
+    """Encendido por defecto. Las llaves salen de Railway si están; si no, el servidor crea las suyas una vez."""
+    switch = (os.environ.get("PUSH_NOTIFICATIONS_ENABLED") or "true").strip().lower() != "false"
     return {
-        "switch": (os.environ.get("PUSH_NOTIFICATIONS_ENABLED") or "").strip().lower() == "true",
-        "public_key": os.environ.get("VAPID_PUBLIC_KEY") or None,
-        "private_key": os.environ.get("VAPID_PRIVATE_KEY") or None,
-        "subject": os.environ.get("VAPID_SUBJECT") or None,
+        "switch": switch,
+        "public_key": os.environ.get("VAPID_PUBLIC_KEY") or _generated.get("public_key"),
+        "private_key": os.environ.get("VAPID_PRIVATE_KEY") or _generated.get("private_key"),
+        "subject": os.environ.get("VAPID_SUBJECT") or _generated.get("subject") or "mailto:admin@iglesiavenyve.org",
     }
+
+
+async def ensure_vapid_keys() -> None:
+    """Crea (una sola vez) el par de llaves para avisos push y lo guarda en la base."""
+    if os.environ.get("VAPID_PUBLIC_KEY") and os.environ.get("VAPID_PRIVATE_KEY"):
+        return
+    doc = await db.app_settings.find_one({"_id": "vapid_keys"})
+    if not doc:
+        import base64
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        key = ec.generate_private_key(ec.SECP256R1())
+        raw_private = key.private_numbers().private_value.to_bytes(32, "big")
+        raw_public = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")  # noqa: E731
+        doc = {"_id": "vapid_keys", "public_key": b64(raw_public), "private_key": b64(raw_private), "subject": "mailto:admin@iglesiavenyve.org", "created_at": utc_now()}
+        try:
+            await db.app_settings.insert_one(doc)
+        except Exception:  # noqa: BLE001 — otro proceso las creó primero
+            doc = await db.app_settings.find_one({"_id": "vapid_keys"})
+    _generated.update({k: doc.get(k) for k in ("public_key", "private_key", "subject")})
 
 
 def push_enabled() -> bool:
@@ -82,12 +108,16 @@ async def unsubscribe(payload: SubscriptionInput, current_user: dict = Depends(g
     return {"subscribed": False}
 
 
-async def _send(user_ids: list[str], title: str, message: str, link: Optional[str]) -> None:
+async def _send(user_ids: list[str], title: str, message: str, link: Optional[str], urgent: bool = False) -> None:
     webpush, web_push_exception = _webpush()
     settings = push_settings()
-    body = json.dumps({"title": title, "body": message, "url": link or "/"})
+    badges: dict[str, int] = {}
     async for subscription in db.push_subscriptions.find({"user_id": {"$in": user_ids}}):
         info = {"endpoint": subscription["endpoint"], "keys": subscription["keys"]}
+        uid = subscription.get("user_id")
+        if uid not in badges:  # el número rojo sobre el ícono: avisos sin leer
+            badges[uid] = await db.portal_notifications.count_documents({"recipient_user_id": uid, "read_at": None})
+        body = json.dumps({"title": title, "body": message, "url": link or "/", "badge": badges[uid], "urgent": bool(urgent)})
         try:
             await asyncio.to_thread(webpush, subscription_info=info, data=body, vapid_private_key=settings["private_key"], vapid_claims={"sub": settings["subject"]})
         except web_push_exception as error:  # suscripción vencida: se borra
@@ -103,12 +133,12 @@ async def _send(user_ids: list[str], title: str, message: str, link: Optional[st
 _tasks: set = set()
 
 
-def send_push_background(user_ids: list[str], title: str, message: str, link: Optional[str]) -> None:
+def send_push_background(user_ids: list[str], title: str, message: str, link: Optional[str], urgent: bool = False) -> None:
     """Se llama al crear avisos del portal; no hace nada si el push está apagado."""
     if not user_ids or not push_enabled():
         return
     try:
-        task = asyncio.get_running_loop().create_task(_send(user_ids, title, message, link))
+        task = asyncio.get_running_loop().create_task(_send(user_ids, title, message, link, urgent))
     except RuntimeError:
         return
     _tasks.add(task)
@@ -116,5 +146,6 @@ def send_push_background(user_ids: list[str], title: str, message: str, link: Op
 
 
 async def ensure_indexes() -> None:
+    await ensure_vapid_keys()
     await db.push_subscriptions.create_index("endpoint", unique=True)
     await db.push_subscriptions.create_index("user_id")

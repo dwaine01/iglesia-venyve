@@ -18,7 +18,7 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-async def notify_users(user_ids: list[str], notification_type: str, title: str, message: str, link: Optional[str] = None, ref: Optional[dict] = None) -> int:
+async def notify_users(user_ids: list[str], notification_type: str, title: str, message: str, link: Optional[str] = None, ref: Optional[dict] = None, urgent: bool = False) -> int:
     """Crea un aviso por destinatario (sin duplicar destinatarios)."""
     recipients = sorted({item for item in user_ids if item})
     if not recipients:
@@ -30,17 +30,17 @@ async def notify_users(user_ids: list[str], notification_type: str, title: str, 
     } for recipient in recipients])
     # Push al celular: solo si el dueño lo activó (ver push_notifications.py).
     from push_notifications import send_push_background
-    send_push_background(recipients, title, message, link)
+    send_push_background(recipients, title, message, link, urgent)
     return len(recipients)
 
 
-async def notify_persons(person_ids: list[str], notification_type: str, title: str, message: str, link: Optional[str] = None, ref: Optional[dict] = None) -> int:
+async def notify_persons(person_ids: list[str], notification_type: str, title: str, message: str, link: Optional[str] = None, ref: Optional[dict] = None, urgent: bool = False) -> int:
     """Igual que notify_users, resolviendo las cuentas activas de esas Personas."""
     ids = [item for item in person_ids if item]
     if not ids:
         return 0
     users = await db.users.find({"person_id": {"$in": ids}, "is_active": {"$ne": False}}, {"_id": 1}).to_list(5000)
-    return await notify_users([str(item["_id"]) for item in users], notification_type, title, message, link, ref)
+    return await notify_users([str(item["_id"]) for item in users], notification_type, title, message, link, ref, urgent)
 
 
 def serialize(item: dict) -> dict:

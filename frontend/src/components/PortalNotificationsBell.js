@@ -12,6 +12,8 @@ export default function PortalNotificationsBell() {
   const { API, getAuthHeaders, user } = useAuth();
   const navigate = useNavigate();
   const [data, setData] = useState({ items: [], unread: 0 });
+  // El número rojo sobre el ícono de la app en el celular (donde el teléfono lo permite).
+  useEffect(() => { try { if (navigator.setAppBadge) { if (data.unread > 0) navigator.setAppBadge(data.unread).catch(() => {}); else navigator.clearAppBadge().catch(() => {}); } } catch { /* sin soporte */ } }, [data.unread]);
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const [push, setPush] = useState({ enabled: false, public_key: null, done: false });

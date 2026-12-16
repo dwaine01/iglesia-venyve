@@ -33,3 +33,4 @@ starlette==0.37.2
 typing_extensions==4.16.0
 uvicorn==0.27.1
 websockets==12.0
+pywebpush>=1.14.0,<3

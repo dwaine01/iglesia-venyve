@@ -3,7 +3,15 @@
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (error) { data = { title: 'Ven y Ve 360', body: event.data && event.data.text() }; }
-  event.waitUntil(self.registration.showNotification(data.title || 'Ven y Ve 360', { body: data.body || '', data: { url: data.url || '/' } }));
+  // El número sobre el ícono (avisos sin leer) y un aviso que vibra fuerte y se queda en pantalla hasta tocarlo.
+  const badge = Number(data.badge || 0);
+  const setBadge = (self.navigator && self.navigator.setAppBadge) ? (badge > 0 ? self.navigator.setAppBadge(badge) : self.navigator.clearAppBadge()).catch(() => {}) : Promise.resolve();
+  event.waitUntil(Promise.all([setBadge, self.registration.showNotification(data.title || 'Ven y Ve 360', {
+    body: data.body || '', data: { url: data.url || '/' },
+    icon: '/logo-iglesia.png', badge: '/logo-iglesia.png',
+    vibrate: data.urgent ? [500, 150, 500, 150, 500, 150, 900] : [300, 120, 300, 120, 600],
+    requireInteraction: true, renotify: true, tag: data.urgent ? 'urgente' : `aviso-${Date.now()}`, silent: false,
+  })]));
 });
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
