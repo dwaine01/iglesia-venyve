@@ -111,7 +111,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     return [
       { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia' },
       { to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', testId: 'nav-mi-inicio' },
-      { to: '/resolver-hoy', icon: ClipboardCheck, label: 'Asuntos para resolver hoy', testId: 'nav-resolve-today' },
+      { to: '/resolver-hoy', icon: ClipboardCheck, label: '¿Cómo va la coordinación general?', testId: 'nav-resolve-today' },
       { to: '/calendario', icon: CalendarDays, label: 'Calendario 360', testId: 'nav-calendar' },
       hub('supervision', Gauge, 'Supervisión'),
       hub('estructura', IdCard, 'Personas y estructura'),

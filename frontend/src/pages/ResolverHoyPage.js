@@ -119,8 +119,8 @@ export default function ResolverHoyPage() {
 
   return <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-5 pb-24" data-testid="resolve-today-page">
     <header className="rounded-2xl bg-gradient-to-br from-[#101D36] to-[#24365c] p-5 text-white">
-      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#E9C77B]"><ClipboardCheck className="h-4 w-4" />Coordinación general</p>
-      <h1 className="mt-1 font-['Spectral'] text-2xl font-bold">Asuntos para resolver hoy</h1>
+      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#E9C77B]"><ClipboardCheck className="h-4 w-4" />{readOnly ? 'Solo la pastora' : 'Coordinación general'}</p>
+      <h1 className="mt-1 font-['Spectral'] text-2xl font-bold">{readOnly ? '¿Cómo va la coordinación general?' : 'Asuntos para resolver hoy'}</h1>
       <p className="mt-1 text-sm text-white/75">Acompaña a cada persona hasta que se ponga al día. Lo que hagas queda anotado y la pastora se entera.</p>
       {data && <div className={`mt-3 grid gap-2 text-center ${data.show_profiles ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <div className="rounded-xl bg-white/10 p-2"><p className="text-2xl font-bold">{pendingBehind}</p><p className="text-[11px] text-white/70">personas por atender</p></div>
