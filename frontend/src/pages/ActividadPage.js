@@ -10,11 +10,6 @@ const PERIODS = [[1, 'Hoy'], [7, '7 días'], [30, '30 días'], [90, '90 días']]
 const DAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 
 const fmtMin = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
-/* Lo que pasó en la entrada, en orden: a qué pantalla fue y qué guardó, con la hora. */
-function story(x) {
-  const items = [...(x.route || []).map((r, i) => ({ at: r.at, kind: 'nav', text: `${i === 0 ? 'Entró a' : 'Pasó a'} «${r.section}»`, extra: r.seconds ? `estuvo ${dur(r.seconds)}` : '' })), ...(x.actions || []).map((a) => ({ at: a.at, kind: 'act', text: a.label }))];
-  return items.sort((a, b) => new Date(a.at) - new Date(b.at));
-}
 function ago(iso) {
   if (!iso) return 'Nunca ha entrado';
   const d = new Date(iso); const mins = Math.round((Date.now() - d) / 60000);
@@ -83,31 +78,57 @@ function dur(sec) {
   return `${h} ${h === 1 ? 'hora' : 'horas'}${m ? ` y ${m} ${m === 1 ? 'minuto' : 'minutos'}` : ''}`;
 }
 
+/* Lo que hizo, agrupado por hora: «8 de la noche: Formularios 25 min, Consolidación 10 min · guardó 2». */
+function byHour(x) {
+  const hours = new Map();
+  const key = (iso) => { const d = new Date(iso); return d.getHours(); };
+  (x.route || []).forEach((r) => {
+    if (!r.at) return;
+    const h = key(r.at);
+    const e = hours.get(h) || { h, places: new Map(), saved: [] };
+    e.places.set(r.section, (e.places.get(r.section) || 0) + (r.seconds || 0));
+    hours.set(h, e);
+  });
+  (x.actions || []).forEach((a) => {
+    if (!a.at) return;
+    const h = key(a.at);
+    const e = hours.get(h) || { h, places: new Map(), saved: [] };
+    e.saved.push(a.label);
+    hours.set(h, e);
+  });
+  return [...hours.values()].sort((m, n) => m.h - n.h);
+}
+const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? 'de la mañana' : h < 19 ? 'de la tarde' : 'de la noche'}`;
+
 function SessionCard({ n, x }) {
   const [open, setOpen] = useState(false);
+  const [onlySaved, setOnlySaved] = useState(true);
   const idlePct = x.minutes ? Math.round((x.idle_minutes / x.minutes) * 100) : 0;
   const lazy = x.detailed && x.minutes >= 5 && idlePct >= 70 && !x.actions.length;
-  return <li className={`rounded-xl border p-3 text-xs ${lazy ? 'border-red-200 bg-red-50/60' : 'border-[#E8E5DE] bg-[#FFFDF8]'}`}>
-    <button type="button" onClick={() => setOpen(!open)} className="w-full text-left">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-bold text-[#101D36]">Entrada {n}</span><span className="rounded-full bg-[#101D36] px-2 py-0.5 font-semibold text-white">{dur(x.seconds)}</span>{lazy && <span className="rounded-full bg-[#b42324] px-2 py-0.5 font-semibold text-white">Abierta sin hacer nada</span>}</p>
-      {x.rating && <p className="mt-1"><RatingBadge r={x.rating} /></p>}
-      <p className="mt-0.5 text-[13px] text-slate-700">Entró a las <b>{clock(x.start)}</b> y salió a las <b>{clock(x.end)}</b>. <b>Duró {dur(x.seconds)}</b>.</p>
-      {x.detailed && <div className="mt-2">
-        <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="bg-[#0aac23]" style={{ width: `${100 - idlePct}%` }} /><div className="bg-[#dc3c3d]/70" style={{ width: `${idlePct}%` }} /></div>
-        <p className="mt-1 text-slate-600"><span className="font-semibold text-[#067a19]">Trabajando {fmtMin(x.active_minutes)}</span> · <span className="font-semibold text-[#b42324]">Sin tocar nada {fmtMin(x.idle_minutes)}</span> · {x.actions.length ? `${x.actions.length} ${x.actions.length === 1 ? 'cosa guardada' : 'cosas guardadas'}` : 'no guardó nada'}</p>
-      </div>}
-      <p className="mt-1 font-semibold text-[#7A5F22]">{open ? 'Ocultar detalle ▲' : 'Ver qué hizo ▼'}</p>
+  const dot = x.rating?.nivel === 'bueno' ? 'bg-[#0aac23]' : x.rating?.nivel === 'parcial' ? 'bg-[#fbb315]' : x.rating?.nivel === 'bajo' ? 'bg-[#dc3c3d]' : 'bg-slate-300';
+  return <li className={`rounded-xl border text-xs ${lazy ? 'border-red-200 bg-red-50/60' : 'border-[#E8E5DE] bg-[#FFFDF8]'}`}>
+    {/* Una sola línea: hora, cuánto duró y si trabajó. Se toca para ver más. */}
+    <button type="button" onClick={() => setOpen(!open)} className="flex min-h-12 w-full items-center gap-2 px-3 py-2 text-left">
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
+      <span className="min-w-0 flex-1 text-[13px] text-slate-700"><b className="text-[#101D36]">{n}.</b> {clock(x.start)} · <b>{dur(x.seconds)}</b>{x.detailed ? <> · {x.actions.length ? <span className="font-semibold text-[#067a19]">guardó {x.actions.length}</span> : <span className="text-[#b42324]">no guardó nada</span>}</> : ''}</span>
+      <span className="shrink-0 text-[11px] font-semibold text-[#7A5F22]">{open ? '▲' : 'ver ▼'}</span>
     </button>
-    {open && <div className="mt-2 space-y-2">
-      {(x.route?.length > 0 || x.actions?.length > 0) && <div><p className="font-semibold text-[#101D36]">Lo que hizo, en orden</p>
-        <ol className="mt-1 space-y-1">{story(x).map((it, i) => <li key={i} className="flex gap-2"><span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${it.kind === 'act' ? 'bg-[#0aac23]' : 'bg-[#C8A951]'}`} /><span><span className="text-slate-500">{clock(it.at)}</span> · <span className={it.kind === 'act' ? 'font-semibold text-[#067a19]' : ''}>{it.text}</span>{it.extra ? <span className="text-slate-500"> ({it.extra})</span> : ''}</span></li>)}</ol></div>}
-      {x.by_section?.length > 0 && <div><p className="font-semibold text-[#101D36]">Tiempo por sección</p>
-        <ul className="mt-1 space-y-0.5">{x.by_section.map((b) => <li key={b.name} className="flex justify-between gap-2"><span>{b.name}</span><span className="shrink-0 text-slate-600">{b.seconds != null ? dur(b.seconds) : fmtMin(b.minutes)}{b.idle ? <span className="text-[#b42324]"> ({fmtMin(b.idle)} sin tocar)</span> : ''}</span></li>)}</ul></div>}
-      <div><p className="font-semibold text-[#101D36]">Lo que guardó</p>
-        {x.actions.length ? <ul className="mt-1 space-y-0.5">{x.actions.map((a, i) => <li key={i}><span className="text-slate-500">{clock(a.at)}</span> · {a.label}</li>)}</ul> : <p className="text-slate-500">No guardó, envió ni cambió nada en esta entrada.</p>}</div>
-      {x.timeline?.length > 0 && <div><p className="font-semibold text-[#101D36]">Minuto a minuto</p>
-        <ul className="mt-1 space-y-0.5">{x.timeline.map((t, i) => <li key={i} className="flex gap-2"><span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${t.active ? 'bg-[#0aac23]' : 'bg-[#dc3c3d]'}`} /><span><span className="text-slate-500">{clock(t.from)}–{clock(t.to)}</span> · {t.section} · {t.active ? 'usándola' : <span className="font-semibold text-[#b42324]">abierta sin tocar</span>} ({fmtMin(t.minutes)})</span></li>)}</ul></div>}
-      {!x.detailed && <p className="text-slate-500">Esta entrada es de antes del detalle minuto a minuto. Secciones: {x.sections.join(' → ')}</p>}
+    {open && <div className="space-y-2 border-t border-slate-100 px-3 pb-3 pt-2">
+      <p className="text-[13px] text-slate-700">Entró a las <b>{clock(x.start)}</b> y salió a las <b>{clock(x.end)}</b>. Duró <b>{dur(x.seconds)}</b>.{x.detailed ? <> Trabajando <b className="text-[#067a19]">{fmtMin(x.active_minutes)}</b>, sin tocar <b className="text-[#b42324]">{fmtMin(x.idle_minutes)}</b>.</> : ''}</p>
+      {x.rating && <RatingBadge r={x.rating} />}
+      {x.detailed && <div className="flex gap-1.5">
+        <button type="button" onClick={() => setOnlySaved(true)} className={`min-h-9 rounded-full px-3 font-semibold ${onlySaved ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white'}`}>Solo lo que guardó</button>
+        <button type="button" onClick={() => setOnlySaved(false)} className={`min-h-9 rounded-full px-3 font-semibold ${!onlySaved ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white'}`}>Por hora</button>
+      </div>}
+      {x.detailed && onlySaved && (x.actions.length
+        ? <ul className="space-y-0.5">{x.actions.map((a, i) => <li key={i}><span className="text-slate-500">{clock(a.at)}</span> · <span className="font-semibold text-[#067a19]">{a.label}</span></li>)}</ul>
+        : <p className="text-slate-500">No guardó, envió ni cambió nada en esta entrada.</p>)}
+      {x.detailed && !onlySaved && <ul className="space-y-1.5">{byHour(x).map((h) => <li key={h.h} className="rounded-lg bg-white p-2">
+        <p className="font-semibold text-[#101D36]">{hourLabel(h.h)}</p>
+        <p className="text-slate-700">{[...h.places.entries()].map(([name, sec]) => `${name}${sec ? ` (${dur(sec)})` : ''}`).join(' · ') || '—'}</p>
+        {h.saved.length > 0 && <p className="font-semibold text-[#067a19]">Guardó: {h.saved.join(', ')}</p>}
+      </li>)}{!byHour(x).length && <li className="text-slate-500">Sin recorrido registrado.</li>}</ul>}
+      {!x.detailed && <p className="text-slate-500">Secciones: {x.sections.join(' → ')}</p>}
     </div>}
   </li>;
 }
@@ -147,8 +168,9 @@ function PersonRow({ p, open, onToggle }) {
         {!detail.items.length ? <p className="rounded-xl bg-white p-3 text-sm text-slate-500">No entró en este periodo.</p>
           : detail.items.map((d) => <div key={d.day} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm">
             <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-[#101D36]"><span className="capitalize">{dayLabel(d.day)} · {d.day.slice(5).split('-').reverse().join('/')}</span><span>{d.sessions?.length || d.visits} {(d.sessions?.length || d.visits) === 1 ? 'entrada' : 'entradas'} · {fmtMin(d.minutes)}</span></p>
+            {d.sessions?.length > 0 && <p className="mt-1 text-[13px] text-slate-700">Entró <b>{d.sessions.length} {d.sessions.length === 1 ? 'vez' : 'veces'}</b>: {d.sessions.map((x) => dur(x.seconds)).join(', ')}. {d.minutes ? <>Trabajó <b className="text-[#067a19]">{fmtMin(Math.max(0, d.minutes - (d.idle_minutes || 0)))}</b>{d.idle_minutes ? <>, sin tocar <b className="text-[#b42324]">{fmtMin(d.idle_minutes)}</b></> : ''}. </> : ''}{d.actions ? <>Guardó <b>{d.actions}</b> {d.actions === 1 ? 'cosa' : 'cosas'}.</> : 'No guardó nada.'}</p>}
             {d.rating && d.rating.nivel !== 'sin_datos' && <p className="mt-1"><RatingBadge r={d.rating} /></p>}
-            {d.sessions?.length > 0 ? <ol className="mt-2 space-y-2">{d.sessions.map((x, i) => <SessionCard key={i} n={i + 1} x={x} />)}</ol> : <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)}</p>}
+            {d.sessions?.length > 0 ? <ol className="mt-2 space-y-1.5">{d.sessions.map((x, i) => <SessionCard key={i} n={i + 1} x={x} />)}</ol> : <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)}</p>}
           </div>)}
       </>}
     </div>}
