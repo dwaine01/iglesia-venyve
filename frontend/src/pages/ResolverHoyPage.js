@@ -70,6 +70,12 @@ function ProfileCard({ p, onChanged, readOnly }) {
     try { await axios.post(`${API}/api/resolve-today/profile-contact`, { person_id: p.person_id, kind: tryKind, note: tryNote }, getAuthHeaders()); toast.success('Intento anotado'); setTrying(false); setTryNote(''); onChanged(); }
     catch (e) { toast.error(apiErrorMessage(e, 'No se pudo anotar')); }
   };
+  const [handTo, setHandTo] = useState('consolidacion');
+  const [handNote, setHandNote] = useState('');
+  const saveHandoff = async () => {
+    try { await axios.post(`${API}/api/resolve-today/handoff`, { person_id: p.person_id, to: handTo, note: handNote }, getAuthHeaders()); toast.success('Entrega anotada'); setField(null); setHandNote(''); onChanged(); }
+    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo anotar la entrega')); }
+  };
   const save = async () => {
     try { await axios.post(`${API}/api/resolve-today/exempt`, { person_id: p.person_id, field: field.field, reason }, getAuthHeaders()); toast.success('Justificado'); setField(null); setReason(''); onChanged(); }
     catch (e) { toast.error(apiErrorMessage(e, 'Escribe por qué no se puede conseguir')); }
@@ -79,6 +85,10 @@ function ProfileCard({ p, onChanged, readOnly }) {
       <p className="font-semibold text-[#101D36]">{p.name}</p>
       <Link to={`/personas/${p.person_id}`} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl bg-[#101D36] px-3 text-sm font-semibold text-white"><IdCard className="h-4 w-4" />{readOnly ? 'Ver ficha' : 'Completar ficha'}</Link>
     </div>
+    {p.is_new && <div className="mt-1 flex flex-wrap gap-1.5 text-xs">
+      <span className="rounded-full bg-[#e7f7ea] px-3 py-1 font-semibold text-[#067a19]">Persona nueva · no necesita foto todavía</span>
+      {p.handed_to ? <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold text-slate-700">Entregada a: {p.handed_to}</span> : <span className="rounded-full bg-red-50 px-3 py-1 font-semibold text-[#b42324]">Todavía no se la entregó a nadie</span>}
+    </div>}
     <p className="mt-1 text-xs text-slate-500">{readOnly ? 'Le falta:' : 'Le falta (toca un dato si no se puede conseguir):'}</p>
     <div className="mt-1 flex flex-wrap gap-1.5">{p.missing.map((m) => readOnly ? <span key={m.field} className="rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-[#b42324]">{m.label}</span> : <button key={m.field} type="button" onClick={() => setField(m)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${field?.field === m.field ? 'bg-[#b42324] text-white' : 'bg-red-50 text-[#b42324]'}`}>{m.label}</button>)}</div>
     {p.justified?.length > 0 && <div className="mt-2 rounded-xl bg-slate-50 p-2 text-xs text-slate-600"><p className="font-semibold">Justificado:</p>{p.justified.map((j) => <p key={j.field}>• {j.label}: {j.reason} ({j.by_name})</p>)}</div>}
@@ -93,7 +103,13 @@ function ProfileCard({ p, onChanged, readOnly }) {
       <textarea value={tryNote} onChange={(e) => setTryNote(e.target.value)} rows={2} placeholder="Ej.: no contestó; dijo que manda la foto mañana" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
       <button type="button" onClick={saveTry} className="min-h-11 w-full rounded-xl bg-[#067a19] font-bold text-white">Guardar intento</button>
     </div>}
-    {field && !readOnly && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
+    {field?.field === 'traspaso' && !readOnly && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
+      <p className="text-sm font-semibold text-[#101D36]">¿A quién se la entregaste?</p>
+      <div className="flex flex-wrap gap-1.5">{[['consolidacion', 'Consolidación'], ['puerta2', 'Puerta 2'], ['grupo_frontal', 'Grupo frontal de turno'], ['otro', 'Otro']].map(([k, l]) => <button key={k} type="button" onClick={() => setHandTo(k)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${handTo === k ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white'}`}>{l}</button>)}</div>
+      <textarea value={handNote} onChange={(e) => setHandNote(e.target.value)} rows={2} placeholder="Ej.: se la pasé a la hermana Ana de consolidación" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
+      <div className="flex gap-2"><button type="button" onClick={() => setField(null)} className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white font-semibold">Cancelar</button><button type="button" onClick={saveHandoff} className="min-h-11 flex-[2] rounded-xl bg-[#067a19] font-semibold text-white">Guardar entrega</button></div>
+    </div>}
+    {field && field.field !== 'traspaso' && !readOnly && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
       <p className="text-sm font-semibold text-[#101D36]">«{field.label}» no se puede conseguir porque…</p>
       <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Ej.: investigué y no tiene teléfono; no quiso dar su dirección" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
       <div className="flex gap-2"><button type="button" onClick={() => setField(null)} className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white font-semibold">Cancelar</button><button type="button" disabled={reason.trim().length < 5} onClick={save} className="min-h-11 flex-[2] rounded-xl bg-[#101D36] font-semibold text-white disabled:opacity-50">Guardar justificación</button></div>

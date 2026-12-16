@@ -25,8 +25,12 @@ FIELDS = {
     "foto": "Foto", "telefono": "Teléfono", "direccion": "Dirección", "fecha_nacimiento": "Fecha de nacimiento",
     "genero": "Género", "estado_civil": "Estado civil", "membresia": "¿Es miembro? (membresía)", "conyuge": "Esposo/a (relación familiar)",
     "asignacion": "Célula o grupo frontal", "carne": "Carné de miembro",
+    "traspaso": "Pasarla a Consolidación o a la Puerta 2",
 }
-DONE_KINDS = {"called": "Le llamé", "wrote": "Le escribí", "reminded": "Le recordé", "resolved": "Ya lo resolvió", "justified": "Tiene justificación", "other": "Otra cosa"}
+# Persona nueva (visita o nuevo creyente): todavía no se le exige foto, membresía, carné ni célula.
+NEW_PERSON_SKIP = {"foto", "membresia", "carne", "asignacion"}
+HANDOFF_TO = {"consolidacion": "Consolidación", "puerta2": "Puerta 2", "grupo_frontal": "Grupo frontal de turno", "otro": "Otro"}
+DONE_KINDS = {"called": "Le llamé", "wrote": "Le escribí", "reminded": "Le recordé", "resolved": "Ya lo resolvió", "justified": "Tiene justificación", "handoff": "La entregó", "other": "Otra cosa"}
 
 
 def can_use(user: dict) -> bool:
@@ -207,6 +211,19 @@ async def incomplete_profiles() -> list[dict]:
         rels.add(r.get("person_a_id")); rels.add(r.get("person_b_id"))
     assigned = set(await db.cell_memberships.distinct("person_id", {"active": True})) | set(await db.front_group_assignments.distinct("person_id", {"active": True})) \
         | set(await db.cell_role_assignments.distinct("person_id", {"active": True}))
+    # Personas nuevas: vinieron por la tableta de visitas o están en Consolidación, y aún no son miembros activos.
+    new_ids = set(await db.visitor_registrations.distinct("person_id", {"person_id": {"$in": ids}, "status": "complete", "test_data": {"$ne": True}}))
+    in_consolidation = set(await db.process_enrollments.distinct("person_id", {"process_key": "consolidation", "person_id": {"$in": ids}}))
+    new_ids |= in_consolidation
+    new_ids = {i for i in new_ids if str((members.get(i) or {}).get("status") or "").lower() not in ("active", "activo", "activa")}
+    # ¿Ya se la entregaron a alguien? Consolidación, la Puerta 2 / el grupo de turno, o Pamela lo anotó.
+    handed: dict[str, str] = {i: "Consolidación" for i in in_consolidation}
+    async for v in db.visitor_registrations.find({"person_id": {"$in": list(new_ids)}, "status": "complete"}, {"_id": 0, "person_id": 1, "followup": 1, "front_duty": 1}):
+        f, d = v.get("followup") or {}, v.get("front_duty") or {}
+        if f.get("enrollment_id"): handed.setdefault(v["person_id"], "Consolidación")
+        elif f.get("assigned_person_id") or d.get("assigned_person_id") or d.get("group_id"): handed.setdefault(v["person_id"], "Puerta 2 / grupo de turno")
+    async for h in db.person_handoffs.find({"person_id": {"$in": list(new_ids)}}, {"_id": 0}).sort("at", 1):
+        handed[h["person_id"]] = f"{HANDOFF_TO.get(h.get('to'), h.get('to'))} (lo anotó {h.get('by_name') or 'coordinación'})"
     exempt: dict[str, dict] = {}
     async for x in db.person_data_exemptions.find({}, {"_id": 0}):
         exempt.setdefault(x["person_id"], {})[x["field"]] = x
@@ -225,11 +242,16 @@ async def incomplete_profiles() -> list[dict]:
         if str(p.get("estado_civil") or "").lower().startswith("casad") and pid not in rels: miss.append("conyuge")
         if pid not in assigned: miss.append("asignacion")
         if m and str(m.get("status") or "").lower() in ("active", "activo", "activa") and not m.get("card_issue_date"): miss.append("carne")
+        is_new = pid in new_ids
+        if is_new:
+            miss = [f for f in miss if f not in NEW_PERSON_SKIP]
+            if pid not in handed: miss.append("traspaso")
         justified = [{"field": f, "label": FIELDS[f], "reason": exempt[pid][f].get("reason"), "by_name": exempt[pid][f].get("by_name")} for f in miss if f in exempt.get(pid, {})]
         miss = [f for f in miss if f not in exempt.get(pid, {})]
         if miss:
             out.append({"person_id": pid, "name": " ".join(x for x in [p.get("nombre"), p.get("apellido")] if x) or "Persona",
-                        "missing": [{"field": f, "label": FIELDS[f]} for f in miss], "justified": justified})
+                        "missing": [{"field": f, "label": FIELDS[f]} for f in miss], "justified": justified,
+                        "is_new": is_new, "handed_to": handed.get(pid)})
     out.sort(key=lambda x: (-len(x["missing"]), x["name"].lower()))
     # Teléfono para llamar y el historial de intentos (llamadas, mensajes) para completar la ficha.
     ids_out = [x["person_id"] for x in out[:400]]
@@ -343,6 +365,25 @@ async def exempt(payload: Exempt, current_user: dict = Depends(get_current_user)
         "person_id": payload.person_id, "field": payload.field, "reason": payload.reason.strip(), "by_user_id": current_user.get("user_id"),
         "by_name": current_user.get("nombre") or current_user.get("name"), "at": datetime.now(timezone.utc)}}, upsert=True)
     await _log(current_user, payload.person_id, "justified", f"{FIELDS[payload.field]}: {payload.reason.strip()}", "profile", False, payload.field)
+    return {"ok": True}
+
+
+class Handoff(BaseModel):
+    person_id: str = Field(..., max_length=40)
+    to: str = Field(..., max_length=30)
+    note: str = Field("", max_length=600)
+
+
+@router.post("/handoff")
+async def handoff(payload: Handoff, current_user: dict = Depends(get_current_user)):
+    """Persona nueva: Pamela anota a quién se la entregó (Consolidación, Puerta 2…)."""
+    guard(current_user)
+    if payload.to not in HANDOFF_TO:
+        raise HTTPException(status_code=422, detail="Elija a quién se la entregó")
+    by = current_user.get("nombre") or current_user.get("name")
+    await db.person_handoffs.insert_one({"person_id": payload.person_id, "to": payload.to, "note": payload.note.strip(),
+                                         "by_user_id": current_user.get("user_id"), "by_name": by, "at": datetime.now(timezone.utc)})
+    await _log(current_user, payload.person_id, "handoff", f"Se la entregó a {HANDOFF_TO[payload.to]}" + (f": {payload.note.strip()}" if payload.note.strip() else ""), "profile", False, "traspaso")
     return {"ok": True}
 
 
