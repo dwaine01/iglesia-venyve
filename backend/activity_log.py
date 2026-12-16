@@ -50,21 +50,32 @@ async def ping(payload: Ping, current_user: dict = Depends(get_current_user)):
     now = datetime.now(timezone.utc)
     day = now.astimezone(TZ).date().isoformat()
     doc_id = f"{user_id}:{day}"
-    doc = await db.activity_daily.find_one({"_id": doc_id}, {"last_seen": 1})
+    doc = await db.activity_daily.find_one({"_id": doc_id}, {"last_seen": 1, "visits": 1})
     last = doc.get("last_seen") if doc else None
     if last is not None and last.tzinfo is None:
         last = last.replace(tzinfo=timezone.utc)
     gap = (now - last).total_seconds() if last else None
     if gap is not None and gap < PING_SECONDS * 0.75:
         return {"ok": True}  # señal repetida (dos pestañas, recarga): no suma
-    inc = {"minutes": 1, f"sections.{section_key(payload.title)}": 1}
-    if gap is None or gap > NEW_VISIT_MINUTES * 60:
+    section = section_key(payload.title)
+    inc = {"minutes": 1, f"sections.{section}": 1}
+    new_visit = gap is None or gap > NEW_VISIT_MINUTES * 60
+    if new_visit:
         inc["visits"] = 1
-    await db.activity_daily.update_one({"_id": doc_id}, {
+    update = {
         "$setOnInsert": {"user_id": user_id, "day": day, "first_seen": now},
         "$set": {"last_seen": now, "person_id": current_user.get("person_id"), "last_path": payload.path[:200]},
         "$inc": inc,
-    }, upsert=True)
+    }
+    if new_visit:
+        # Cada entrada queda con su hora de inicio y de salida, sus minutos y las secciones que usó.
+        update["$push"] = {"sessions": {"start": now, "end": now, "minutes": 1, "sections": [section]}}
+    else:
+        idx = max(0, int((doc or {}).get("visits") or 1) - 1)
+        update["$set"][f"sessions.{idx}.end"] = now
+        update["$inc"][f"sessions.{idx}.minutes"] = 1
+        update["$addToSet"] = {f"sessions.{idx}.sections": section}
+    await db.activity_daily.update_one({"_id": doc_id}, update, upsert=True)
     return {"ok": True}
 
 
@@ -207,7 +218,9 @@ async def user_detail(user_id: str, days: int = 30, current_user: dict = Depends
     async for d in db.activity_daily.find({"user_id": user_id, "day": {"$gte": start}}).sort("day", -1):
         out.append({"day": d["day"], "first_seen": _local(d.get("first_seen")), "last_seen": _local(d.get("last_seen")),
                     "minutes": d.get("minutes", 0), "visits": d.get("visits", 0),
-                    "sections": [{"name": k, "minutes": v} for k, v in sorted((d.get("sections") or {}).items(), key=lambda kv: -kv[1])]})
+                    "sections": [{"name": k, "minutes": v} for k, v in sorted((d.get("sections") or {}).items(), key=lambda kv: -kv[1])],
+                    "sessions": [{"start": _local(x.get("start")), "end": _local(x.get("end")), "minutes": x.get("minutes", 0), "sections": (x.get("sections") or [])[:8]}
+                                 for x in (d.get("sessions") or [])]})
     return {"user_id": user_id, "days": days, "items": out}
 
 

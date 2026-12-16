@@ -61,7 +61,7 @@ function PersonRow({ p, open, onToggle }) {
         <span className="block truncate font-semibold text-[#101D36]">{p.name}</span>
         <span className="block truncate text-xs text-slate-500">{p.role} · {ago(p.last_seen)} · {p.top_sections.map((s) => s.name).slice(0, 2).join(', ')}</span>
       </span>
-      <span className="shrink-0 text-right"><span className="block text-sm font-bold text-[#101D36]">{fmtMin(p.minutes)}</span><span className="block text-[11px] text-slate-500">{p.days} {p.days === 1 ? 'día' : 'días'} · {p.visits} {p.visits === 1 ? 'entrada' : 'entradas'}</span></span>
+      <span className="shrink-0 text-right"><span className="block text-sm font-bold text-[#101D36]">{fmtMin(p.minutes)}</span><span className="block text-[11px] text-slate-500">{p.days} {p.days === 1 ? 'día' : 'días'} · {p.visits} {p.visits === 1 ? 'entrada' : 'entradas'}</span>{p.visits > 0 && <span className="block text-[11px] text-slate-500">≈ {fmtMin(Math.round(p.minutes / p.visits))} por entrada</span>}</span>
       {open ? <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
     </button>
     {open && <div className="space-y-2 bg-[#FBF9F4] px-3 pb-3 pt-1">
@@ -70,7 +70,11 @@ function PersonRow({ p, open, onToggle }) {
         : detail.map((d) => <div key={d.day} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm">
           <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-[#101D36]"><span className="capitalize">{dayLabel(d.day)} · {d.day.slice(5).split('-').reverse().join('/')}</span><span>{fmtMin(d.minutes)}</span></p>
           <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)} · {d.visits} {d.visits === 1 ? 'entrada' : 'entradas'}</p>
-          <p className="mt-1 text-xs text-slate-700">{d.sections.slice(0, 6).map((s) => `${s.name} (${fmtMin(s.minutes)})`).join(' · ')}</p>
+          {d.sessions?.length > 0 && <ul className="mt-2 space-y-1.5 border-l-2 border-[#C8A951] pl-3">{d.sessions.map((x, i) => <li key={i} className="text-xs">
+            <span className="font-semibold text-[#101D36]">{clock(x.start)} – {clock(x.end)}</span><span className="ml-1 rounded-full bg-[#FBF6EA] px-2 py-0.5 font-semibold text-[#7A5F22]">{fmtMin(x.minutes)}</span>
+            {x.sections.length > 0 && <span className="block text-slate-600">{x.sections.join(' → ')}</span>}
+          </li>)}</ul>}
+          <p className="mt-2 text-xs text-slate-700"><b>En total ese día:</b> {d.sections.slice(0, 6).map((s) => `${s.name} (${fmtMin(s.minutes)})`).join(' · ')}</p>
         </div>)}
     </div>}
   </li>;
