@@ -24,8 +24,9 @@ NEW_VISIT_MINUTES = 15  # si pasa más de esto sin señal, cuenta como otra entr
 
 
 def is_viewer(user: dict) -> bool:
-    from access_control import is_global_pastoral_authority
-    return is_global_pastoral_authority(user)
+    """SOLO la pastora (cuentas con rol de pastor/pastora). Ni coordinación ni administración."""
+    roles = {str(user.get("rol") or "").strip().lower(), str(user.get("role") or "").strip().lower()}
+    return bool(roles & {"pastor", "pastora"}) or str(user.get("access_level") or "").strip().lower() == "pastor"
 
 
 def uid(user: dict) -> str:

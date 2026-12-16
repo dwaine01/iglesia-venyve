@@ -74,6 +74,20 @@ TOOLS = [
 ]
 
 
+ACTIVITY_TOOL = {"type": "function", "name": "actividad_en_la_plataforma",
+    "description": "SOLO para la pastora: qué hizo una persona en la aplicación un día (si entró, cuántas veces, hora exacta de apertura y cierre, cuánto trabajó y cuánto la dejó abierta sin tocar, tiempo por sección, lo que guardó y el minuto a minuto). Úsala cuando pregunte qué hizo alguien en la plataforma.",
+    "parameters": {"type": "object", "properties": {
+        "nombre": {"type": "string", "description": "Nombre de la persona"},
+        "fecha": {"type": "string", "description": "Día en formato AAAA-MM-DD. Si dice hoy, ayer o un día de la semana, conviértelo; si no dice, hoy."},
+        "hasta": {"type": "string", "description": "Opcional: último día (AAAA-MM-DD) si pregunta por varios días o una semana."}},
+        "required": ["nombre"]}}
+
+
+def _is_activity_viewer(user: dict) -> bool:
+    from activity_log import is_viewer
+    return is_viewer(user)
+
+
 def is_admin(user: dict) -> bool:
     from access_control import is_general_coordinator, is_global_pastoral_authority
     return is_global_pastoral_authority(user) or is_general_coordinator(user)
@@ -110,14 +124,18 @@ async def session(current_user: dict = Depends(get_current_user)):
     name = (current_user.get("nombre") or current_user.get("name") or "").split(" ")[0]
     body = {"session": {
         "type": "realtime", "model": MODEL,
-        "instructions": INSTRUCTIONS + (f" Quien habla se llama {name}." if name else ""),
+        "instructions": INSTRUCTIONS + (f" Quien habla se llama {name}." if name else "")
+            + (f" Hoy es {date.today().isoformat()}. Quien habla es la PASTORA: puede preguntarte qué hizo cualquier persona en la plataforma "
+               "(usa actividad_en_la_plataforma). Primero da el resumen del día (si entró, cuántas veces, cuánto trabajó y cuánto la dejó "
+               "abierta sin tocar, y qué guardó); si pide profundizar en una entrada u hora, cuéntale el minuto a minuto y lo que guardó. "
+               "Sé objetiva: di lo que muestran los datos, sin juzgar a la persona." if _is_activity_viewer(current_user) else ""),
         "audio": {"output": {"voice": VOICE}, "input": {
             # Menos sensible al ruido: filtra el ruido del teléfono (micrófono cerca de la boca) y espera
             # a que la persona termine de verdad antes de contestar (no salta con una taza o una voz de fondo).
             "noise_reduction": {"type": os.environ.get("VOICE_LIVE_NOISE", "near_field")},
             "turn_detection": {"type": "semantic_vad", "eagerness": os.environ.get("VOICE_LIVE_EAGERNESS", "low")},
         }},
-        "tools": TOOLS, "tool_choice": "auto",
+        "tools": TOOLS + ([ACTIVITY_TOOL] if _is_activity_viewer(current_user) else []), "tool_choice": "auto",
     }}
     try:
         async with httpx.AsyncClient(timeout=15) as client:
@@ -234,6 +252,37 @@ async def _tool(name: str, args: dict, user: dict) -> dict:
         manual = [{"titulo": s["title"], "pagina": s.get("page"), "texto": s["text"][:1500]} for s in search_manual(q, limit=3)]
         help_ = [{"titulo": a["title"], "respuesta": a.get("answer"), "pasos": a.get("steps", [])} for _, a in search(q, await audience_tags(user), limit=3)]
         return {"manual_cap": manual, "ayuda_plataforma": help_}
+    if name == "actividad_en_la_plataforma":
+        if not _is_activity_viewer(user):
+            return {"error": "Solo la pastora puede ver la actividad de las personas en la plataforma."}
+        import re as _re
+        from activity_log import user_detail
+        people = await find_people(str(args.get("nombre") or ""))
+        if not people:
+            return {"error": "No encontré a nadie con ese nombre."}
+        if len(people) > 1:
+            return {"varias_personas": [p["name"] for p in people], "nota": "Pregunta a cuál se refiere (con apellido)."}
+        acct = await db.users.find_one({"person_id": people[0]["person_id"], "is_active": {"$ne": False}}, {"_id": 1})
+        if not acct:
+            return {"persona": people[0]["name"], "nota": "Esta persona no tiene cuenta en la plataforma, así que no puede entrar."}
+        start = str(args.get("fecha") or date.today().isoformat())
+        end = str(args.get("hasta") or start)
+        if not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", start) or not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", end):
+            start = end = date.today().isoformat()
+        data = await user_detail(str(acct["_id"]), start=start, end=end, current_user=user)
+        if not data["items"]:
+            return {"persona": people[0]["name"], "desde": start, "hasta": end, "resultado": "No entró a la plataforma en esos días."}
+        dias = []
+        for d in data["items"]:
+            entradas = []
+            for i, x in enumerate(d["sessions"], 1):
+                entradas.append({"entrada": i, "abrio": x["start"], "cerro": x["end"], "duracion_segundos": x["seconds"],
+                                 "minutos_trabajando": x["active_minutes"], "minutos_sin_tocar": x["idle_minutes"],
+                                 "tiempo_por_seccion": x["by_section"], "lo_que_guardo": x["actions"] or "nada",
+                                 "minuto_a_minuto": [{"de": t["from"], "a": t["to"], "seccion": t["section"], "estado": "usándola" if t["active"] else "abierta sin tocar"} for t in x["timeline"]]})
+            dias.append({"dia": d["day"], "veces_que_entro": len(d["sessions"]) or d["visits"], "minutos_en_pantalla": d["minutes"],
+                         "minutos_sin_tocar": d.get("idle_minutes", 0), "entradas": entradas})
+        return {"persona": people[0]["name"], "desde": start, "hasta": end, "dias": dias}
     return {"error": "Herramienta desconocida"}
 
 

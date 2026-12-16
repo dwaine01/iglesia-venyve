@@ -45,7 +45,7 @@ export function navAllowed(user, to, boardAllowed = false, isActiveMentor = fals
   if (item.to === '/finanzas' && !canViewFinanceModule(user)) return false;
   if (item.to === '/nucleo' && !(isPastoralAuthority(user) || hasAnyCapability(user, ['core.access.manage']))) return false;
   if (item.to.startsWith('/admin/') && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || canCreateOutreachCampaign(user))) return false;
-  if (item.to === '/actividad' && !isPastoralAuthority(user)) return false;
+  if (item.to === '/actividad' && !(['pastor', 'pastora'].includes(String(user?.rol || '').toLowerCase()) || String(user?.access_level || '').toLowerCase() === 'pastor')) return false;
   if (item.to === '/parejas' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/activar-lideres' && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasAnyCapability(user, ['core.access.manage']))) return false;
   if (['/dashboard-general', '/mi-iglesia', '/cumplimiento', '/seguimiento-visitas', '/visitantes-por-dia'].includes(item.to) && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign'))) return false;
