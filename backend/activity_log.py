@@ -42,7 +42,7 @@ class Ping(BaseModel):
     path: str = Field(default="", max_length=200)
     title: str = Field(default="", max_length=120)
     session_id: str = Field(default="", max_length=40)   # una por cada vez que se abre la aplicación
-    event: str = Field(default="ping", pattern="^(open|ping|close)$")
+    event: str = Field(default="ping", pattern="^(open|ping|close|nav)$")
     active: bool = True            # tocó, escribió o se movió en este último minuto
     actions: list[dict] = Field(default_factory=list, max_length=30)  # [{label, at}] lo que guardó (sin contenido)
 
@@ -79,7 +79,7 @@ async def ping(payload: Ping, current_user: dict = Depends(get_current_user)):
     if idx is None:
         if payload.event == "close":
             return {"ok": True}
-        update["$push"] = {"sessions": {"sid": sid, "start": now, "end": now, "minutes": 0, "sections": [section]}}
+        update["$push"] = {"sessions": {"sid": sid, "start": now, "end": now, "minutes": 0, "sections": [section], "path": [{"t": now, "s": section}]}}
         update["$inc"]["visits"] = 1
         idx = len(sessions)
         counted_idx = None
@@ -101,6 +101,9 @@ async def ping(payload: Ping, current_user: dict = Depends(get_current_user)):
                 update["$inc"][f"sessions.{counted_idx}.idle"] = 1
             # Minuto a minuto: en qué sección estaba y si estaba haciendo algo o la tenía abierta sin tocar.
             pushes[f"sessions.{counted_idx}.ticks"] = {"t": now, "s": section, "a": bool(payload.active)}
+    if payload.event == "nav" and counted_idx is not None:
+        # Recorrido: cada vez que cambia de pantalla, con la hora exacta.
+        pushes[f"sessions.{counted_idx}.path"] = {"t": now, "s": section}
     acts = [{"t": now, "label": str(a.get("label") or "")[:80]} for a in payload.actions[:30] if a.get("label")]
     if acts and isinstance(update.get("$push", {}).get("sessions"), dict):
         update["$push"]["sessions"]["actions"] = acts
@@ -286,14 +289,31 @@ def session_view(x: dict) -> dict:
         seg["from"], seg["to"] = _local(seg["from"]), _local(seg["to"])
     minutes = x.get("minutes", 0)
     idle = x.get("idle", sum(1 for t in ticks if not t.get("a", True)))
+    # Recorrido por pantallas con hora exacta y cuánto estuvo en cada una (hasta la siguiente o hasta que cerró).
+    path = sorted([p for p in (x.get("path") or []) if p.get("t")], key=lambda p: _aware(p["t"]))
+    route = []
+    end_at = _aware(x.get("end"))
+    for i, p in enumerate(path):
+        nxt = _aware(path[i + 1]["t"]) if i + 1 < len(path) else end_at
+        secs = max(0, int((nxt - _aware(p["t"])).total_seconds())) if nxt else 0
+        if route and route[-1]["section"] == (p.get("s") or "Otra pantalla"):
+            route[-1]["seconds"] += secs
+            continue
+        route.append({"at": _local(p["t"]), "section": p.get("s") or "Otra pantalla", "seconds": secs})
+    if route:
+        per: dict[str, int] = {}
+        for r in route:
+            per[r["section"]] = per.get(r["section"], 0) + r["seconds"]
+        idle_by = {b["name"]: b["idle"] for b in by_section.values()}
+        by_section = {k: {"name": k, "seconds": v, "minutes": round(v / 60), "idle": idle_by.get(k, 0)} for k, v in per.items()}
     return {
         "start": _local(x.get("start")), "end": _local(x.get("end")),
         "seconds": int((_aware(x.get("end")) - _aware(x.get("start"))).total_seconds()) if x.get("start") and x.get("end") else 0,
         "minutes": minutes, "idle_minutes": idle, "active_minutes": max(0, minutes - idle),
         "sections": (x.get("sections") or [])[:8],
-        "by_section": sorted(by_section.values(), key=lambda b: -b["minutes"]),
+        "by_section": sorted(by_section.values(), key=lambda b: -(b.get("seconds") or b["minutes"] * 60)),
         "actions": [{"at": _local(a.get("t")), "label": a.get("label")} for a in (x.get("actions") or [])][:60],
-        "timeline": timeline[:80], "detailed": bool(ticks),
+        "timeline": timeline[:80], "detailed": bool(ticks), "route": route[:120],
         "rating": rate(max(0, minutes - idle), idle, len(x.get("actions") or [])) if ticks else None,
     }
 

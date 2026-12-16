@@ -647,6 +647,9 @@ export default function AppLayout() {
   useEffect(() => {
     document.title = `${BRAND.name} | ${currentBreadcrumb}`;
   }, [currentBreadcrumb]);
+  const navSendRef = React.useRef(null);
+  // Al cambiar de pantalla se anota en el recorrido (con la hora exacta).
+  useEffect(() => { const t = setTimeout(() => navSendRef.current?.(), 400); return () => clearTimeout(t); }, [currentBreadcrumb]);
   // Actividad: cada vez que se abre la aplicación (o se vuelve a ella tras 1 minuto o más afuera) es una «entrada»
   // con su hora exacta de inicio; mientras está en pantalla avisa cada minuto; al salir marca la hora de cierre.
   const pingTitle = React.useRef(currentBreadcrumb);
@@ -673,6 +676,7 @@ export default function AppLayout() {
       send('open');
     };
     const onHide = () => send('close');
+    navSendRef.current = () => { if (document.visibilityState === 'visible') send('nav'); };
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('pagehide', onHide);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', onHide); };

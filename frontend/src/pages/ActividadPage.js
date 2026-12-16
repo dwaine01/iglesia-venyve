@@ -10,6 +10,11 @@ const PERIODS = [[1, 'Hoy'], [7, '7 días'], [30, '30 días'], [90, '90 días']]
 const DAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 
 const fmtMin = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+/* Lo que pasó en la entrada, en orden: a qué pantalla fue y qué guardó, con la hora. */
+function story(x) {
+  const items = [...(x.route || []).map((r, i) => ({ at: r.at, kind: 'nav', text: `${i === 0 ? 'Entró a' : 'Pasó a'} «${r.section}»`, extra: r.seconds ? `estuvo ${dur(r.seconds)}` : '' })), ...(x.actions || []).map((a) => ({ at: a.at, kind: 'act', text: a.label }))];
+  return items.sort((a, b) => new Date(a.at) - new Date(b.at));
+}
 function ago(iso) {
   if (!iso) return 'Nunca ha entrado';
   const d = new Date(iso); const mins = Math.round((Date.now() - d) / 60000);
@@ -20,7 +25,14 @@ function ago(iso) {
   const days = Math.round(h / 24);
   return days === 1 ? 'Ayer' : `Hace ${days} días`;
 }
-const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' }) : '');
+function hora(isoStr, withSec = false) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr); const h = d.getHours(); const m = String(d.getMinutes()).padStart(2, '0'); const sec = String(d.getSeconds()).padStart(2, '0');
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  const part = h < 12 ? 'de la mañana' : h < 19 ? 'de la tarde' : 'de la noche';
+  return `${h12}:${m}${withSec ? `:${sec}` : ''} ${part}`;
+}
+const clock = (iso) => hora(iso);
 const dateLabel = (iso) => (iso ? new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 function HistoryLine({ h }) {
   if (!h) return null;
@@ -63,8 +75,13 @@ function weekRange(offset = 0) {
   const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
   return [iso(monday), iso(offset === 0 ? t : sunday)];
 }
-const clockSec = (s) => (s ? new Date(s).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '');
-const dur = (sec) => (sec < 60 ? `${Math.max(sec, 1)} s` : fmtMin(Math.round(sec / 60)));
+function dur(sec) {
+  if (sec < 60) { const n = Math.max(sec, 1); return `${n} ${n === 1 ? 'segundo' : 'segundos'}`; }
+  const mins = Math.round(sec / 60);
+  if (mins < 60) return `${mins} ${mins === 1 ? 'minuto' : 'minutos'}`;
+  const h = Math.floor(mins / 60); const m = mins % 60;
+  return `${h} ${h === 1 ? 'hora' : 'horas'}${m ? ` y ${m} ${m === 1 ? 'minuto' : 'minutos'}` : ''}`;
+}
 
 function SessionCard({ n, x }) {
   const [open, setOpen] = useState(false);
@@ -74,7 +91,7 @@ function SessionCard({ n, x }) {
     <button type="button" onClick={() => setOpen(!open)} className="w-full text-left">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-bold text-[#101D36]">Entrada {n}</span><span className="rounded-full bg-[#101D36] px-2 py-0.5 font-semibold text-white">{dur(x.seconds)}</span>{lazy && <span className="rounded-full bg-[#b42324] px-2 py-0.5 font-semibold text-white">Abierta sin hacer nada</span>}</p>
       {x.rating && <p className="mt-1"><RatingBadge r={x.rating} /></p>}
-      <p className="mt-0.5 text-slate-600">Abrió <b>{clockSec(x.start)}</b> · cerró <b>{clockSec(x.end)}</b></p>
+      <p className="mt-0.5 text-[13px] text-slate-700">Entró a las <b>{clock(x.start)}</b> y salió a las <b>{clock(x.end)}</b>. <b>Duró {dur(x.seconds)}</b>.</p>
       {x.detailed && <div className="mt-2">
         <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="bg-[#0aac23]" style={{ width: `${100 - idlePct}%` }} /><div className="bg-[#dc3c3d]/70" style={{ width: `${idlePct}%` }} /></div>
         <p className="mt-1 text-slate-600"><span className="font-semibold text-[#067a19]">Trabajando {fmtMin(x.active_minutes)}</span> · <span className="font-semibold text-[#b42324]">Sin tocar nada {fmtMin(x.idle_minutes)}</span> · {x.actions.length ? `${x.actions.length} ${x.actions.length === 1 ? 'cosa guardada' : 'cosas guardadas'}` : 'no guardó nada'}</p>
@@ -82,8 +99,10 @@ function SessionCard({ n, x }) {
       <p className="mt-1 font-semibold text-[#7A5F22]">{open ? 'Ocultar detalle ▲' : 'Ver qué hizo ▼'}</p>
     </button>
     {open && <div className="mt-2 space-y-2">
+      {(x.route?.length > 0 || x.actions?.length > 0) && <div><p className="font-semibold text-[#101D36]">Lo que hizo, en orden</p>
+        <ol className="mt-1 space-y-1">{story(x).map((it, i) => <li key={i} className="flex gap-2"><span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${it.kind === 'act' ? 'bg-[#0aac23]' : 'bg-[#C8A951]'}`} /><span><span className="text-slate-500">{clock(it.at)}</span> · <span className={it.kind === 'act' ? 'font-semibold text-[#067a19]' : ''}>{it.text}</span>{it.extra ? <span className="text-slate-500"> ({it.extra})</span> : ''}</span></li>)}</ol></div>}
       {x.by_section?.length > 0 && <div><p className="font-semibold text-[#101D36]">Tiempo por sección</p>
-        <ul className="mt-1 space-y-0.5">{x.by_section.map((b) => <li key={b.name} className="flex justify-between gap-2"><span>{b.name}</span><span className="shrink-0 text-slate-600">{fmtMin(b.minutes)}{b.idle ? <span className="text-[#b42324]"> ({fmtMin(b.idle)} sin tocar)</span> : ''}</span></li>)}</ul></div>}
+        <ul className="mt-1 space-y-0.5">{x.by_section.map((b) => <li key={b.name} className="flex justify-between gap-2"><span>{b.name}</span><span className="shrink-0 text-slate-600">{b.seconds != null ? dur(b.seconds) : fmtMin(b.minutes)}{b.idle ? <span className="text-[#b42324]"> ({fmtMin(b.idle)} sin tocar)</span> : ''}</span></li>)}</ul></div>}
       <div><p className="font-semibold text-[#101D36]">Lo que guardó</p>
         {x.actions.length ? <ul className="mt-1 space-y-0.5">{x.actions.map((a, i) => <li key={i}><span className="text-slate-500">{clock(a.at)}</span> · {a.label}</li>)}</ul> : <p className="text-slate-500">No guardó, envió ni cambió nada en esta entrada.</p>}</div>
       {x.timeline?.length > 0 && <div><p className="font-semibold text-[#101D36]">Minuto a minuto</p>

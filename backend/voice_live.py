@@ -286,6 +286,7 @@ async def _tool(name: str, args: dict, user: dict) -> dict:
                                  "minutos_trabajando": x["active_minutes"], "minutos_sin_tocar": x["idle_minutes"],
                                  "tiempo_por_seccion": x["by_section"], "lo_que_guardo": x["actions"] or "nada",
                                  "calificacion": (x.get("rating") or {}).get("texto"),
+                                 "recorrido": [{"hora": r["at"], "fue_a": r["section"], "segundos_alli": r["seconds"]} for r in (x.get("route") or [])][:60],
                                  **({"minuto_a_minuto": [{"de": t["from"], "a": t["to"], "seccion": t["section"], "estado": "usándola" if t["active"] else "abierta sin tocar"} for t in x["timeline"]]} if detallado else {})})
             dias.append({"dia": d["day"], "veces_que_entro": len(d["sessions"]) or d["visits"], "minutos_en_pantalla": d["minutes"],
                          "minutos_sin_tocar": d.get("idle_minutes", 0), "cosas_guardadas": d.get("actions", 0),
