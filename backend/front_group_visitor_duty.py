@@ -148,13 +148,15 @@ async def scope_group_ids(current_user: dict) -> Optional[set[str]]:
         return None
     led = await led_subtree_group_ids(db, current_user) or set()
     co_led = await co_led_subtree_group_ids(db, current_user) or set()
-    return set(led) | set(co_led)
+    # Los integrantes del grupo también ven las visitas de su grupo y pueden pedir un mentor cuando ya no dan abasto.
+    member_of = set(await db.front_group_assignments.distinct("front_group_id", {"person_id": current_user.get("person_id"), "active": True})) if current_user.get("person_id") else set()
+    return set(led) | set(co_led) | member_of
 
 
 async def assert_in_scope(group_id: str, current_user: dict) -> None:
     allowed = await scope_group_ids(current_user)
     if allowed is not None and group_id not in allowed:
-        raise HTTPException(status_code=403, detail="Solo el líder o colíder del grupo de turno, la Puerta 2 o la pastora reparten estas visitas")
+        raise HTTPException(status_code=403, detail="Solo quienes pertenecen al grupo de turno, la Puerta 2 o la pastora reparten estas visitas")
 
 
 # ------------------------------------------------------------------ vistas

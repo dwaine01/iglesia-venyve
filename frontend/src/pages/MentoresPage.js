@@ -13,6 +13,7 @@ export default function MentoresPage() {
   const { API, getAuthHeaders } = useAuth();
   const [items, setItems] = useState(null);
   const [busy, setBusy] = useState('');
+  const [picked, setPicked] = useState(null);
   const load = useCallback(() => axios.get(`${API}/api/mentorship/pool`, getAuthHeaders()).then((r) => setItems(r.data.items)).catch((e) => { toast.error(apiErrorMessage(e, 'No se pudo cargar la lista de mentores')); setItems([]); }), [API, getAuthHeaders]);
   useEffect(() => { load(); }, [load]);
 
@@ -34,8 +35,12 @@ export default function MentoresPage() {
       <p className="mt-1 text-sm text-white/75">Quienes nombres aquí aparecen en todos los grupos frontales en «Necesito un mentor», para ayudar con las visitas. No hace falta que estén en una célula ni en un grupo frontal.</p>
     </header>
     <section className="space-y-2 rounded-2xl border border-[#E8E5DE] bg-white p-4">
-      <p className="flex items-center gap-2 font-semibold text-[#101D36]"><UserPlus className="h-4 w-4 text-[#9A7A2F]" />Nombrar un mentor</p>
-      <PersonSearch onPick={(p) => setBadge(p, true)} exclude={(items || []).map((x) => x.person_id)} placeholder="Busca a la persona por nombre" testId="mentor-add-search" />
+      <p className="flex items-center gap-2 font-semibold text-[#101D36]"><UserPlus className="h-4 w-4 text-[#9A7A2F]" />Calificar a alguien como mentor</p>
+      {picked ? <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+        <span className="min-w-0 flex-1 font-semibold text-[#101D36]">{picked.name}</span>
+        <button type="button" onClick={() => setPicked(null)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold">Cancelar</button>
+        <button type="button" disabled={busy === picked.person_id} onClick={async () => { await setBadge(picked, true); setPicked(null); }} className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-[#067a19] px-4 text-sm font-bold text-white disabled:opacity-60" data-testid="mentor-activate">{busy === picked.person_id ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}Calificar como mentor</button>
+      </div> : <PersonSearch onPick={setPicked} exclude={(items || []).map((x) => x.person_id)} placeholder="Busca en Persona 360 por nombre" testId="mentor-add-search" />}
       <p className="text-xs text-slate-500">Necesita cuenta en la plataforma para ver las visitas que le entreguen.</p>
     </section>
     <section className="overflow-hidden rounded-2xl border border-[#E8E5DE] bg-white">

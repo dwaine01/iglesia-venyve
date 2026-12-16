@@ -153,7 +153,7 @@ export default function MentorBadgeSection({ personId, API, getAuthHeaders, onCh
           <div className="mt-6 grid gap-6 md:grid-cols-2">
             <div className="space-y-3 border-t border-slate-100 pt-5 md:border-r md:border-t-0 md:pr-6 md:pt-0">
               <div className="flex items-center justify-between">
-                <Label htmlFor="mentor-badge-switch" className="text-sm font-semibold text-[#101D36]">Insignia de Mentor</Label>
+                <Label htmlFor="mentor-badge-switch" className="text-sm font-semibold text-[#101D36]">Calificar como mentor (aparece en la lista de mentores de la iglesia)</Label>
                 <Switch id="mentor-badge-switch" checked={data.active} disabled={savingBadge} onCheckedChange={toggleBadge} data-testid="mentor-badge-switch" />
               </div>
               <div className="space-y-2">
