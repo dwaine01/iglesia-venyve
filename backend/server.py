@@ -698,6 +698,8 @@ from voice_live import router as voice_live_router
 app.include_router(voice_live_router)
 from activity_log import router as activity_log_router
 app.include_router(activity_log_router)
+from resolve_today import router as resolve_today_router
+app.include_router(resolve_today_router)
 
 # --- Mega-Bloque B: motor operativo de procesos ---
 from process_catalog import seed_process_catalog

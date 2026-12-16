@@ -1,0 +1,206 @@
+"""«Resolver hoy»: la lista de trabajo de la coordinación general (Pamela) para mantener la iglesia en verde.
+
+1) Personas atrasadas (rojo/amarillo): qué les falta, botón para recordarles (aviso al celular), su teléfono
+   para llamar, y «Lo resolví» con lo que hizo (llamé, escribí, le recordé…). Queda registrado y la pastora
+   recibe el aviso de lo que Pamela atendió.
+2) Fichas incompletas de Persona 360: foto, teléfono, dirección, fecha de nacimiento, género, estado civil,
+   membresía, esposo/a, célula o grupo, carné. Si un dato no se puede conseguir, se justifica y deja de pedirse.
+La ven la coordinación general y la pastora."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from server import db, get_current_user
+
+router = APIRouter(prefix="/api/resolve-today", tags=["resolve-today"])
+TZ = ZoneInfo("America/New_York")
+
+FIELDS = {
+    "foto": "Foto", "telefono": "Teléfono", "direccion": "Dirección", "fecha_nacimiento": "Fecha de nacimiento",
+    "genero": "Género", "estado_civil": "Estado civil", "membresia": "¿Es miembro? (membresía)", "conyuge": "Esposo/a (relación familiar)",
+    "asignacion": "Célula o grupo frontal", "carne": "Carné de miembro",
+}
+DONE_KINDS = {"called": "Le llamé", "wrote": "Le escribí", "reminded": "Le recordé", "resolved": "Ya lo resolvió", "justified": "Tiene justificación", "other": "Otra cosa"}
+
+
+def can_use(user: dict) -> bool:
+    from access_control import is_general_coordinator, is_global_pastoral_authority
+    return is_general_coordinator(user) or is_global_pastoral_authority(user)
+
+
+def guard(user: dict) -> None:
+    if not can_use(user):
+        raise HTTPException(status_code=403, detail="Solo la coordinación general y la pastora")
+
+
+def today() -> str:
+    return datetime.now(TZ).date().isoformat()
+
+
+async def phones_of(ids: list[str]) -> dict:
+    out = {}
+    async for c in db.person_contacts.find({"person_id": {"$in": ids}, "tipo": "telefono"}, {"_id": 0, "person_id": 1, "valor": 1, "es_principal": 1}).sort("es_principal", -1):
+        out.setdefault(c["person_id"], c.get("valor"))
+    return out
+
+
+@router.get("")
+async def overview(current_user: dict = Depends(get_current_user)):
+    guard(current_user)
+    from accountability import build
+    data = await build(None, current_user)
+    day = today()
+    done_today = {a["person_id"]: a async for a in db.coordination_actions.find({"day": day, "kind_area": "behind"}, {"_id": 0})}
+    behind = []
+    for r in data["people"]:
+        if r["color"] not in ("red", "yellow"):
+            continue
+        f, c, v, w, e, q = r["forms"], r["consolidation"], r["visits"], r["work"], r["exams"], r["requests"]
+        what = []
+        if f["overdue"]: what.append(f"{f['overdue']} formulario{'s' if f['overdue'] > 1 else ''} vencido{'s' if f['overdue'] > 1 else ''}: " + ", ".join(sorted({i['form_code'] for i in f['items'] if i.get('status') == 'overdue'})))
+        if q["overdue"]: what.append(f"{q['overdue']} formulario{'s' if q['overdue'] > 1 else ''} que se le pidió")
+        if c["overdue"] or c["stalled"]: what.append(f"{c['overdue'] + c['stalled']} caso{'s' if c['overdue'] + c['stalled'] > 1 else ''} de consolidación atrasado{'s' if c['overdue'] + c['stalled'] > 1 else ''}")
+        if v["red"]: what.append(f"{v['red']} visita{'s' if v['red'] > 1 else ''} sin seguimiento")
+        if w["overdue"] + w["not_done"]: what.append(f"{w['overdue'] + w['not_done']} trabajo{'s' if w['overdue'] + w['not_done'] > 1 else ''} asignado{'s' if w['overdue'] + w['not_done'] > 1 else ''} sin hacer")
+        if e["overdue"]: what.append(f"{e['overdue']} examen{'es' if e['overdue'] > 1 else ''} vencido{'s' if e['overdue'] > 1 else ''}")
+        if not what:
+            continue
+        behind.append({"person_id": r["person_id"], "name": r["name"], "color": r["color"], "groups": r["groups"], "what": what,
+                       "done_today": ({k: done_today[r["person_id"]].get(k) for k in ("kind", "note", "by_name", "at")} if r["person_id"] in done_today else None)})
+    phones = await phones_of([b["person_id"] for b in behind])
+    for b in behind:
+        b["phone"] = phones.get(b["person_id"])
+    incomplete = await incomplete_profiles()
+    log = [{k: a.get(k) for k in ("person_name", "kind", "note", "by_name", "at", "field")} async for a in db.coordination_actions.find({"day": day}, {"_id": 0}).sort("at", -1).limit(60)]
+    by_field: dict[str, int] = {}
+    for p in incomplete:
+        for m in p["missing"]:
+            by_field[m["field"]] = by_field.get(m["field"], 0) + 1
+    by_field_list = [{"field": f, "label": FIELDS[f], "count": n} for f, n in sorted(by_field.items(), key=lambda kv: -kv[1])]
+    return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list,
+            "kinds": DONE_KINDS, "fields": FIELDS}
+
+
+async def incomplete_profiles() -> list[dict]:
+    persons = await db.persons.find({"is_archived": {"$ne": True}, "merged_into_person_id": {"$exists": False}, "is_test": {"$ne": True}},
+                                    {"nombre": 1, "apellido": 1, "fecha_nacimiento": 1, "cumpleanos_dia": 1, "genero": 1, "estado_civil": 1, "age_category": 1}).to_list(20000)
+    ids = [str(p["_id"]) for p in persons]
+    photos = set(await db.person_photos.distinct("person_id", {"person_id": {"$in": ids}}))
+    phones = set(await db.person_contacts.distinct("person_id", {"person_id": {"$in": ids}, "tipo": "telefono"}))
+    addrs = set(await db.person_addresses.distinct("person_id", {"person_id": {"$in": ids}}))
+    members = {m["person_id"]: m async for m in db.person_memberships.find({"person_id": {"$in": ids}}, {"_id": 0, "person_id": 1, "status": 1, "card_issue_date": 1})}
+    rels = set()
+    async for r in db.person_relationships.find({"relation_type": {"$regex": "conyuge|esposo|esposa|spouse|pareja", "$options": "i"}}, {"_id": 0, "person_a_id": 1, "person_b_id": 1}):
+        rels.add(r.get("person_a_id")); rels.add(r.get("person_b_id"))
+    assigned = set(await db.cell_memberships.distinct("person_id", {"active": True})) | set(await db.front_group_assignments.distinct("person_id", {"active": True})) \
+        | set(await db.cell_role_assignments.distinct("person_id", {"active": True}))
+    exempt: dict[str, dict] = {}
+    async for x in db.person_data_exemptions.find({}, {"_id": 0}):
+        exempt.setdefault(x["person_id"], {})[x["field"]] = x
+    out = []
+    for p in persons:
+        pid = str(p["_id"])
+        miss = []
+        if pid not in photos: miss.append("foto")
+        if pid not in phones: miss.append("telefono")
+        if pid not in addrs: miss.append("direccion")
+        if not p.get("fecha_nacimiento") and not p.get("cumpleanos_dia"): miss.append("fecha_nacimiento")
+        if not p.get("genero"): miss.append("genero")
+        if not p.get("estado_civil"): miss.append("estado_civil")
+        m = members.get(pid)
+        if not m: miss.append("membresia")
+        if str(p.get("estado_civil") or "").lower().startswith("casad") and pid not in rels: miss.append("conyuge")
+        if pid not in assigned: miss.append("asignacion")
+        if m and str(m.get("status") or "").lower() in ("active", "activo", "activa") and not m.get("card_issue_date"): miss.append("carne")
+        miss = [f for f in miss if f not in exempt.get(pid, {})]
+        if miss:
+            out.append({"person_id": pid, "name": " ".join(x for x in [p.get("nombre"), p.get("apellido")] if x) or "Persona",
+                        "missing": [{"field": f, "label": FIELDS[f]} for f in miss]})
+    out.sort(key=lambda x: (-len(x["missing"]), x["name"].lower()))
+    return out
+
+
+async def _person_name(pid: str) -> str:
+    p = await db.persons.find_one({"_id": ObjectId(pid)}, {"nombre": 1, "apellido": 1}) if ObjectId.is_valid(pid) else None
+    return " ".join(x for x in [(p or {}).get("nombre"), (p or {}).get("apellido")] if x) or "Persona"
+
+
+class Remind(BaseModel):
+    person_id: str = Field(..., max_length=40)
+    message: Optional[str] = Field(default=None, max_length=300)
+
+
+@router.post("/remind")
+async def remind(payload: Remind, current_user: dict = Depends(get_current_user)):
+    guard(current_user)
+    from portal_notifications import notify_persons
+    me = (current_user.get("nombre") or current_user.get("name") or "Coordinación").split(" ")[0]
+    n = await notify_persons([payload.person_id], "coordination_reminder", f"⚠️ {me} te recuerda: tienes cosas atrasadas",
+                             (payload.message or "Entra a «Mi inicio» y ponte al día hoy, por favor.") , link="/mi-inicio", urgent=True)
+    if not n:
+        raise HTTPException(status_code=409, detail="Esta persona no tiene cuenta en la plataforma: llámala por teléfono")
+    await _log(current_user, payload.person_id, "reminded", "Le envié un recordatorio por la plataforma", "behind", notify_pastor=False)
+    return {"ok": True}
+
+
+class Done(BaseModel):
+    person_id: str = Field(..., max_length=40)
+    kind: str = Field(..., pattern="^(called|wrote|reminded|resolved|justified|other)$")
+    note: str = Field(default="", max_length=600)
+    notify_pastor: bool = True
+
+
+async def _log(user: dict, person_id: str, kind: str, note: str, area: str, notify_pastor: bool, field: Optional[str] = None) -> None:
+    now = datetime.now(timezone.utc)
+    name = await _person_name(person_id)
+    by = user.get("nombre") or user.get("name") or "Coordinación"
+    await db.coordination_actions.insert_one({"day": today(), "at": now, "person_id": person_id, "person_name": name, "kind": DONE_KINDS.get(kind, kind),
+                                              "note": note, "by_user_id": user.get("user_id"), "by_name": by, "kind_area": area, "field": field})
+    if notify_pastor:
+        from cap_forms_schedule import pastoral_person_ids
+        from portal_notifications import notify_persons
+        pastoral = [p for p in await pastoral_person_ids() if p != user.get("person_id")]
+        if pastoral:
+            await notify_persons(pastoral, "coordination_done", f"{by.split(' ')[0]} atendió a {name}", f"{DONE_KINDS.get(kind, kind)}{': ' + note if note else ''}", link="/resolver-hoy")
+
+
+@router.post("/done")
+async def mark_done(payload: Done, current_user: dict = Depends(get_current_user)):
+    guard(current_user)
+    await _log(current_user, payload.person_id, payload.kind, payload.note.strip(), "behind", payload.notify_pastor)
+    return {"ok": True}
+
+
+class Exempt(BaseModel):
+    person_id: str = Field(..., max_length=40)
+    field: str = Field(..., max_length=30)
+    reason: str = Field(..., min_length=5, max_length=600)
+
+
+@router.post("/exempt")
+async def exempt(payload: Exempt, current_user: dict = Depends(get_current_user)):
+    """«Investigué y no se puede conseguir»: el dato deja de pedirse, con su justificación."""
+    guard(current_user)
+    if payload.field not in FIELDS:
+        raise HTTPException(status_code=422, detail="Dato desconocido")
+    await db.person_data_exemptions.update_one({"person_id": payload.person_id, "field": payload.field}, {"$set": {
+        "person_id": payload.person_id, "field": payload.field, "reason": payload.reason.strip(), "by_user_id": current_user.get("user_id"),
+        "by_name": current_user.get("nombre") or current_user.get("name"), "at": datetime.now(timezone.utc)}}, upsert=True)
+    await _log(current_user, payload.person_id, "justified", f"{FIELDS[payload.field]}: {payload.reason.strip()}", "profile", False, payload.field)
+    return {"ok": True}
+
+
+async def coordinator_pending_count() -> int:
+    """Para el recordatorio de la mañana de Pamela."""
+    try:
+        from accountability import build
+        data = await build(None, {"rol": "pastora", "user_id": "system"})
+        return sum(1 for r in data["people"] if r["color"] == "red")
+    except Exception:  # noqa: BLE001
+        return 0

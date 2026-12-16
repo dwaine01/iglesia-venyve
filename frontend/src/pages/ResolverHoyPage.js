@@ -1,0 +1,118 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
+import { Link } from 'react-router-dom';
+import { BellRing, CheckCircle2, ClipboardCheck, IdCard, Loader2, Phone, Search, UserX } from 'lucide-react';
+import { toast } from 'sonner';
+
+import { useAuth } from '../context/AuthContext';
+import { apiErrorMessage } from '../lib/apiErrors';
+
+/* Resolver hoy (coordinación general y pastora): poner a todos al día y dejar Persona 360 completo. */
+const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const hora = (iso) => { if (!iso) return ''; const d = new Date(iso); const h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'de la mañana' : h < 19 ? 'de la tarde' : 'de la noche'}`; };
+
+function BehindCard({ p, kinds, onChanged }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState('called');
+  const [note, setNote] = useState('');
+  const [tell, setTell] = useState(true);
+  const [busy, setBusy] = useState('');
+  const remind = async () => {
+    setBusy('remind');
+    try { await axios.post(`${API}/api/resolve-today/remind`, { person_id: p.person_id }, getAuthHeaders()); toast.success(`Le llegó el recordatorio a ${p.name}`); onChanged(); }
+    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo enviar el recordatorio')); } finally { setBusy(''); }
+  };
+  const done = async () => {
+    setBusy('done');
+    try { await axios.post(`${API}/api/resolve-today/done`, { person_id: p.person_id, kind, note, notify_pastor: tell }, getAuthHeaders()); toast.success('Anotado'); setOpen(false); setNote(''); onChanged(); }
+    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo anotar')); } finally { setBusy(''); }
+  };
+  return <li className={`rounded-2xl border p-4 ${p.done_today ? 'border-emerald-200 bg-emerald-50/50' : p.color === 'red' ? 'border-red-200 bg-white' : 'border-amber-200 bg-white'}`}>
+    <div className="flex items-start gap-3">
+      <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full ${p.color === 'red' ? 'bg-[#dc3c3d]' : 'bg-[#fbb315]'}`} />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-[#101D36]">{p.name}</p>
+        {p.groups?.length > 0 && <p className="text-xs text-slate-500">{p.groups.join(' · ')}</p>}
+        <ul className="mt-1 space-y-0.5 text-sm text-slate-700">{p.what.map((w) => <li key={w}>• {w}</li>)}</ul>
+        {p.done_today && <p className="mt-2 flex items-center gap-1 text-sm font-semibold text-[#067a19]"><CheckCircle2 className="h-4 w-4" />Hoy: {p.done_today.kind}{p.done_today.note ? ` — ${p.done_today.note}` : ''} ({p.done_today.by_name}, {hora(p.done_today.at)})</p>}
+      </div>
+    </div>
+    <div className="mt-3 grid grid-cols-3 gap-2">
+      {p.phone ? <a href={`tel:${p.phone}`} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-slate-300 text-sm font-semibold text-[#101D36]"><Phone className="h-4 w-4" />Llamar</a> : <span className="inline-flex min-h-11 items-center justify-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-400">Sin teléfono</span>}
+      <button type="button" disabled={busy === 'remind'} onClick={remind} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-[#C8A951] text-sm font-semibold text-[#7A5F22] disabled:opacity-50">{busy === 'remind' ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}Recordarle</button>
+      <button type="button" onClick={() => setOpen(!open)} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-[#101D36] text-sm font-semibold text-white"><CheckCircle2 className="h-4 w-4" />Lo resolví</button>
+    </div>
+    {open && <div className="mt-3 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
+      <p className="text-sm font-semibold text-[#101D36]">¿Qué hiciste?</p>
+      <div className="flex flex-wrap gap-1.5">{Object.entries(kinds).map(([k, label]) => <button key={k} type="button" onClick={() => setKind(k)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${kind === k ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>{label}</button>)}</div>
+      <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Cuéntalo en pocas palabras (ej.: lo llamé, dijo que mañana entrega el B-02)" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} className="h-5 w-5" />Avisarle a la pastora</label>
+      <button type="button" disabled={busy === 'done'} onClick={done} className="min-h-11 w-full rounded-xl bg-[#067a19] font-bold text-white disabled:opacity-60">Guardar lo que hice</button>
+    </div>}
+  </li>;
+}
+
+function ProfileCard({ p, onChanged }) {
+  const { API, getAuthHeaders } = useAuth();
+  const [field, setField] = useState(null);
+  const [reason, setReason] = useState('');
+  const save = async () => {
+    try { await axios.post(`${API}/api/resolve-today/exempt`, { person_id: p.person_id, field: field.field, reason }, getAuthHeaders()); toast.success('Justificado'); setField(null); setReason(''); onChanged(); }
+    catch (e) { toast.error(apiErrorMessage(e, 'Escribe por qué no se puede conseguir')); }
+  };
+  return <li className="rounded-2xl border border-[#E8E5DE] bg-white p-4">
+    <div className="flex items-start justify-between gap-2">
+      <p className="font-semibold text-[#101D36]">{p.name}</p>
+      <Link to={`/personas/${p.person_id}`} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl bg-[#101D36] px-3 text-sm font-semibold text-white"><IdCard className="h-4 w-4" />Completar ficha</Link>
+    </div>
+    <p className="mt-1 text-xs text-slate-500">Le falta (toca un dato si no se puede conseguir):</p>
+    <div className="mt-1 flex flex-wrap gap-1.5">{p.missing.map((m) => <button key={m.field} type="button" onClick={() => setField(m)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${field?.field === m.field ? 'bg-[#b42324] text-white' : 'bg-red-50 text-[#b42324]'}`}>{m.label}</button>)}</div>
+    {field && <div className="mt-2 space-y-2 rounded-xl bg-[#FBF9F4] p-3">
+      <p className="text-sm font-semibold text-[#101D36]">«{field.label}» no se puede conseguir porque…</p>
+      <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Ej.: investigué y no tiene teléfono; no quiso dar su dirección" className="w-full rounded-xl border border-slate-300 p-3 text-base" />
+      <div className="flex gap-2"><button type="button" onClick={() => setField(null)} className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white font-semibold">Cancelar</button><button type="button" disabled={reason.trim().length < 5} onClick={save} className="min-h-11 flex-[2] rounded-xl bg-[#101D36] font-semibold text-white disabled:opacity-50">Guardar justificación</button></div>
+    </div>}
+  </li>;
+}
+
+export default function ResolverHoyPage() {
+  const { API, getAuthHeaders } = useAuth();
+  const [data, setData] = useState(null);
+  const [tab, setTab] = useState('profiles');
+  const [q, setQ] = useState('');
+  const [fieldFilter, setFieldFilter] = useState(null);
+  const load = useCallback(() => axios.get(`${API}/api/resolve-today`, getAuthHeaders()).then((r) => setData(r.data)).catch((e) => toast.error(apiErrorMessage(e, 'No se pudo cargar'))), [API, getAuthHeaders]);
+  useEffect(() => { load(); }, [load]);
+  const behind = useMemo(() => (data?.behind || []).filter((p) => !q || norm(p.name).includes(norm(q))), [data, q]);
+  const incomplete = useMemo(() => (data?.incomplete || []).filter((p) => (!q || norm(p.name).includes(norm(q))) && (!fieldFilter || p.missing.some((m) => m.field === fieldFilter))), [data, q, fieldFilter]);
+  const pendingBehind = (data?.behind || []).filter((p) => !p.done_today).length;
+  const tabBtn = (key, label) => <button type="button" onClick={() => setTab(key)} className={`min-h-12 flex-1 text-sm font-semibold ${tab === key ? 'border-b-2 border-[#C8A951] text-[#101D36]' : 'text-slate-500'}`}>{label}</button>;
+
+  return <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-5 pb-24" data-testid="resolve-today-page">
+    <header className="rounded-2xl bg-gradient-to-br from-[#101D36] to-[#24365c] p-5 text-white">
+      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#E9C77B]"><ClipboardCheck className="h-4 w-4" />Coordinación general</p>
+      <h1 className="mt-1 font-['Spectral'] text-2xl font-bold">Asuntos para resolver hoy</h1>
+      <p className="mt-1 text-sm text-white/75">Pon a todos al día y deja cada ficha de Persona 360 completa. Lo que hagas queda anotado y la pastora se entera.</p>
+      {data && <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <div className="rounded-xl bg-white/10 p-2"><p className="text-2xl font-bold">{pendingBehind}</p><p className="text-[11px] text-white/70">personas por atender</p></div>
+        <div className="rounded-xl bg-white/10 p-2"><p className="text-2xl font-bold">{data.incomplete_total}</p><p className="text-[11px] text-white/70">fichas incompletas</p></div>
+        <div className="rounded-xl bg-white/10 p-2"><p className="text-2xl font-bold">{data.log.length}</p><p className="text-[11px] text-white/70">cosas hechas hoy</p></div>
+      </div>}
+    </header>
+    {!data ? <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#9A7A2F]" /> : <>
+      <div className="flex rounded-2xl border border-[#E8E5DE] bg-white">{tabBtn('profiles', `Fichas (${data.incomplete_total})`)}{tabBtn('behind', `Equipos y líderes (${pendingBehind})`)}{tabBtn('log', `Hecho hoy (${data.log.length})`)}</div>
+      {tab !== 'log' && <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar persona" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-base" /></div>}
+      {tab === 'behind' && (behind.length ? <ul className="space-y-3">{behind.sort((a, b) => Number(Boolean(a.done_today)) - Number(Boolean(b.done_today))).map((p) => <BehindCard key={p.person_id} p={p} kinds={data.kinds} onChanged={load} />)}</ul>
+        : <p className="rounded-2xl bg-emerald-50 p-4 text-center font-semibold text-[#067a19]">¡Todos al día! No hay nadie atrasado.</p>)}
+      {tab === 'profiles' && data.by_field?.length > 0 && <div className="rounded-2xl border border-[#E8E5DE] bg-white p-3">
+        <p className="mb-2 text-sm font-semibold text-[#101D36]">Qué falta en Persona 360 (toca para ver quiénes)</p>
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">{data.by_field.map((f) => <button key={f.field} type="button" onClick={() => setFieldFilter(fieldFilter === f.field ? null : f.field)} className={`flex min-h-11 items-center justify-between rounded-xl px-3 text-left text-sm ${fieldFilter === f.field ? 'bg-[#101D36] text-white' : 'bg-red-50 text-[#7a1a1b]'}`}><span>{f.count} {f.count === 1 ? 'perfil necesita' : 'perfiles necesitan'} <b>{f.label.toLowerCase()}</b></span><span className="text-xs">{fieldFilter === f.field ? 'quitar filtro' : 'ver'}</span></button>)}</div>
+      </div>}
+      {tab === 'profiles' && (incomplete.length ? <ul className="space-y-3">{incomplete.map((p) => <ProfileCard key={p.person_id} p={p} onChanged={load} />)}</ul>
+        : <p className="rounded-2xl bg-emerald-50 p-4 text-center font-semibold text-[#067a19]">Todas las fichas están completas.</p>)}
+      {tab === 'log' && (data.log.length ? <ul className="space-y-2">{data.log.map((a, i) => <li key={i} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm"><p className="font-semibold text-[#101D36]">{a.person_name} · {a.kind}</p>{a.note && <p className="text-slate-700">{a.note}</p>}<p className="text-xs text-slate-500">{a.by_name} · {hora(a.at)}</p></li>)}</ul>
+        : <p className="flex items-center gap-2 rounded-2xl bg-white p-4 text-sm text-slate-500"><UserX className="h-4 w-4" />Todavía no se ha anotado nada hoy.</p>)}
+    </>}
+  </div>;
+}

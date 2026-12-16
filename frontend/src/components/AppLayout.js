@@ -47,6 +47,7 @@ export function navAllowed(user, to, boardAllowed = false, isActiveMentor = fals
   if (item.to === '/nucleo' && !(isPastoralAuthority(user) || hasAnyCapability(user, ['core.access.manage']))) return false;
   if (item.to.startsWith('/admin/') && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || canCreateOutreachCampaign(user))) return false;
   if (item.to === '/actividad' && !(['pastor', 'pastora'].includes(String(user?.rol || '').toLowerCase()) || String(user?.access_level || '').toLowerCase() === 'pastor')) return false;
+  if (item.to === '/resolver-hoy' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/mentores' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/parejas' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/activar-lideres' && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasAnyCapability(user, ['core.access.manage']))) return false;
@@ -108,6 +109,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     return [
       { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia' },
       { to: '/mi-inicio', icon: CalendarCheck, label: 'Mi día', testId: 'nav-mi-inicio' },
+      { to: '/resolver-hoy', icon: ClipboardCheck, label: 'Asuntos para resolver hoy', testId: 'nav-resolve-today' },
       { to: '/calendario', icon: CalendarDays, label: 'Calendario 360', testId: 'nav-calendar' },
       hub('supervision', Gauge, 'Supervisión'),
       hub('estructura', IdCard, 'Personas y estructura'),
@@ -129,6 +131,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
       .filter(([key]) => (HUBS[key]?.items || []).some(([to]) => navAllowed(user, to, boardAllowed, isActiveMentor)))
       .map(([key, icon, label]) => ({ ...hub(key, icon, label), section: 'Centros' }));
     return [
+      { to: '/resolver-hoy', icon: ClipboardCheck, label: 'Asuntos para resolver hoy', testId: 'nav-resolve-today', section: 'Mi día a día' },
       { to: '/mi-dia', icon: CalendarCheck, label: 'Mi día', testId: 'nav-my-day', section: 'Mi día a día' },
       { to: '/mi-iglesia', icon: Church, label: 'Mi iglesia', testId: 'nav-mi-iglesia', section: 'Mi día a día' },
       { to: '/calendario', icon: CalendarDays, label: 'Calendario 360', testId: 'nav-calendar', section: 'Mi día a día' },
@@ -347,6 +350,7 @@ const breadcrumbMap = {
   '/calendario': 'Calendario 360',
   '/actividad': '¿Quién usa la plataforma?',
   '/mentores': 'Mentores de la iglesia',
+  '/resolver-hoy': 'Asuntos para resolver hoy',
   '/parejas': 'Ministerio de Parejas',
   '/mi-ministerio': 'Mi ministerio',
   '/mis-ministerios': 'Mis ministerios',
