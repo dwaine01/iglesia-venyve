@@ -69,9 +69,8 @@ async def my_front_groups(person_id: str) -> list[dict]:
             "co_leader_name": await _name((co_leader or {}).get("person_id")),
             "can_create": pending and my_role == "leader",
             "can_manage": not pending and my_role in {"leader", "co_leader"},
-            # Ya no es automático: solo crea su grupo a quien su líder, la pastora o la coordinación habilitan
-            # (privilegio «Líder de Grupo Frontal» → le sale «Crear mi grupo frontal» por can_create).
-            "can_start_own": False,
+            # Los del grupo de la pastora quedan habilitados solos; de ahí para abajo los habilita su líder.
+            "can_start_own": bool(group.get("pastoral_main")) and group.get("status") == "active" and my_role == "member" and not leads_own_group,
         })
         if my_role in {"leader", "co_leader"}:
             # Privilegio de líder: quién lo asignó y de qué grupo proviene (estructura por niveles).

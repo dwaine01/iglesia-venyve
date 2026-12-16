@@ -737,7 +737,8 @@ async def start_my_group(parent_id: str, current_user: dict = Depends(get_curren
         raise HTTPException(status_code=409, detail="El grupo de origen todavía no está conformado")
     if not await db.front_group_assignments.find_one({"front_group_id": parent_id, "person_id": person_id, "role": "member", "active": True}, {"_id": 1}):
         raise HTTPException(status_code=403, detail="Solo los integrantes de este grupo pueden crear su grupo desde aquí")
-    if not (is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
+    # Los integrantes del grupo de la pastora están habilitados solos; los demás, cuando su líder, la pastora o la coordinación los habilitan.
+    if not (parent.get("pastoral_main") or is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
         raise HTTPException(status_code=403, detail="Para crear tu grupo frontal, tu líder, la pastora o la coordinación tienen que habilitarte primero")
     own = await db.front_groups.find_one({"primary_leader_person_id": person_id, "status": {"$ne": "archived"}}, {"_id": 0})
     if own:
