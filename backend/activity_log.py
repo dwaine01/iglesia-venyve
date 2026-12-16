@@ -346,3 +346,52 @@ async def user_detail(user_id: str, days: int = 30, start: Optional[str] = None,
 async def ensure_indexes() -> None:
     await db.activity_daily.create_index([("day", 1)])
     await db.activity_daily.create_index([("user_id", 1), ("day", -1)])
+
+
+@router.get("/report")
+async def connection_report(start: Optional[str] = None, end: Optional[str] = None, format: str = "json", current_user: dict = Depends(get_current_user)):
+    """Reporte de conexión (solo la pastora): quién se conectó, cuántas veces, cuánto duró y qué hizo."""
+    if not is_viewer(current_user):
+        raise HTTPException(status_code=403, detail="Solo la pastora ve la actividad de la plataforma")
+    today_ = datetime.now(TZ).date()
+    end = end if end and re.fullmatch(r"\d{4}-\d{2}-\d{2}", end) else today_.isoformat()
+    start = start if start and re.fullmatch(r"\d{4}-\d{2}-\d{2}", start) else (today_ - timedelta(days=6)).isoformat()
+    users = {str(u["_id"]): u for u in await db.users.find({"is_active": {"$ne": False}}, {"_id": 1, "nombre": 1, "name": 1, "apellido": 1, "email": 1, "rol": 1}).to_list(5000)}
+    per: dict[str, dict] = {}
+    entries = []
+    async for d in db.activity_daily.find({"day": {"$gte": start, "$lte": end}}).sort([("day", 1)]):
+        uid_ = d["user_id"]
+        p = per.setdefault(uid_, {"days": 0, "visits": 0, "minutes": 0, "idle": 0, "actions": 0, "last": None})
+        p["days"] += 1
+        sessions = d.get("sessions") or []
+        p["visits"] += len(sessions) or d.get("visits", 0)
+        p["minutes"] += d.get("minutes", 0)
+        p["idle"] += d.get("idle_minutes", 0)
+        p["actions"] += d.get("actions", 0)
+        p["last"] = d.get("last_seen") or p["last"]
+        name = _name(users.get(uid_, {})) if uid_ in users else "Cuenta"
+        for x in sessions:
+            v = session_view(x)
+            entries.append({"persona": name, "dia": d["day"], "entro": v["start"], "salio": v["end"], "segundos": v["seconds"], "minutos_trabajando": v["active_minutes"],
+                            "minutos_sin_tocar": v["idle_minutes"], "cosas_guardadas": len(v["actions"]), "secciones": " → ".join(r["section"] for r in v["route"]) or ", ".join(v["sections"]),
+                            "calificacion": (v.get("rating") or {}).get("texto") or ""})
+    rows = []
+    for uid_, u in users.items():
+        p = per.get(uid_)
+        r = rate(max(0, p["minutes"] - p["idle"]), p["idle"], p["actions"]) if p else {"texto": "No entró"}
+        rows.append({"persona": _name(u), "rol": ROLE_LABEL.get(str(u.get("rol") or "").lower(), u.get("rol") or ""), "dias": p["days"] if p else 0, "veces": p["visits"] if p else 0,
+                     "minutos": p["minutes"] if p else 0, "minutos_sin_tocar": p["idle"] if p else 0, "cosas_guardadas": p["actions"] if p else 0,
+                     "ultima_vez": _local(p["last"]) if p else None, "calificacion": r["texto"]})
+    rows.sort(key=lambda r: (-r["minutos"], r["persona"].lower()))
+    if format == "csv":
+        import csv as _csv, io as _io
+        from fastapi.responses import StreamingResponse
+        buf = _io.StringIO()
+        buf.write("﻿")
+        w = _csv.writer(buf)
+        w.writerow(["Persona", "Día", "Entró", "Salió", "Duración (min)", "Trabajando (min)", "Sin tocar (min)", "Cosas guardadas", "Recorrido", "Calificación"])
+        for e in entries:
+            w.writerow([e["persona"], e["dia"], (e["entro"] or "")[11:19], (e["salio"] or "")[11:19], round(e["segundos"] / 60, 1), e["minutos_trabajando"], e["minutos_sin_tocar"], e["cosas_guardadas"], e["secciones"], e["calificacion"]])
+        return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="conexion_{start}_a_{end}.csv"'})
+    return {"start": start, "end": end, "people": rows, "entries": entries[:3000],
+            "totals": {"conectados": sum(1 for r in rows if r["veces"]), "sin_entrar": sum(1 for r in rows if not r["veces"]), "minutos": sum(r["minutos"] for r in rows)}}

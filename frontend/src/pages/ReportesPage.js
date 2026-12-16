@@ -54,14 +54,100 @@ function PeopleReport() {
   </div>;
 }
 
+const hora = (iso) => { if (!iso) return ''; const d = new Date(iso); const h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'de la mañana' : h < 19 ? 'de la tarde' : 'de la noche'}`; };
+const dur = (sec) => { if (sec < 60) return `${Math.max(sec, 1)} seg`; const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
+const mins = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+
+function ConnectionReport() {
+  const { API, getAuthHeaders } = useAuth();
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const [start, setStart] = useState(iso(new Date(Date.now() - 6 * 86400000)));
+  const [end, setEnd] = useState(iso(new Date()));
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    setData(null);
+    axios.get(`${API}/api/activity/report`, { ...getAuthHeaders(), params: { start, end } }).then((r) => setData(r.data)).catch((e) => { toast.error(apiErrorMessage(e, 'No se pudo cargar')); setData({ error: true }); });
+  }, [API, getAuthHeaders, start, end]);
+  const excel = async () => {
+    try { const r = await axios.get(`${API}/api/activity/report`, { ...getAuthHeaders(), params: { start, end, format: 'csv' }, responseType: 'blob' }); const a = document.createElement('a'); a.href = URL.createObjectURL(r.data); a.download = `conexion_${start}_${end}.csv`; a.click(); }
+    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo descargar')); }
+  };
+  return <div className="space-y-3">
+    <style>{'@media print { @page { size: landscape; margin: 10mm; } }'}</style>
+    <div className="flex flex-wrap items-end gap-2" data-print-hide>
+      <label className="text-xs font-semibold">Desde<input type="date" value={start} max={end} onChange={(e) => e.target.value && setStart(e.target.value)} className="mt-1 block min-h-11 rounded-lg border border-slate-300 px-2" /></label>
+      <label className="text-xs font-semibold">Hasta<input type="date" value={end} min={start} onChange={(e) => e.target.value && setEnd(e.target.value)} className="mt-1 block min-h-11 rounded-lg border border-slate-300 px-2" /></label>
+      <button type="button" onClick={() => window.print()} className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-[#101D36] px-3 text-sm font-bold text-white"><Printer className="h-4 w-4" />Imprimir / PDF</button>
+      <button type="button" onClick={excel} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold"><FileDown className="h-4 w-4" />Excel (cada entrada)</button>
+    </div>
+    {!data ? <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#9A7A2F]" /> : data.error ? null : <>
+      <section className="rounded-2xl border border-[#E8E5DE] bg-white p-4 print-break-avoid">
+        <p className="text-lg font-bold text-[#101D36]">Conexión a la plataforma</p>
+        <p className="text-sm text-slate-500">Del {fmt(data.start)} al {fmt(data.end)} · {data.totals.conectados} se conectaron · {data.totals.sin_entrar} no entraron · {mins(data.totals.minutos)} en total</p>
+      </section>
+      <section className="overflow-x-auto rounded-2xl border border-[#E8E5DE] bg-white" data-testid="report-tables">
+        <p className="px-4 py-3 font-semibold text-[#101D36]">Resumen por persona</p>
+        <table className="w-full min-w-[820px] text-left text-[13px]">
+          <thead className="bg-[#F3F1EC] text-[11px] uppercase text-slate-600"><tr><th className="px-2 py-2">Persona</th><th className="px-2 py-2">Días</th><th className="px-2 py-2">Veces</th><th className="px-2 py-2">Tiempo</th><th className="px-2 py-2">Sin tocar</th><th className="px-2 py-2">Guardó</th><th className="px-2 py-2">Última vez</th><th className="px-2 py-2">Calificación</th></tr></thead>
+          <tbody>{data.people.map((r) => <tr key={r.persona + r.rol} className="border-t border-slate-100"><td className="px-2 py-1.5 font-semibold">{r.persona}<span className="block text-[11px] font-normal text-slate-500">{r.rol}</span></td><td className="px-2 py-1.5">{r.dias}</td><td className="px-2 py-1.5">{r.veces}</td><td className="px-2 py-1.5">{mins(r.minutos)}</td><td className="px-2 py-1.5">{mins(r.minutos_sin_tocar)}</td><td className="px-2 py-1.5">{r.cosas_guardadas}</td><td className="px-2 py-1.5">{r.ultima_vez ? `${fmt(r.ultima_vez.slice(0, 10))} ${hora(r.ultima_vez)}` : '—'}</td><td className="px-2 py-1.5">{r.calificacion}</td></tr>)}</tbody>
+        </table>
+      </section>
+      <section className="overflow-x-auto rounded-2xl border border-[#E8E5DE] bg-white">
+        <p className="px-4 py-3 font-semibold text-[#101D36]">Detalle de cada entrada ({data.entries.length})</p>
+        <table className="w-full min-w-[900px] text-left text-[12px]">
+          <thead className="bg-[#F3F1EC] text-[11px] uppercase text-slate-600"><tr><th className="px-2 py-2">Persona</th><th className="px-2 py-2">Día</th><th className="px-2 py-2">Entró</th><th className="px-2 py-2">Salió</th><th className="px-2 py-2">Duró</th><th className="px-2 py-2">Trabajando / sin tocar</th><th className="px-2 py-2">Guardó</th><th className="px-2 py-2">Recorrido</th></tr></thead>
+          <tbody>{data.entries.map((e, i) => <tr key={i} className="border-t border-slate-100"><td className="px-2 py-1">{e.persona}</td><td className="px-2 py-1">{fmt(e.dia)}</td><td className="px-2 py-1">{hora(e.entro)}</td><td className="px-2 py-1">{hora(e.salio)}</td><td className="px-2 py-1">{dur(e.segundos)}</td><td className="px-2 py-1">{e.minutos_trabajando} / {e.minutos_sin_tocar} min</td><td className="px-2 py-1">{e.cosas_guardadas}</td><td className="px-2 py-1">{e.secciones}</td></tr>)}
+            {!data.entries.length && <tr><td colSpan={8} className="px-3 py-4 text-slate-500">Nadie se conectó en esas fechas.</td></tr>}</tbody>
+        </table>
+      </section>
+    </>}
+  </div>;
+}
+
+function TableReport() {
+  const { API, getAuthHeaders } = useAuth();
+  const [kind, setKind] = useState('cumplimiento');
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    setData(null);
+    axios.get(`${API}/api/reports/table`, { ...getAuthHeaders(), params: { kind } }).then((r) => setData(r.data)).catch((e) => { toast.error(apiErrorMessage(e, 'No se pudo cargar')); setData({ error: true }); });
+  }, [API, getAuthHeaders, kind]);
+  const excel = async () => {
+    try { const r = await axios.get(`${API}/api/reports/table`, { ...getAuthHeaders(), params: { kind, format: 'csv' }, responseType: 'blob' }); const a = document.createElement('a'); a.href = URL.createObjectURL(r.data); a.download = `${kind}.csv`; a.click(); }
+    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo descargar')); }
+  };
+  return <div className="space-y-3">
+    <style>{'@media print { @page { size: landscape; margin: 10mm; } }'}</style>
+    <div className="flex flex-wrap items-center gap-2" data-print-hide>
+      <select value={kind} onChange={(e) => setKind(e.target.value)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-[15px] font-semibold">
+        {Object.entries(data?.kinds || { cumplimiento: 'Cumplimiento por persona', celulas: 'Células', ministerios: 'Ministerios y sus integrantes' }).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
+      <button type="button" onClick={() => window.print()} className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-[#101D36] px-3 text-sm font-bold text-white"><Printer className="h-4 w-4" />Imprimir / PDF</button>
+      <button type="button" onClick={excel} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold"><FileDown className="h-4 w-4" />Excel</button>
+    </div>
+    {!data ? <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#9A7A2F]" /> : data.error ? null : <section className="overflow-x-auto rounded-2xl border border-[#E8E5DE] bg-white" data-testid="report-tables">
+      <div className="px-4 py-3"><p className="text-lg font-bold text-[#101D36]">{data.title}</p><p className="text-sm text-slate-500">{data.rows.length} renglones</p></div>
+      <table className="w-full min-w-[820px] text-left text-[13px]">
+        <thead className="bg-[#F3F1EC] text-[11px] uppercase text-slate-600"><tr>{data.columns.map((c) => <th key={c.key} className="px-2 py-2">{c.label}</th>)}</tr></thead>
+        <tbody>{data.rows.map((r, i) => <tr key={i} className="border-t border-slate-100">{data.columns.map((c, j) => <td key={c.key} className={`px-2 py-1.5 ${j === 0 ? 'font-semibold' : ''} ${r[c.key] === 'Atrasado' ? 'font-bold text-[#b42324]' : r[c.key] === 'Cumplió' ? 'font-semibold text-[#067a19]' : ''}`}>{r[c.key] === '' || r[c.key] == null ? <span className="font-bold text-[#b42324]">—</span> : r[c.key]}</td>)}</tr>)}
+          {!data.rows.length && <tr><td colSpan={data.columns.length} className="px-3 py-4 text-slate-500">No hay datos.</td></tr>}</tbody>
+      </table>
+    </section>}
+  </div>;
+}
+
 export default function ReportesPage() {
   const [kind, setKind] = useState('people');
+  const { user } = useAuth();
+  const isPastora = ['pastor', 'pastora'].includes(String(user?.rol || '').toLowerCase()) || String(user?.access_level || '').toLowerCase() === 'pastor';
   return <div className="mx-auto w-full max-w-6xl space-y-4 px-4 py-5 pb-24" data-testid="reports-page">
-    <div className="flex gap-2" data-print-hide>
+    <div className="grid grid-cols-2 gap-2 md:flex" data-print-hide>
       <button type="button" onClick={() => setKind('people')} className={`min-h-11 flex-1 rounded-xl text-sm font-bold ${kind === 'people' ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white'}`}>Listas de personas</button>
       <button type="button" onClick={() => setKind('visits')} className={`min-h-11 flex-1 rounded-xl text-sm font-bold ${kind === 'visits' ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white'}`}>Visitas del mes</button>
+      <button type="button" onClick={() => setKind('table')} className={`min-h-11 flex-1 rounded-xl text-sm font-bold ${kind === 'table' ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white'}`}>Cumplimiento, células, ministerios</button>
+      {isPastora && <button type="button" onClick={() => setKind('conn')} className={`min-h-11 flex-1 rounded-xl text-sm font-bold ${kind === 'conn' ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white'}`}>Conexión (solo pastora)</button>}
     </div>
-    {kind === 'people' ? <PeopleReport /> : <VisitsReport />}
+    {kind === 'people' ? <PeopleReport /> : kind === 'conn' && isPastora ? <ConnectionReport /> : kind === 'table' ? <TableReport /> : <VisitsReport />}
   </div>;
 }
 

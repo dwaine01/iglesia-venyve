@@ -187,3 +187,70 @@ async def people_report(list: str = "miembros", format: str = "json", current_us
         return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{key}.csv"'})
     missing = sum(1 for r in rows for c in ("fecha_nacimiento", "telefono", "direccion", "estado_civil", "celula_o_grupo") if r[c] == "")
     return {"list": key, "title": LISTS[key], "lists": LISTS, "total": len(rows), "columns": cols, "rows": rows, "missing_cells": missing}
+
+
+# ------------------------------------------------------------------ más reportes (tabla genérica): cumplimiento, células, ministerios
+TABLES = {"cumplimiento": "Cumplimiento por persona (formularios, consolidación, exámenes, visitas)", "celulas": "Células", "ministerios": "Ministerios y sus integrantes"}
+COLOR_TXT = {"green": "Cumplió", "yellow": "Algo tarde", "red": "Atrasado", "pending": "Por entregar", "none": "Sin tareas"}
+
+
+async def _table(kind: str, user: dict) -> tuple[list[tuple[str, str]], list[dict]]:
+    if kind == "cumplimiento":
+        from accountability import build
+        data = await build(None, user)
+        cols = [("persona", "Persona"), ("grupo", "Grupo"), ("estado", "Estado"), ("formularios", "Formularios entregados"), ("formularios_vencidos", "Formularios vencidos"),
+                ("consolidacion_atrasada", "Consolidación atrasada"), ("visitas_rojo", "Visitas sin seguimiento"), ("trabajos_pendientes", "Trabajos sin hacer"),
+                ("examenes_aprobados", "Exámenes aprobados"), ("examenes_vencidos", "Exámenes vencidos")]
+        rows = [{"persona": r["name"], "grupo": ", ".join(r["groups"]), "estado": COLOR_TXT.get(r["color"], r["color"]),
+                 "formularios": f"{r['forms']['delivered']} de {r['forms']['expected']}" if r["forms"]["expected"] else "—",
+                 "formularios_vencidos": r["forms"]["overdue"], "consolidacion_atrasada": r["consolidation"]["overdue"] + r["consolidation"]["stalled"],
+                 "visitas_rojo": r["visits"]["red"], "trabajos_pendientes": r["work"]["overdue"] + r["work"]["not_done"],
+                 "examenes_aprobados": r["exams"]["passed"], "examenes_vencidos": r["exams"]["overdue"]} for r in data["people"]]
+        return cols, rows
+    if kind == "celulas":
+        from front_group_visitor_duty import names_by_person
+        cells = await db.cells.find({"deleted_at": {"$exists": False}}, {"_id": 0}).sort("name", 1).to_list(2000)
+        roles: dict[str, dict] = {}
+        async for r in db.cell_role_assignments.find({"active": True}, {"_id": 0, "cell_id": 1, "role": 1, "person_id": 1}):
+            roles.setdefault(r["cell_id"], {})[r["role"]] = r["person_id"]
+        counts: dict[str, int] = {}
+        async for m in db.cell_memberships.find({"active": True}, {"_id": 0, "cell_id": 1}):
+            counts[m["cell_id"]] = counts.get(m["cell_id"], 0) + 1
+        names = await names_by_person({p for r in roles.values() for p in r.values()})
+        groups = {g["front_group_id"]: g.get("name") async for g in db.front_groups.find({}, {"_id": 0, "front_group_id": 1, "name": 1})}
+        status = {"planned": "En formación", "active": "Activa", "paused": "En pausa", "closed": "Cerrada"}
+        cols = [("celula", "Célula"), ("estado", "Estado"), ("dia", "Día y hora"), ("lider", "Líder"), ("colider", "Colíder"), ("anfitrion", "Anfitrión"), ("integrantes", "Integrantes"), ("grupo", "Grupo frontal"), ("direccion", "Dirección")]
+        rows = [{"celula": c.get("name") or c.get("code"), "estado": status.get(c.get("status"), c.get("status") or ""),
+                 "dia": " ".join(x for x in [str(c.get("meeting_day") or ""), str(c.get("meeting_time") or "")] if x), "lider": names.get(roles.get(c["cell_id"], {}).get("cell_leader")) or "",
+                 "colider": names.get(roles.get(c["cell_id"], {}).get("assistant")) or "", "anfitrion": names.get(roles.get(c["cell_id"], {}).get("host")) or "",
+                 "integrantes": counts.get(c["cell_id"], 0), "grupo": groups.get(c.get("front_group_id")) or "",
+                 "direccion": c.get("address") if isinstance(c.get("address"), str) else ", ".join(str(v) for v in (c.get("address") or {}).values() if v)} for c in cells]
+        return cols, rows
+    if kind == "ministerios":
+        from front_group_visitor_duty import names_by_person
+        mins = {d["_id"]: d.get("nombre") async for d in db.ministry_catalog.find({}, {"nombre": 1})}
+        roles = {d["_id"]: d.get("nombre") async for d in db.ministry_roles.find({}, {"nombre": 1})}
+        docs = await db.ministry_assignments.find({"activo": True}, {"_id": 0, "ministry_id": 1, "role_id": 1, "person_id": 1, "fecha_inicio": 1}).to_list(10000)
+        names = await names_by_person({d["person_id"] for d in docs})
+        cols = [("ministerio", "Ministerio"), ("persona", "Persona"), ("funcion", "Función"), ("desde", "Desde")]
+        rows = sorted([{"ministerio": mins.get(d["ministry_id"]) or "Ministerio", "persona": names.get(d["person_id"]) or "Persona", "funcion": roles.get(d.get("role_id")) or "",
+                        "desde": str(d.get("fecha_inicio") or "")[:10]} for d in docs], key=lambda r: (r["ministerio"].lower(), r["persona"].lower()))
+        return cols, rows
+    raise HTTPException(status_code=404, detail="Reporte desconocido")
+
+
+@router.get("/table")
+async def table_report(kind: str = "cumplimiento", format: str = "json", current_user: dict = Depends(get_current_user)):
+    from access_control import is_general_coordinator, is_global_pastoral_authority
+    if not (is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
+        raise HTTPException(status_code=403, detail="Solo la pastora y la coordinación general")
+    cols, rows = await _table(kind, current_user)
+    if format == "csv":
+        buf = io.StringIO()
+        buf.write("﻿")
+        w = csv.writer(buf)
+        w.writerow([c[1] for c in cols])
+        for r in rows:
+            w.writerow([r.get(c[0], "") if r.get(c[0], "") != "" else "—" for c in cols])
+        return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{kind}.csv"'})
+    return {"kind": kind, "title": TABLES.get(kind, kind), "kinds": TABLES, "columns": [{"key": k, "label": l} for k, l in cols], "rows": rows}
