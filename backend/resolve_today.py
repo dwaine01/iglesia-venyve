@@ -84,7 +84,9 @@ async def overview(current_user: dict = Depends(get_current_user)):
         for m in p["missing"]:
             by_field[m["field"]] = by_field.get(m["field"], 0) + 1
     by_field_list = [{"field": f, "label": FIELDS[f], "count": n} for f, n in sorted(by_field.items(), key=lambda kv: -kv[1])]
-    health = await coordination_health(behind, len(incomplete))
+    # La valoración del trabajo de la coordinación la ve SOLO la pastora (Pamela no ve su calificación).
+    from activity_log import is_viewer as _is_pastora
+    health = await coordination_health(behind, len(incomplete)) if _is_pastora(current_user) else None
     return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "health": health,
             "kinds": DONE_KINDS, "fields": FIELDS}
 

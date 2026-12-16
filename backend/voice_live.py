@@ -247,7 +247,7 @@ async def _tool(name: str, args: dict, user: dict) -> dict:
         try:
             from access_control import is_general_coordinator, is_global_pastoral_authority
             acct = await db.users.find_one({"person_id": visible[0]["person_id"], "is_active": {"$ne": False}}, {"_id": 0, "rol": 1, "role": 1, "access_level": 1, "capabilities": 1})
-            if acct and is_general_coordinator(acct) and is_global_pastoral_authority(user):
+            if acct and is_general_coordinator(acct) and _is_activity_viewer(user):
                 from resolve_today import overview
                 h = (await overview(current_user=user))["health"]
                 out["su_trabajo_de_coordinacion"] = {"estado": h["text"], "color": h["color"], "personas_atrasadas_sin_atender_2_dias": h["unattended"],
