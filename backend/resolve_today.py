@@ -91,7 +91,7 @@ async def overview(current_user: dict = Depends(get_current_user)):
     by_field_list = [{"field": f, "label": FIELDS[f], "count": n} for f, n in sorted(by_field.items(), key=lambda kv: -kv[1])]
     # La valoración del trabajo de la coordinación la ve SOLO la pastora (Pamela no ve su calificación).
     from activity_log import is_viewer as _is_pastora
-    health = await coordination_health(behind, len(incomplete)) if _is_pastora(current_user) else None
+    health = await coordination_health(behind, len(incomplete), profiles_on) if _is_pastora(current_user) else None
     return {"day": day, "behind": behind, "incomplete": incomplete[:400], "incomplete_total": len(incomplete), "log": log, "by_field": by_field_list, "health": health, "show_profiles": show_profiles, "profiles_for_coordination": profiles_on,
             "can_toggle_profiles": __import__("access_control").is_global_pastoral_authority(current_user),
             "kinds": DONE_KINDS, "fields": FIELDS}
@@ -165,7 +165,7 @@ async def escalate(payload: Escalate, current_user: dict = Depends(get_current_u
     return {"ok": True}
 
 
-async def coordination_health(behind: list[dict], incomplete_total: int) -> dict:
+async def coordination_health(behind: list[dict], incomplete_total: int, profiles_on: bool = True) -> dict:
     """¿Cómo va la coordinación? (para que la pastora valore el trabajo de Pamela).
     Mira: a cuántos atrasados no se ha atendido en 2 días o más, cuánto hizo en los últimos 7 días
     y si las fichas incompletas van bajando."""
@@ -183,7 +183,7 @@ async def coordination_health(behind: list[dict], incomplete_total: int) -> dict
     acts_7 = await db.coordination_actions.count_documents({"day": {"$gt": week_ago}, "kind_area": {"$in": ["behind", "escalated", "profile"]}})
     days_active = len(await db.coordination_actions.distinct("day", {"day": {"$gt": week_ago}, "kind_area": {"$in": ["behind", "escalated", "profile"]}}))
     trend = (old or {}).get("incomplete")
-    fichas_bajan = trend is None or incomplete_total <= trend
+    fichas_bajan = (not profiles_on) or trend is None or incomplete_total <= trend  # si no tiene las fichas, no le cuentan
     if (unattended == 0 or not behind) and days_active >= 3 and fichas_bajan:
         color, text = "green", "Al día: atiende a los atrasados y las fichas van bajando"
     elif unattended > 3 or days_active == 0:

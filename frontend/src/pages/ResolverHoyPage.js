@@ -133,15 +133,21 @@ export default function ResolverHoyPage() {
         <span><b className="text-[#101D36]">Fichas para Pamela</b><span className="block text-xs text-slate-500">{data.profiles_for_coordination ? 'Activadas: Pamela completa las fichas, llama y anota intentos.' : 'Apagadas: por ahora solo tú las ves. Actívalas cuando quieras que Pamela las trabaje.'}</span></span>
         <input type="checkbox" checked={Boolean(data.profiles_for_coordination)} onChange={async (e) => { try { await axios.put(`${API}/api/resolve-today/profiles-switch`, { enabled: e.target.checked }, getAuthHeaders()); toast.success(e.target.checked ? 'Fichas activadas para Pamela' : 'Fichas apagadas para Pamela'); load(); } catch (err) { toast.error(apiErrorMessage(err, 'No se pudo cambiar')); } }} className="h-6 w-6" />
       </label>}
-      {data.health && <div className={`rounded-2xl border-2 p-4 ${data.health.color === 'green' ? 'border-[#0aac23] bg-[#e7f7ea]' : data.health.color === 'yellow' ? 'border-[#fbb315] bg-[#fff4d6]' : 'border-[#dc3c3d] bg-[#fdeaea]'}`} data-testid="coordination-health">
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">¿Cómo va la coordinación?</p>
-        <p className={`mt-0.5 text-lg font-bold ${data.health.color === 'green' ? 'text-[#067a19]' : data.health.color === 'yellow' ? 'text-[#8a5a00]' : 'text-[#b42324]'}`}>{data.health.color === 'green' ? '🟢' : data.health.color === 'yellow' ? '🟡' : '🔴'} {data.health.text}</p>
-        <ul className="mt-1 space-y-0.5 text-sm text-slate-700">
-          <li>{data.health.unattended} de {data.health.behind} personas atrasadas sin atender en 2 días o más</li>
-          <li>{data.health.actions_7d} cosas hechas en los últimos 7 días ({data.health.days_active_7d} {data.health.days_active_7d === 1 ? 'día' : 'días'} con trabajo)</li>
-          <li>Fichas incompletas: {data.health.incomplete}{data.health.incomplete_week_ago != null ? ` (hace una semana: ${data.health.incomplete_week_ago})` : ''}</li>
-        </ul>
-      </div>}
+      {data.health && (() => {
+        const h = data.health;
+        const tone = h.color === 'green' ? ['#067a19', '#e7f7ea', '#0aac23', '🟢 Al día'] : h.color === 'yellow' ? ['#8a5a00', '#fff4d6', '#fbb315', '🟡 En camino'] : ['#b42324', '#fdeaea', '#dc3c3d', '🔴 Atrasada'];
+        const Tile = ({ n, label, sub }) => <div className="rounded-xl bg-white p-3"><p className="text-3xl font-bold" style={{ color: tone[0] }}>{n}</p><p className="text-sm font-semibold text-[#101D36]">{label}</p>{sub && <p className="text-xs text-slate-500">{sub}</p>}</div>;
+        return <div className="rounded-2xl border-2 p-4" style={{ borderColor: tone[2], background: tone[1] }} data-testid="coordination-health">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">¿Cómo va la coordinadora general?</p>
+          <p className="mt-0.5 text-xl font-bold" style={{ color: tone[0] }}>{tone[3]}</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <Tile n={h.unattended} label={`de ${h.behind} personas atrasadas`} sub="llevan 2 días o más sin que nadie las atienda" />
+            <Tile n={h.actions_7d} label="cosas hechas en 7 días" sub={`trabajó ${h.days_active_7d} de los últimos 7 días`} />
+            <Tile n={h.incomplete} label="fichas incompletas" sub={h.incomplete_week_ago != null ? `hace una semana: ${h.incomplete_week_ago}` : 'todavía no hay dato de hace una semana'} />
+          </div>
+          {!data.profiles_for_coordination && <p className="mt-2 text-xs text-slate-600">Las fichas todavía no están activadas para Pamela, así que no cuentan en su calificación.</p>}
+        </div>;
+      })()}
       <div className="flex rounded-2xl border border-[#E8E5DE] bg-white">{data.show_profiles && tabBtn('profiles', `Fichas (${data.incomplete_total})`)}{tabBtn('behind', `Equipos y líderes (${pendingBehind})`)}{tabBtn('log', `Hecho hoy (${data.log.length})`)}</div>
       {tab !== 'log' && <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar persona" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-base" /></div>}
       {tab === 'behind' && (behind.length ? <ul className="space-y-3">{behind.sort((a, b) => Number(Boolean(a.done_today)) - Number(Boolean(b.done_today))).map((p) => <BehindCard key={p.person_id} p={p} kinds={data.kinds} onChanged={load} readOnly={readOnly} />)}</ul>
