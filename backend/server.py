@@ -700,6 +700,9 @@ from activity_log import router as activity_log_router
 app.include_router(activity_log_router)
 from resolve_today import router as resolve_today_router
 app.include_router(resolve_today_router)
+from new_believer_journey import router as journey_router, summary_router as weekly_summary_router
+app.include_router(journey_router)
+app.include_router(weekly_summary_router)
 from reports import router as reports_router
 app.include_router(reports_router)
 
@@ -902,6 +905,8 @@ async def startup():
     app.state.calendar_reminders = _asyncio_fix.create_task(_calendar_reminders())
     from reminders import reminder_loop as _pending_reminders
     app.state.pending_reminders = _asyncio_fix.create_task(_pending_reminders())
+    from new_believer_journey import weekly_loop as _weekly_loop
+    app.state.weekly_summary = _asyncio_fix.create_task(_weekly_loop())
     await ensure_front_group_work_indexes()
     await ensure_front_group_routing_indexes()
     await ensure_front_group_duty_indexes()

@@ -12,6 +12,7 @@ import Profile360Summary from '../components/Profile360Summary';
 import { PersonFunctionsCard } from '../components/PersonFunctionsCard';
 import CanonicalFamilySection from '../components/CanonicalFamilySection';
 import MentorBadgeSection from '../components/MentorBadgeSection';
+import JourneyCard from '../components/journey/JourneyCard';
 import MentorDisciplesSection from '../components/MentorDisciplesSection';
 import {
   AttendanceSection,
@@ -246,6 +247,7 @@ export default function PersonaPerfilPage({ personId: personIdProp, ownProfileEx
           />
         )}
 
+        <div className="mb-4"><JourneyCard personId={personId} /></div>
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
           <div className="overflow-hidden rounded-xl border border-[#E8E5DE] bg-[#EEECE6] p-1 shadow-sm">
             <TabsList className="flex h-auto w-full flex-wrap gap-1 bg-transparent p-0">

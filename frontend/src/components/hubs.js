@@ -18,12 +18,14 @@ export const HUBS = {
       ['/procesos/dashboard', Activity, 'Panel de Procesos', 'Consolidación, discipulado y mentoría en conjunto'],
       ['/estadisticas', BarChart3, 'Estadísticas globales', 'Tendencias y comparaciones'],
       ['/actividad', Activity, '¿Quién usa la plataforma?', 'Quién entra, cuánto tiempo y qué hace'],
+      ['/resumen-semanal', BarChart3, 'Resumen de la semana', 'Cómo fue la semana; te llega cada lunes'],
     ],
   },
   estructura: {
     title: 'Personas y estructura', subtitle: 'La membresía y cómo está organizada', icon: IdCard,
     items: [
       ['/personas', IdCard, 'Personas', 'La membresía, una por una (Perfil 360)'],
+      ['/camino', Footprints, 'Camino del nuevo creyente', 'En qué paso va cada persona y quién se quedó trabada'],
       ['/listados', ClipboardList, 'Listados: visitas, asistiendo y miembros', 'Tres listas separadas para ver, imprimir o bajar a Excel'],
       ['/grupo-frontal', Network, 'Grupos frontales', 'El árbol de grupos y el turno de visitas'],
       ['/mis-celulas', Home, 'Células por aprobar', 'Células nuevas abiertas desde los grupos frontales', 'cells'],
