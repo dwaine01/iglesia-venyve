@@ -454,6 +454,8 @@ function App() {
             <Route path="visitantes-por-dia" element={<VisitantesPorDiaPage />} />
             <Route path="visitantes-por-dia/:registrationId" element={<VisitanteDetallePage />} />
             <Route path="solicitudes" element={<SolicitudesPage />} />
+            <Route path="pedir-a-la-pastora" element={<SolicitudesPage key="pastora" fixedTarget="pastora" />} />
+            <Route path="pedir-a-coordinacion" element={<SolicitudesPage key="coordinacion" fixedTarget="coordinacion" />} />
             <Route path="avance/:personId" element={<PersonAvancePage />} />
             <Route path="mi-grupo-frontal/:groupId" element={<MiGrupoFrontalPage />} />
             <Route path="grupo-frontal" element={<GrupoFrontalPage />} />

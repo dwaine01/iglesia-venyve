@@ -20,7 +20,7 @@ from server import db, get_current_user
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/leadership-requests", tags=["leadership-requests"])
 
-TARGETS = {"pastora": "Pastora", "coordinacion": "Coordinación general"}
+TARGETS = {"pastora": "Pastora", "coordinacion": "Coordinador/a general"}
 STATUS = {"open": "Pendiente", "in_progress": "En proceso", "done": "Resuelta", "declined": "No procede"}
 PRIORITY = {"normal": "Normal", "alta": "Urgente"}
 

@@ -165,7 +165,8 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
       ...(isActiveMentor ? [{ to: '/procesos/consolidacion/mi-panel', icon: Activity, label: 'Mis personas en Consolidación', testId: 'nav-mentor-panel', section: 'Mi equipo' }] : []),
       { to: '/formularios', icon: ClipboardList, label: 'Formularios', testId: 'nav-cap-forms', section: 'Mis tareas' },
       { to: '/examenes', icon: GraduationCap, label: 'Exámenes', testId: 'nav-exams', section: 'Mis tareas' },
-      { to: '/solicitudes', icon: Send, label: 'Pedirle algo a la pastora', testId: 'nav-requests', section: 'Mis tareas' },
+      { to: '/pedir-a-la-pastora', icon: Send, label: 'Pedirle algo a la pastora', testId: 'nav-requests', section: 'Mis tareas' },
+      { to: '/pedir-a-coordinacion', icon: Send, label: 'Pedirle algo al coordinador/a general', testId: 'nav-requests-coordination', section: 'Mis tareas' },
     ];
     // Lo que NO es de un líder (paneles generales y herramientas de otras áreas) no sale aunque su cuenta vieja lo tenga.
     const notForLeaders = new Set(['/', '/procesos/dashboard', '/procesos/cap', '/presentacion', '/mis-estadisticas', '/estadisticas', '/codigos', '/mentoria/supervision',
@@ -173,7 +174,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
     const taken = new Set(core.map((i) => i.to));
     const extras = legacyNavItems(user, boardAllowed, isActiveMentor, hasVisitorAssignments)
       .filter((i) => i.type !== 'separator' && i.to && !taken.has(i.to) && !notForLeaders.has(i.to.split('?')[0])
-        && !['/mi-inicio', '/manual-cap', '/formularios', '/examenes', '/mis-celulas', '/solicitudes', '/mi-perfil', '/ayuda', '/mi-trabajo', '/procesos/consolidacion/mi-panel', '/grupo-frontal', '/mentoria/visitas', '/como-van-mis-lideres', '/cumplimiento', '/seguimiento-visitas'].includes(i.to.split('?')[0]))
+        && !['/mi-inicio', '/manual-cap', '/formularios', '/examenes', '/mis-celulas', '/solicitudes', '/pedir-a-la-pastora', '/pedir-a-coordinacion', '/mi-perfil', '/ayuda', '/mi-trabajo', '/procesos/consolidacion/mi-panel', '/grupo-frontal', '/mentoria/visitas', '/como-van-mis-lideres', '/cumplimiento', '/seguimiento-visitas'].includes(i.to.split('?')[0]))
       // «9 Puertas» solo para el supervisor o el líder de una Puerta (o quien administra las Puertas).
       .filter((i) => i.to !== '/puertas/dashboard' || leadsDoor || hasCapability(user, 'doors.manage'))
       .map((i) => ({ ...i, section: 'Otras áreas a tu cargo' }));
@@ -366,6 +367,8 @@ const breadcrumbMap = {
   '/centro/reportes': 'Reportes y manuales',
   '/centro/gobierno': 'Gobierno y administración',
   '/solicitudes': 'Solicitudes',
+  '/pedir-a-la-pastora': 'Pedirle algo a la pastora',
+  '/pedir-a-coordinacion': 'Pedirle algo al coordinador/a general',
   '/como-van-mis-lideres': '¿Cómo van mis líderes?',
   '/procesos/mentoria': 'Mentoría',
   '/mentoria/visitas': 'Visitas e Invasiones',

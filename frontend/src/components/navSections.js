@@ -14,7 +14,7 @@ export const SECTIONS = [
 ];
 
 const RULES = [
-  ['inicio', ['/mi-inicio', '/mi-dia', '/mi-trabajo', '/procesos/consolidacion/mi-panel', '/solicitudes']],
+  ['inicio', ['/mi-inicio', '/mi-dia', '/mi-trabajo', '/procesos/consolidacion/mi-panel', '/solicitudes', '/pedir-a-la-pastora', '/pedir-a-coordinacion']],
   ['supervision', ['/como-van-mis-lideres', '/cumplimiento', '/visitantes-por-dia', '/seguimiento-visitas', '/dashboard-general', '/procesos/dashboard', '/estadisticas', '/']],
   ['estructura', ['/personas', '/grupo-frontal', '/mis-celulas', '/celulas/dashboard', '/puertas/dashboard', '/liderazgo', '/directorio', '/ministerios']],
   ['ruta', ['/visitantes', '/procesos/consolidacion', '/procesos/discipulado', '/procesos/mentoria', '/procesos/cap', '/formacion', '/examenes', '/bautismos', '/presentaciones']],
