@@ -33,19 +33,25 @@ def iso(value):
     return value.isoformat() if isinstance(value, datetime) else value
 
 
+def is_the_pastor(user: dict) -> bool:
+    """Solo la pastora/pastor (no administración ni superadmin): lo que le escriben a ella es confidencial."""
+    from activity_log import is_viewer
+    return is_viewer(user)
+
+
 def targets_for(user: dict) -> list[str]:
-    """A quién «es» esta cuenta como destinataria."""
+    """A quién «es» esta cuenta como destinataria. Lo de la pastora SOLO lo ve la pastora."""
     out = []
-    if is_global_pastoral_authority(user):
+    if is_the_pastor(user):
         out.append("pastora")
-    if is_general_coordinator(user) or is_global_pastoral_authority(user):
-        out.append("coordinacion")  # la pastora también ve lo que va a coordinación
+    if is_general_coordinator(user) or is_the_pastor(user):
+        out.append("coordinacion")  # la pastora también ve lo que va al coordinador/a
     return out
 
 
 async def recipients(target: str) -> list[str]:
     users = await db.users.find({"is_active": {"$ne": False}}, {"_id": 1, "rol": 1, "role": 1, "access_level": 1, "capabilities": 1}).to_list(5000)
-    check = is_global_pastoral_authority if target == "pastora" else is_general_coordinator
+    check = is_the_pastor if target == "pastora" else is_general_coordinator
     return [str(u["_id"]) for u in users if check({**u, "user_id": str(u["_id"])})]
 
 
@@ -196,7 +202,7 @@ async def answer(request_id: str, payload: AnswerInput, current_user: dict = Dep
 async def my_day(current_user: dict = Depends(get_current_user)):
     """Todo lo que espera una respuesta de la pastora o la coordinación, en un solo lugar."""
     mine = targets_for(current_user)
-    if not mine:
+    if not mine and not is_global_pastoral_authority(current_user):
         raise HTTPException(status_code=403, detail="Solo la pastora y la coordinación general")
     today = date.today().isoformat()
     open_docs = await db.leadership_requests.find({"target": {"$in": mine}, "status": {"$in": ["open", "in_progress"]}}, {"_id": 0}).to_list(300)

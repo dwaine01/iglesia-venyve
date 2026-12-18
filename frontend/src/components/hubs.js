@@ -24,6 +24,7 @@ export const HUBS = {
     title: 'Personas y estructura', subtitle: 'La membresía y cómo está organizada', icon: IdCard,
     items: [
       ['/personas', IdCard, 'Personas', 'La membresía, una por una (Perfil 360)'],
+      ['/listados', ClipboardList, 'Listados: visitas, asistiendo y miembros', 'Tres listas separadas para ver, imprimir o bajar a Excel'],
       ['/grupo-frontal', Network, 'Grupos frontales', 'El árbol de grupos y el turno de visitas'],
       ['/mis-celulas', Home, 'Células por aprobar', 'Células nuevas abiertas desde los grupos frontales', 'cells'],
       ['/celulas/dashboard', RadioTower, 'Sistema celular', 'Todas las células, redes y su salud'],

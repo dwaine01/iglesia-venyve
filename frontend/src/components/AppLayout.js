@@ -49,6 +49,7 @@ export function navAllowed(user, to, boardAllowed = false, isActiveMentor = fals
   if (item.to.startsWith('/admin/') && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || canCreateOutreachCampaign(user))) return false;
   if (item.to === '/actividad' && !(['pastor', 'pastora'].includes(String(user?.rol || '').toLowerCase()) || String(user?.access_level || '').toLowerCase() === 'pastor')) return false;
   if (item.to === '/reportes' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
+  if (item.to === '/listados' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/resolver-hoy' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/mentores' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/parejas' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
@@ -355,6 +356,7 @@ const breadcrumbMap = {
   '/mentores': 'Mentores de la iglesia',
   '/resolver-hoy': 'Asuntos para resolver hoy',
   '/reportes': 'Reportes para imprimir',
+  '/listados': 'Listados de la iglesia',
   '/parejas': 'Ministerio de Parejas',
   '/mi-ministerio': 'Mi ministerio',
   '/mis-ministerios': 'Mis ministerios',

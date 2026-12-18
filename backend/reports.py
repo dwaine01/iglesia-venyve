@@ -190,7 +190,8 @@ async def people_report(list: str = "miembros", format: str = "json", current_us
 
 
 # ------------------------------------------------------------------ más reportes (tabla genérica): cumplimiento, células, ministerios
-TABLES = {"cumplimiento": "Cumplimiento por persona (formularios, consolidación, exámenes, visitas)", "celulas": "Células", "ministerios": "Ministerios y sus integrantes"}
+TABLES = {"visitas_tableta": "Visitas (llenaron la tableta)", "en_camino": "Asistiendo, todavía no son miembros", "miembros_lista": "Miembros",
+          "cumplimiento": "Cumplimiento por persona (formularios, consolidación, exámenes, visitas)", "celulas": "Células", "ministerios": "Ministerios y sus integrantes"}
 COLOR_TXT = {"green": "Cumplió", "yellow": "Algo tarde", "red": "Atrasado", "pending": "Por entregar", "none": "Sin tareas"}
 
 
@@ -236,7 +237,79 @@ async def _table(kind: str, user: dict) -> tuple[list[tuple[str, str]], list[dic
         rows = sorted([{"ministerio": mins.get(d["ministry_id"]) or "Ministerio", "persona": names.get(d["person_id"]) or "Persona", "funcion": roles.get(d.get("role_id")) or "",
                         "desde": str(d.get("fecha_inicio") or "")[:10]} for d in docs], key=lambda r: (r["ministerio"].lower(), r["persona"].lower()))
         return cols, rows
+    if kind in ("visitas_tableta", "en_camino", "miembros_lista"):
+        return await _church_list(kind)
     raise HTTPException(status_code=404, detail="Reporte desconocido")
+
+
+ACTIVE_MEMBER = ("active", "activo", "activa", "member", "miembro")
+PROCESS_TXT = {"consolidation": "Consolidación", "discipleship": "Discipulado", "seven_weeks": "7 semanas", "cap": "CAP", "mentorship": "Mentoría"}
+
+
+async def _church_list(kind: str) -> tuple[list[tuple[str, str]], list[dict]]:
+    """Tres listas de la iglesia: visitas de la tableta, los que asisten sin ser miembros todavía, y los miembros."""
+    persons = {str(p["_id"]): p for p in await db.persons.find({"is_archived": {"$ne": True}, "merged_into_person_id": {"$exists": False}, "is_test": {"$ne": True}},
+                                                               {"nombre": 1, "apellido": 1, "person_number": 1}).to_list(20000)}
+    members = {m["person_id"]: m async for m in db.person_memberships.find({}, {"_id": 0, "person_id": 1, "status": 1, "member_number": 1, "historical_membership_date": 1, "regularized_at": 1})}
+    active = {pid for pid, m in members.items() if str(m.get("status") or "").lower() in ACTIVE_MEMBER}
+    phones: dict = {}
+    async for c in db.person_contacts.find({"tipo": "telefono"}, {"_id": 0, "person_id": 1, "valor": 1, "es_principal": 1}).sort("es_principal", -1):
+        phones.setdefault(c["person_id"], c.get("valor"))
+    where: dict[str, list] = {}
+    names_cells = {c["cell_id"]: c.get("name") async for c in db.cells.find({}, {"_id": 0, "cell_id": 1, "name": 1})}
+    async for m in db.cell_memberships.find({"active": True}, {"_id": 0, "person_id": 1, "cell_id": 1}):
+        where.setdefault(m["person_id"], []).append(f"Célula {names_cells.get(m['cell_id']) or ''}".strip())
+    groups = {g["front_group_id"]: g.get("name") async for g in db.front_groups.find({}, {"_id": 0, "front_group_id": 1, "name": 1})}
+    async for a in db.front_group_assignments.find({"active": True}, {"_id": 0, "person_id": 1, "front_group_id": 1}):
+        where.setdefault(a["person_id"], []).append(groups.get(a["front_group_id"]) or "Grupo frontal")
+    name = lambda pid, fallback="": " ".join(x for x in [persons.get(pid, {}).get("nombre"), persons.get(pid, {}).get("apellido")] if x) or fallback  # noqa: E731
+
+    if kind == "miembros_lista":
+        cols = [("numero", "N.º"), ("nombre", "Nombre"), ("telefono", "Teléfono"), ("donde", "Célula o grupo"), ("desde", "Miembro desde")]
+        rows = [{"numero": members[pid].get("member_number") or persons[pid].get("person_number") or "", "nombre": name(pid), "telefono": phones.get(pid) or "",
+                 "donde": ", ".join(where.get(pid, [])), "desde": str(members[pid].get("historical_membership_date") or members[pid].get("regularized_at") or "")[:10], "person_id": pid}
+                for pid in active if pid in persons]
+        return cols, sorted(rows, key=lambda r: r["nombre"].lower())
+
+    regs: dict[str, dict] = {}
+    async for v in db.visitor_registrations.find({"status": "complete", "test_data": {"$ne": True}}, {"_id": 0}).sort("created_at", 1):
+        key = v.get("person_id") or v["registration_id"]
+        r = regs.setdefault(key, {"first": v, "count": 0})
+        r["last"], r["count"] = v, r["count"] + 1
+
+    if kind == "visitas_tableta":
+        called = {c["person_id"]: c async for c in db.welcome_calls.find({}, {"_id": 0, "person_id": 1, "by_name": 1})}
+        handed = {h["person_id"]: h.get("to") async for h in db.person_handoffs.find({}, {"_id": 0, "person_id": 1, "to": 1})}
+        in_cons = set(await db.process_enrollments.distinct("person_id", {"process_key": "consolidation"}))
+        cols = [("nombre", "Nombre"), ("telefono", "Teléfono"), ("primera", "Primera visita"), ("ultima", "Última visita"), ("veces", "Veces"),
+                ("invito", "Lo invitó"), ("seguimiento", "Pidió seguimiento"), ("llamada", "Llamada de bienvenida"), ("entregada", "Entregada a")]
+        rows = []
+        for key, r in regs.items():
+            pid = r["first"].get("person_id")
+            if pid and pid in active:
+                continue  # ya es miembro
+            f, l = r["first"], r["last"]
+            rows.append({"nombre": name(pid, " ".join(x for x in [f.get("first_name"), f.get("last_name")] if x)) if pid else " ".join(x for x in [f.get("first_name"), f.get("last_name")] if x),
+                         "telefono": (phones.get(pid) if pid else None) or (f.get("contact") or {}).get("phone") or "",
+                         "primera": str((f.get("service") or {}).get("date") or f.get("created_at") or "")[:10], "ultima": str((l.get("service") or {}).get("date") or l.get("created_at") or "")[:10],
+                         "veces": r["count"], "invito": (f.get("visit") or {}).get("invited_by") or "",
+                         "seguimiento": "No" if (l.get("followup") or {}).get("status") == "not_requested" else "Sí",
+                         "llamada": "Contactada y corroborada" if pid in called else "Pendiente",
+                         "entregada": "Consolidación" if pid in in_cons else {"consolidacion": "Consolidación", "puerta2": "Puerta 2", "grupo_frontal": "Grupo frontal", "otro": "Otro"}.get(handed.get(pid), ""),
+                         "person_id": pid})
+        return cols, sorted(rows, key=lambda r: r["ultima"], reverse=True)
+
+    # en_camino: no son miembros, pero ya están caminando con la iglesia (proceso, célula o grupo).
+    doing: dict[str, list] = {}
+    async for e in db.process_enrollments.find({"status": {"$nin": ["cancelled", "archived"]}}, {"_id": 0, "person_id": 1, "process_key": 1, "status": 1}):
+        label = PROCESS_TXT.get(e.get("process_key"), e.get("process_key") or "Proceso") + (" (terminó)" if e.get("status") == "completed" else "")
+        doing.setdefault(e["person_id"], []).append(label)
+    ids = (set(doing) | set(where)) - active
+    cols = [("nombre", "Nombre"), ("telefono", "Teléfono"), ("procesos", "Está en"), ("donde", "Célula o grupo"), ("visita", "Vino por la tableta"), ("membresia", "Membresía")]
+    rows = [{"nombre": name(pid), "telefono": phones.get(pid) or "", "procesos": ", ".join(doing.get(pid, [])), "donde": ", ".join(where.get(pid, [])),
+             "visita": str((regs[pid]["first"].get("service") or {}).get("date") or "")[:10] if pid in regs else "",
+             "membresia": "En trámite" if pid in members else "No", "person_id": pid} for pid in ids if pid in persons]
+    return cols, sorted(rows, key=lambda r: r["nombre"].lower())
 
 
 @router.get("/table")
