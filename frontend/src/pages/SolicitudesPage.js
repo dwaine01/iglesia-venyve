@@ -10,8 +10,8 @@ import { PersonSearch } from '../components/cells/PersonSearch';
 
 const STATUS_CLS = { open: 'bg-[#fff6dd] text-[#8a5a00]', in_progress: 'bg-slate-100 text-slate-700', done: 'bg-[#e8f8eb] text-[#067a19]', declined: 'bg-[#fdecec] text-[#b42324]' };
 
-// Pedirle algo a la pastora o a la coordinación general (o asignarle una tarea) y ver la respuesta.
-const WHO = { pastora: 'la pastora', coordinacion: 'el coordinador/a general' };
+// Decirle algo a la pastora o a la coordinación general (o asignarle una tarea) y ver la respuesta.
+const WHO = { pastora: 'la pastora', coordinacion: 'el coordinador/a' };
 
 // `fixedTarget`: desde el menú hay dos botones separados (pastora / coordinador/a general) para que no haya equivocación.
 export default function SolicitudesPage({ fixedTarget = null }) {
@@ -37,10 +37,10 @@ export default function SolicitudesPage({ fixedTarget = null }) {
   return (
     <div className="min-h-screen bg-[#F8F6F0]" data-testid="requests-page">
       <main className="mx-auto max-w-2xl lg:max-w-5xl space-y-4 px-4 py-5">
-        <h1 className="font-['Spectral'] text-3xl font-bold text-[#101D36]">{fixedTarget ? `Pedirle algo a ${WHO[fixedTarget]}` : 'Solicitudes'}</h1>
+        <h1 className="font-['Spectral'] text-3xl font-bold text-[#101D36]">{fixedTarget ? `Decirle algo a ${WHO[fixedTarget]}` : 'Solicitudes'}</h1>
         <form onSubmit={submit} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
           <p className="text-sm text-slate-600">{fixedTarget ? <>Esto le llega solo a <b>{WHO[fixedTarget]}</b>. Te avisamos cuando responda.</> : 'Pídele algo o asígnale una tarea a la pastora o al coordinador/a general. Te avisamos cuando respondan.'}</p>
-          {fixedTarget && <p className="text-xs text-slate-500">¿Es para {fixedTarget === 'pastora' ? 'el coordinador/a general' : 'la pastora'}? <Link to={fixedTarget === 'pastora' ? '/pedir-a-coordinacion' : '/pedir-a-la-pastora'} className="font-semibold text-[#0879BE] underline">Pídeselo aquí</Link>.</p>}
+          {fixedTarget && <p className="text-xs text-slate-500">¿Es para {fixedTarget === 'pastora' ? 'el coordinador/a' : 'la pastora'}? <Link to={fixedTarget === 'pastora' ? '/pedir-a-coordinacion' : '/pedir-a-la-pastora'} className="font-semibold text-[#0879BE] underline">Pídeselo aquí</Link>.</p>}
           {!fixedTarget && <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#F8F6F0] p-1" role="radiogroup">
             {[['coordinacion', 'Coordinador/a general'], ['pastora', 'Pastora']].map(([k, label]) => <button type="button" role="radio" aria-checked={form.target === k} key={k} onClick={() => set('target', k)} className={`min-h-11 rounded-lg text-sm font-semibold ${form.target === k ? 'bg-[#101D36] text-white' : 'text-slate-700'}`}>{label}</button>)}
           </div>}
@@ -58,7 +58,7 @@ export default function SolicitudesPage({ fixedTarget = null }) {
           <button type="submit" disabled={sending} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#101D36] font-bold text-white disabled:opacity-60" data-testid="request-send">{sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}Enviar solicitud</button>
         </form>
         <section className="space-y-2">
-          <h2 className="text-lg font-bold text-[#101D36]">{fixedTarget ? `Lo que le he pedido a ${WHO[fixedTarget]}` : 'Mis solicitudes'}</h2>
+          <h2 className="text-lg font-bold text-[#101D36]">{fixedTarget ? `Lo que le he enviado a ${WHO[fixedTarget]}` : 'Mis solicitudes'}</h2>
           {items === null ? <Loader2 className="h-6 w-6 animate-spin text-[#9A7A2F]" /> : (fixedTarget ? items.filter((r) => r.target === fixedTarget) : items).length ? (fixedTarget ? items.filter((r) => r.target === fixedTarget) : items).map((r) => (
             <div key={r.request_id} className="rounded-2xl bg-white p-4 shadow-sm">
               <div className="flex flex-wrap items-center gap-2"><b className="text-[#101D36]">{r.title}</b><span className={`rounded-full px-2 py-0.5 text-xs font-bold ${STATUS_CLS[r.status]}`}>{r.status_label}</span>{r.overdue && <span className="inline-flex items-center gap-1 text-xs font-bold text-[#b42324]"><TriangleAlert className="h-3.5 w-3.5" />Vencida</span>}</div>
