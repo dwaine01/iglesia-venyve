@@ -63,6 +63,53 @@ function RatingBadge({ r }) {
   const [fg, bg] = RATE[r.nivel] || RATE.sin_datos;
   return <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: fg, background: bg }}>{r.texto}</span>;
 }
+const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+/* «lunes 21 de diciembre» */
+const longDay = (s) => { const [y, m, d] = s.split('-').map(Number); const dt = new Date(y, m - 1, d); return `${WEEKDAYS[dt.getDay()]} ${d} de ${MONTHS[m - 1]}`; };
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const veces = (n) => `${n} ${n === 1 ? 'vez' : 'veces'}`;
+const daySecs = (d) => (d.sessions?.length ? d.sessions.reduce((a, x) => a + (x.seconds || 0), 0) : (d.minutes || 0) * 60);
+
+/* Arriba de todo, en palabras: qué días entró, cuántas veces, a qué hora y cuánto duró cada vez. */
+function PeriodStory({ items, range }) {
+  const days = [...items].filter((d) => d.sessions?.length || d.visits).sort((a, b) => a.day.localeCompare(b.day));
+  if (!days.length) return null;
+  const total = days.reduce((a, d) => a + daySecs(d), 0);
+  const visits = days.reduce((a, d) => a + (d.sessions?.length || d.visits || 0), 0);
+  const when = range === 'week' ? 'Esta semana' : range === 'last' ? 'La semana pasada' : range === 'day' ? 'Ese día' : range === 'all' ? 'Desde que tiene acceso' : 'En los últimos 30 días';
+  const names = days.map((d) => WEEKDAYS[new Date(`${d.day}T12:00`).getDay()]);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}` : names[0];
+  return <div className="rounded-xl border-2 border-[#E9C77B] bg-white p-3 text-[14px] leading-relaxed text-slate-700" data-testid="activity-period-story">
+    <p className="text-[15px] text-[#101D36]"><b>{when}</b> entró <b>{days.length} {days.length === 1 ? 'día' : 'días'}</b>{days.length <= 7 && range !== 'day' ? <> (el {list})</> : ''}, <b>{veces(visits)}</b> en total, y estuvo <b>{dur(total)}</b>.</p>
+    {days.length <= 14 && <ul className="mt-2 space-y-1.5">{days.map((d) => {
+      const ss = [...(d.sessions || [])].sort((a, b) => String(a.start).localeCompare(String(b.start)));
+      return <li key={d.day}><b className="text-[#101D36]">{cap(longDay(d.day))}:</b> {ss.length
+        ? <>entró {veces(ss.length)} — {ss.map((x) => `a las ${clock(x.start)} (${dur(x.seconds)})`).join(', ')}. {ss.length > 1 ? <>Total del día: <b>{dur(daySecs(d))}</b>.</> : ''}</>
+        : <>de {clock(d.first_seen)} a {clock(d.last_seen)}, {fmtMin(d.minutes)}.</>}</li>;
+    })}</ul>}
+  </div>;
+}
+
+/* Un día: cerrado muestra el resumen; al tocarlo se ven las entradas una por una. */
+function DayCard({ d, startOpen }) {
+  const [open, setOpen] = useState(startOpen);
+  const ss = [...(d.sessions || [])].sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  const n = ss.length || d.visits || 0;
+  return <div className="rounded-xl border border-[#E8E5DE] bg-white text-sm">
+    <button type="button" onClick={() => setOpen(!open)} className="flex min-h-14 w-full items-center justify-between gap-2 px-3 py-2 text-left">
+      <span><span className="block font-bold text-[#101D36]">{cap(longDay(d.day))}</span>
+        <span className="block text-[13px] text-slate-600">Entró <b>{veces(n)}</b> · <b>{dur(daySecs(d))}</b> en total{d.actions ? <> · <span className="font-semibold text-[#067a19]">guardó {d.actions}</span></> : ''}</span></span>
+      <span className="shrink-0 text-xs font-semibold text-[#7A5F22]">{open ? 'cerrar ▲' : 'ver el día ▼'}</span>
+    </button>
+    {open && <div className="space-y-2 border-t border-slate-100 px-3 pb-3 pt-2">
+      {d.minutes ? <p className="text-[13px] text-slate-700">Trabajó <b className="text-[#067a19]">{fmtMin(Math.max(0, d.minutes - (d.idle_minutes || 0)))}</b>{d.idle_minutes ? <>, sin tocar <b className="text-[#b42324]">{fmtMin(d.idle_minutes)}</b></> : ''}. {d.actions ? <>Guardó <b>{d.actions}</b> {d.actions === 1 ? 'cosa' : 'cosas'}.</> : 'No guardó nada.'}{d.short_visits ? <span className="text-slate-500"> (Además abrió {veces(d.short_visits)} por unos segundos.)</span> : ''}</p> : null}
+      {d.rating && d.rating.nivel !== 'sin_datos' && <RatingBadge r={d.rating} />}
+      {ss.length > 0 ? <ol className="space-y-1.5">{ss.map((x, i) => <SessionCard key={i} n={i + 1} x={x} />)}</ol> : <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)}</p>}
+    </div>}
+  </div>;
+}
+
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function weekRange(offset = 0) {
   const t = new Date(); t.setHours(0, 0, 0, 0);
@@ -110,7 +157,7 @@ function SessionCard({ n, x }) {
     {/* Una sola línea: hora, cuánto duró y si trabajó. Se toca para ver más. */}
     <button type="button" onClick={() => setOpen(!open)} className="flex min-h-12 w-full items-center gap-2 px-3 py-2 text-left">
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
-      <span className="min-w-0 flex-1 text-[13px] text-slate-700"><b className="text-[#101D36]">{n}.</b> {clock(x.start)} · <b>{dur(x.seconds)}</b>{x.device ? <span className="text-slate-500"> · {x.device.startsWith('Celular') ? '📱' : x.device === 'Tableta' ? '📱' : '💻'} {x.device}</span> : ''}{x.detailed ? <> · {x.actions.length ? <span className="font-semibold text-[#067a19]">guardó {x.actions.length}</span> : <span className="text-[#b42324]">no guardó nada</span>}</> : ''}</span>
+      <span className="min-w-0 flex-1 text-[13px] text-slate-700"><b className="text-[#101D36]">{n}.</b> De {clock(x.start)} a {clock(x.end)} · <b>{dur(x.seconds)}</b>{x.device ? <span className="text-slate-500"> · {x.device.startsWith('Celular') ? '📱' : x.device === 'Tableta' ? '📱' : '💻'} {x.device}</span> : ''}{x.detailed ? <> · {x.actions.length ? <span className="font-semibold text-[#067a19]">guardó {x.actions.length}</span> : <span className="text-[#b42324]">no guardó nada</span>}</> : ''}</span>
       <span className="shrink-0 text-[11px] font-semibold text-[#7A5F22]">{open ? '▲' : 'ver ▼'}</span>
     </button>
     {open && <div className="space-y-2 border-t border-slate-100 px-3 pb-3 pt-2">
@@ -166,12 +213,9 @@ function PersonRow({ p, open, onToggle }) {
           <div className="rounded-xl bg-white p-2"><p className="text-xl font-bold text-[#8a5a00]">{fmtMin(detail.totals.minutes)}</p><p className="text-[11px] text-slate-500">en pantalla</p></div>
         </div>
         {!detail.items.length ? <p className="rounded-xl bg-white p-3 text-sm text-slate-500">No entró en este periodo.</p>
-          : detail.items.map((d) => <div key={d.day} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm">
-            <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-[#101D36]"><span className="capitalize">{dayLabel(d.day)} · {d.day.slice(5).split('-').reverse().join('/')}</span><span>{d.sessions?.length || d.visits} {(d.sessions?.length || d.visits) === 1 ? 'entrada' : 'entradas'} · {fmtMin(d.minutes)}</span></p>
-            {d.sessions?.length > 0 && <p className="mt-1 text-[13px] text-slate-700">Entró <b>{d.sessions.length} {d.sessions.length === 1 ? 'vez' : 'veces'}</b>: {d.sessions.map((x) => dur(x.seconds)).join(', ')}. {d.minutes ? <>Trabajó <b className="text-[#067a19]">{fmtMin(Math.max(0, d.minutes - (d.idle_minutes || 0)))}</b>{d.idle_minutes ? <>, sin tocar <b className="text-[#b42324]">{fmtMin(d.idle_minutes)}</b></> : ''}. </> : ''}{d.actions ? <>Guardó <b>{d.actions}</b> {d.actions === 1 ? 'cosa' : 'cosas'}.</> : 'No guardó nada.'}{d.short_visits ? <span className="text-slate-500"> (Además abrió {d.short_visits} {d.short_visits === 1 ? 'vez' : 'veces'} por unos segundos.)</span> : ''}</p>}
-            {d.rating && d.rating.nivel !== 'sin_datos' && <p className="mt-1"><RatingBadge r={d.rating} /></p>}
-            {d.sessions?.length > 0 ? <ol className="mt-2 space-y-1.5">{d.sessions.map((x, i) => <SessionCard key={i} n={i + 1} x={x} />)}</ol> : <p className="text-xs text-slate-500">De {clock(d.first_seen)} a {clock(d.last_seen)}</p>}
-          </div>)}
+          : <><PeriodStory items={detail.items} range={range} />
+            <p className="pt-1 text-xs font-semibold text-slate-500">Toca un día para ver cada entrada:</p>
+            {[...detail.items].sort((a, b) => b.day.localeCompare(a.day)).map((d) => <DayCard key={d.day} d={d} startOpen={range === 'day'} />)}</>}
       </>}
     </div>}
   </li>;
