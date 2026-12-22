@@ -40,6 +40,10 @@ async def my_front_groups(person_id: str) -> list[dict]:
     """Grupos a los que pertenece la persona: SOLO nombre, líder y colíder
     (pertenecer no da acceso a los demás integrantes). Si es líder designado
     de un grupo aún sin conformar, lo marca para 'Crear mi grupo frontal'."""
+    # Quien tiene «Administrar: Grupos Frontales» (dado en Gestión de accesos) también puede crear su grupo frontal.
+    from access_control import FRONT_GROUPS_MANAGE, has_capability
+    _acct = await db.users.find_one({"person_id": person_id, "is_active": {"$ne": False}}, {"_id": 0, "capabilities": 1, "rol": 1, "access_level": 1})
+    may_start = bool(_acct) and has_capability(_acct, FRONT_GROUPS_MANAGE)
     memberships = await db.front_group_assignments.find({"person_id": person_id, "active": True}, {"_id": 0, "front_group_id": 1, "role": 1}).to_list(50)
     # «Ahora crea tu grupo»: todo integrante que todavía no lidera un grupo propio puede abrirlo.
     leads_own_group = bool(await db.front_groups.find_one({"primary_leader_person_id": person_id, "status": {"$ne": "archived"}}, {"_id": 1}))
@@ -70,7 +74,7 @@ async def my_front_groups(person_id: str) -> list[dict]:
             "can_create": pending and my_role == "leader",
             "can_manage": not pending and my_role in {"leader", "co_leader"},
             # Los del grupo de la pastora quedan habilitados solos; de ahí para abajo los habilita su líder.
-            "can_start_own": bool(group.get("pastoral_main")) and group.get("status") == "active" and my_role == "member" and not leads_own_group,
+            "can_start_own": (bool(group.get("pastoral_main")) or may_start) and group.get("status") == "active" and my_role == "member" and not leads_own_group,
         })
         if my_role in {"leader", "co_leader"}:
             # Privilegio de líder: quién lo asignó y de qué grupo proviene (estructura por niveles).

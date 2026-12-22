@@ -43,6 +43,12 @@ def is_manager(user: dict) -> bool:
     return cap_manager(user)
 
 
+def may_open_any(user: dict) -> bool:
+    """Quien recibió en Gestión de accesos «Administrar: Sistema Celular», «multiplicación» o «Grupos Frontales» abre células."""
+    from access_control import CELLULAR_MANAGE, CELLULAR_MULTIPLY, FRONT_GROUPS_MANAGE, has_capability
+    return is_manager(user) or any(has_capability(user, c) for c in (CELLULAR_MANAGE, CELLULAR_MULTIPLY, FRONT_GROUPS_MANAGE))
+
+
 async def led_groups(user: dict) -> list[dict]:
     """Grupos frontales que la persona lidera o colidera directamente."""
     person_id = user.get("person_id")
@@ -225,6 +231,9 @@ async def my_cells(current_user: dict = Depends(get_current_user)):
         query["$or"].append({"cell_id": {"$in": led}})
     cells = await db.cells.find(query, {"_id": 0}).sort("created_at", -1).to_list(100)
     creatable = await primary_led_groups(current_user)
+    if not creatable and may_open_any(current_user) and not is_manager(current_user):
+        # Tiene el privilegio pero no lidera un grupo: escoge de qué grupo frontal sale la célula.
+        creatable = await db.front_groups.find({"status": "active"}, {"_id": 0, "front_group_id": 1, "name": 1}).sort("name", 1).to_list(500)
     return {"can_create": bool(creatable) or is_manager(current_user), "groups": creatable if not is_manager(current_user) else groups, "days": DAYS,
             "cells": [await cell_view(c) for c in cells if c.get("status") != "closed"], "is_manager": is_manager(current_user)}
 
@@ -248,7 +257,7 @@ async def create_cell(payload: CellCreateInput, background_tasks: BackgroundTask
     from cellular_engine import record_cell_event
     from geo_service import enqueue_geo_job, pending_geo_fields, process_geo_job
     groups = {g["front_group_id"]: g for g in await primary_led_groups(current_user)}
-    if payload.front_group_id not in groups and not is_manager(current_user):
+    if payload.front_group_id not in groups and not may_open_any(current_user):
         raise HTTPException(status_code=403, detail="La célula la abre el líder del grupo frontal; el colíder la ve y ayuda a dirigirla")
     group = groups.get(payload.front_group_id) or await db.front_groups.find_one({"front_group_id": payload.front_group_id}, {"_id": 0, "front_group_id": 1, "name": 1})
     if not group:
