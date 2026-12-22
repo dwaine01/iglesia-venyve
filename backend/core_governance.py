@@ -41,6 +41,7 @@ from access_control import (
     access_defaults_for_role,
     capability_catalog_keys,
     has_capability,
+    is_general_coordinator,
     is_global_pastoral_authority,
     normalized_capabilities,
     resolved_access_level,
@@ -156,6 +157,31 @@ def resolve_temp_password(explicit: Optional[str]) -> tuple[str, bool]:
     return secrets.token_urlsafe(9), True
 
 
+# El coordinador/a general puede dar privilegios desde Gestión de accesos, PERO nunca:
+# Junta, Finanzas, las notas pastorales confidenciales, ni el privilegio de dar privilegios.
+def coordinator_forbidden() -> set[str]:
+    return set(FINANCE_CAPABILITIES) | {BOARD_ACCESS, BOARD_CONFIDENTIAL_ACCESS, CORE_ACCESS_MANAGE, CORE_GOVERNANCE_MANAGE, PERSON_PASTORAL_NOTES_READ}
+
+
+def can_customize_capabilities(actor: dict) -> bool:
+    return is_global_pastoral_authority(actor) or is_general_coordinator(actor)
+
+
+def check_coordinator_grant(actor: dict, requested, existing=()) -> None:
+    if is_global_pastoral_authority(actor):
+        return
+    bad = sorted((set(requested or []) & coordinator_forbidden()) - set(existing or []))
+    if bad:
+        raise HTTPException(status_code=403, detail="El coordinador/a no puede dar acceso a Junta, a Finanzas, a las notas pastorales ni el privilegio de dar privilegios")
+
+
+def strip_coordinator_forbidden(actor: dict, capabilities, existing=()) -> list[str]:
+    """Lo que el nivel daría por sí solo (p. ej. «director» trae «dar accesos») no se concede si lo asigna el coordinador/a."""
+    if is_global_pastoral_authority(actor):
+        return sorted(set(capabilities))
+    return sorted(c for c in set(capabilities) if c not in coordinator_forbidden() or c in set(existing or []))
+
+
 def manual_capabilities_for(payload: "UserAccessCreate", current_user: dict) -> list[str]:
     """ETAPA 5A: pertenecer a un grupo, tener un cargo y recibir permisos son
     independientes. Una cuenta nueva/reactivada SOLO recibe lo que el
@@ -164,8 +190,9 @@ def manual_capabilities_for(payload: "UserAccessCreate", current_user: dict) -> 
     por sí solo."""
     requested = payload.capabilities or []
     if requested:
-        if not is_global_pastoral_authority(current_user):
+        if not can_customize_capabilities(current_user):
             raise HTTPException(status_code=403, detail="Solo el pastor puede personalizar capacidades")
+        check_coordinator_grant(current_user, requested)
         invalid = sorted(set(requested) - capability_catalog_keys())
         if invalid:
             raise HTTPException(status_code=400, detail=f"Capacidades inválidas: {', '.join(invalid)}")
@@ -418,7 +445,7 @@ async def run_migration(current_user: dict = Depends(require_governance)):
 
 @router.get("/users", response_model=UserAccessList)
 async def list_users(current_user: dict = Depends(require_access_manager)):
-    query = {} if is_global_pastoral_authority(current_user) else {"$or": [{"_id": ObjectId(current_user["user_id"])}, {"parent_user_id": current_user["user_id"]}]}
+    query = {} if can_customize_capabilities(current_user) else {"$or": [{"_id": ObjectId(current_user["user_id"])}, {"parent_user_id": current_user["user_id"]}]}
     users = await db.users.find(query, {"password": 0}).sort([("rol", 1), ("nombre", 1)]).to_list(10000)
     return {"items": [serialize_user(user) for user in users]}
 
@@ -490,6 +517,7 @@ async def create_user_access_core(payload: UserAccessCreate, current_user: dict)
     manual_mode = payload.access_level in {"lider", "persona"}
     if manual_mode:
         defaults["capabilities"] = manual_capabilities_for(payload, current_user)
+    defaults["capabilities"] = strip_coordinator_forbidden(current_user, defaults["capabilities"])
     now = datetime.now(timezone.utc)
     surname = person.get("apellidos") or person.get("apellido") or ""
     temp_password, password_generated = resolve_temp_password(payload.temporary_password)
@@ -568,7 +596,9 @@ async def update_user_access(
     target = await db.users.find_one({"_id": ObjectId(user_id)})
     if not target:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
-    if not is_global_pastoral_authority(current_user) and target.get("parent_user_id") != current_user["user_id"]:
+    if not is_global_pastoral_authority(current_user) and user_id == current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="No puede cambiar sus propios privilegios; eso lo hace la pastora")
+    if not can_customize_capabilities(current_user) and target.get("parent_user_id") != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Solo puede administrar cuentas creadas directamente bajo su responsabilidad")
     requested_level = payload.access_level or payload.rol
     if not requested_level:
@@ -594,9 +624,10 @@ async def update_user_access(
         # desactivar) NUNCA debe revivir el paquete por cargo en una cuenta manual.
         capabilities = target.get("capabilities") or []
     if payload.capabilities is not None:
-        if not is_global_pastoral_authority(current_user):
+        if not can_customize_capabilities(current_user):
             raise HTTPException(status_code=403, detail="Solo el pastor puede personalizar capacidades")
         existing_capabilities = set(target.get("capabilities") or [])
+        check_coordinator_grant(current_user, payload.capabilities, existing_capabilities)
         effective_allowed = catalog_keys if manual_level else allowed
         invalid = sorted(set(payload.capabilities) - effective_allowed - existing_capabilities)
         if invalid:
@@ -633,7 +664,7 @@ async def update_user_access(
         capabilities = [item for item in capabilities if item not in FINANCE_CAPABILITIES]
     if "board" not in requested_groups:
         capabilities = [item for item in capabilities if item not in {BOARD_ACCESS, BOARD_CONFIDENTIAL_ACCESS}]
-    capabilities = sorted(set(capabilities))
+    capabilities = strip_coordinator_forbidden(current_user, capabilities, target.get("capabilities") or [])
     changed = (
         target.get("rol") != requested_role
         or target.get("is_active", True) is not payload.is_active

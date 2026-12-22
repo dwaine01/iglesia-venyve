@@ -159,3 +159,10 @@ export const canViewPresentationManual = (user) => hasCapability(user, 'presenta
 export const canViewProcesses = (user) => hasAnyCapability(user, ['processes.read', 'processes.participate', 'processes.write']);
 export const canViewCellular = (user) => hasAnyCapability(user, ['cellular.read', 'cellular.write', 'cellular.manage']);
 export const canViewDoors = (user) => hasAnyCapability(user, ['doors.read', 'doors.write', 'doors.manage']);
+
+/* El coordinador/a general da privilegios desde Gestión de accesos, pero nunca Junta, Finanzas,
+   notas pastorales ni el privilegio de dar privilegios (el servidor también lo impide). */
+export const canGrantCapabilities = (user) => isPastoralAuthority(user) || isGeneralCoordinator(user);
+export const coordinatorCannotGrant = (capability) => capability.startsWith('finance.') || capability.startsWith('board.access') || capability === 'board.confidential.access'
+  || ['core.access.manage', 'core.governance.manage', 'person.notes.pastoral.read'].includes(capability);
+export const canGrantCapability = (user, capability) => isPastoralAuthority(user) || (isGeneralCoordinator(user) && !coordinatorCannotGrant(capability));
