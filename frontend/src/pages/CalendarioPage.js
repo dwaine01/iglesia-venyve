@@ -6,7 +6,6 @@ import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
 import { CalendarRequests, RequestForm } from '../components/calendar/CalendarRequests';
-import ImportIcal from '../components/calendar/ImportIcal';
 import { apiErrorMessage } from '../lib/apiErrors';
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -300,7 +299,6 @@ export default function CalendarioPage() {
   const tab = params.get('tab') === 'solicitudes' ? 'solicitudes' : 'calendario';
   const [requesting, setRequesting] = useState(false);
   const [reqKey, setReqKey] = useState(0);
-  const [importing, setImporting] = useState(false);
   useEffect(() => { axios.get(`${API}/api/calendar/cells-week`, getAuthHeaders()).then((res) => setCellsWeek(res.data.by_weekday)).catch(() => setCellsWeek(null)); }, [API, getAuthHeaders]);
   const load = useCallback(() => {
     axios.get(`${API}/api/calendar`, { ...getAuthHeaders(), params: { year_from: '2026-12-01', year_to: '2027-12-31' } })
@@ -338,12 +336,10 @@ export default function CalendarioPage() {
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setRequesting(true)} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/15 px-4 font-semibold text-white backdrop-blur hover:bg-white/25" data-testid="calendar-request"><Plus className="h-4 w-4" />Solicitar una actividad</button>
             <a href="/calendario/pantalla" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/15 px-4 font-semibold text-white backdrop-blur hover:bg-white/25" data-testid="calendar-screen-link"><CalendarDays className="h-4 w-4" />Pantalla de la iglesia</a>
-            {data.can_manage && <button type="button" onClick={() => setImporting(true)} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/15 px-4 font-semibold text-white backdrop-blur hover:bg-white/25" data-testid="calendar-import-open"><CalendarDays className="h-4 w-4" />Pasar desde el celular</button>}
             {data.can_manage && <button type="button" onClick={() => setEditing({})} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[#C8A951] px-4 font-semibold text-[#101D36] hover:brightness-110" data-testid="calendar-new"><Plus className="h-4 w-4" />Nueva actividad</button>}
           </div>
         </div>
       </header>
-      {importing && <ImportIcal onClose={() => setImporting(false)} onDone={load} />}
       <div className="flex rounded-xl border bg-white p-1 sm:w-fit">
         <button type="button" onClick={() => setParams({})} className={`min-h-10 flex-1 rounded-lg px-4 text-sm font-semibold ${tab === 'calendario' ? 'bg-[#101D36] text-white' : ''}`}>Calendario</button>
         <button type="button" onClick={() => setParams({ tab: 'solicitudes' })} className={`min-h-10 flex-1 rounded-lg px-4 text-sm font-semibold ${tab === 'solicitudes' ? 'bg-[#101D36] text-white' : ''}`}>Solicitudes</button>
