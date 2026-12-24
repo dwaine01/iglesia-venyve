@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { Link } from 'react-router-dom';
-import { BellRing, CheckCircle2, ClipboardCheck, IdCard, Loader2, Phone, Search, UserX } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertOctagon, BellRing, CheckCircle2, ChevronRight, ClipboardCheck, IdCard, List, Loader2, Phone, Search, SkipForward, UserX } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
@@ -138,6 +138,52 @@ function ProfileCard({ p, onChanged, readOnly }) {
   </li>;
 }
 
+/** Uno por uno: un solo asunto a la vez, en rojo y arriba. Al resolverlo, sale el siguiente.
+ *  Se usa en «Mi día» (pantalla principal de la coordinadora) y en «Asuntos para resolver hoy». */
+export function OneByOne({ data, onChanged, onShowList, home = false }) {
+  const [skipped, setSkipped] = useState([]);
+  const queue = useMemo(() => {
+    const people = (data?.behind || []).filter((p) => !p.done_today).sort((a, b) => (a.color === 'red' ? 0 : 1) - (b.color === 'red' ? 0 : 1) || (b.step?.level || 0) - (a.step?.level || 0));
+    const fichas = data?.show_profiles ? (data?.incomplete || []) : [];
+    return [...people.map((p) => ({ type: 'behind', id: `b:${p.person_id}`, p })), ...fichas.map((p) => ({ type: 'profile', id: `f:${p.person_id}`, p }))];
+  }, [data]);
+  if (!data) return null;
+  const left = queue.filter((x) => !skipped.includes(x.id));
+  const current = left[0] || queue[0];
+  const done = (data.log || []).length;
+  const total = queue.length + done;
+  if (!queue.length) return <div className="rounded-2xl border-2 border-[#0aac23] bg-[#e7f7ea] p-5 text-center" data-testid="one-by-one-done">
+    <p className="text-xl font-bold text-[#067a19]">¡Terminaste todo por hoy!</p>
+    <p className="mt-1 text-sm text-slate-700">{done ? `Resolviste ${done} ${done === 1 ? 'asunto' : 'asuntos'} hoy. La pastora ya lo puede ver.` : 'No hay asuntos pendientes.'}</p>
+  </div>;
+  return <section className="space-y-3 rounded-2xl border-2 border-[#dc3c3d] bg-[#fdeaea] p-3 shadow" data-testid="one-by-one">
+    <div className="flex items-center justify-between gap-2 px-1">
+      <p className="flex items-center gap-2 text-lg font-bold text-[#b42324]"><AlertOctagon className="h-6 w-6" />{home ? 'URGENTE: ' : ''}{queue.length} {queue.length === 1 ? 'asunto por resolver' : 'asuntos por resolver'}</p>
+      {done > 0 && <span className="shrink-0 text-xs font-semibold text-[#067a19]">{done} hechos hoy</span>}
+    </div>
+    <div className="h-2 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-[#067a19]" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></div>
+    <p className="px-1 text-sm text-[#7a1a1b]">Resuélvelo y te sale el siguiente. {current.type === 'behind' ? 'Una persona atrasada:' : 'Una ficha incompleta:'}</p>
+    <ul>{current.type === 'behind'
+      ? <BehindCard key={current.id} p={current.p} kinds={data.kinds} onChanged={onChanged} readOnly={false} />
+      : <ProfileCard key={current.id} p={current.p} onChanged={onChanged} readOnly={false} />}</ul>
+    <div className="flex flex-wrap gap-2">
+      {queue.length > 1 && <button type="button" onClick={() => setSkipped(left.length > 1 ? [...skipped, current.id] : [])} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white font-semibold text-[#101D36]" data-testid="one-by-one-skip"><SkipForward className="h-4 w-4" />Dejar para después</button>}
+      <button type="button" onClick={onShowList} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white font-semibold text-[#101D36]"><List className="h-4 w-4" />Ver toda la lista<ChevronRight className="h-4 w-4" /></button>
+    </div>
+  </section>;
+}
+
+/** Para «Mi día»: carga sola y se refresca. */
+export function UrgentResolve() {
+  const { API, getAuthHeaders } = useAuth();
+  const navigate = useNavigate();
+  const [data, setData] = useState(null);
+  const load = useCallback(() => axios.get(`${API}/api/resolve-today`, getAuthHeaders()).then((r) => setData(r.data)).catch(() => setData(null)), [API, getAuthHeaders]);
+  useEffect(() => { load(); }, [load]);
+  if (!data) return <div className="flex min-h-16 items-center justify-center rounded-2xl bg-[#fdeaea]"><Loader2 className="h-6 w-6 animate-spin text-[#b42324]" /></div>;
+  return <OneByOne data={data} onChanged={load} onShowList={() => navigate('/resolver-hoy?lista=1')} home />;
+}
+
 export default function ResolverHoyPage() {
   const { API, getAuthHeaders, user } = useAuth();
   // La pastora solo mira (Pamela es quien actúa).
@@ -146,6 +192,8 @@ export default function ResolverHoyPage() {
   const [tab, setTab] = useState('profiles');
   const [q, setQ] = useState('');
   const [fieldFilter, setFieldFilter] = useState(null);
+  const [params] = useSearchParams();
+  const [listMode, setListMode] = useState(readOnly || params.get('lista') === '1');
   const load = useCallback(() => axios.get(`${API}/api/resolve-today`, getAuthHeaders()).then((r) => setData(r.data)).catch((e) => toast.error(apiErrorMessage(e, 'No se pudo cargar'))), [API, getAuthHeaders]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (data && !data.show_profiles && tab === 'profiles') setTab('behind'); }, [data, tab]);
@@ -166,6 +214,8 @@ export default function ResolverHoyPage() {
       </div>}
     </header>
     {!data ? <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#9A7A2F]" /> : <>
+      {!readOnly && !listMode && <OneByOne data={data} onChanged={load} onShowList={() => setListMode(true)} />}
+      {!readOnly && listMode && <button type="button" onClick={() => setListMode(false)} className="min-h-11 w-full rounded-xl bg-[#b42324] font-bold text-white" data-testid="one-by-one-back">Resolver uno por uno</button>}
       {data.health && (() => {
         const h = data.health;
         const tone = h.color === 'green' ? ['#067a19', '#e7f7ea', '#0aac23', '🟢 Al día'] : h.color === 'yellow' ? ['#8a5a00', '#fff4d6', '#fbb315', '🟡 En camino'] : ['#b42324', '#fdeaea', '#dc3c3d', '🔴 Atrasada'];
@@ -181,6 +231,7 @@ export default function ResolverHoyPage() {
           {!data.profiles_for_coordination && <p className="mt-2 text-xs text-slate-600">Las fichas todavía no están activadas para Pamela, así que no cuentan en su calificación.</p>}
         </div>;
       })()}
+      {listMode && <>
       <div className="flex rounded-2xl border border-[#E8E5DE] bg-white">{data.show_profiles && tabBtn('profiles', `Fichas (${data.incomplete_total})`)}{tabBtn('behind', `Equipos y líderes (${pendingBehind})`)}{tabBtn('log', `Hecho hoy (${data.log.length})`)}</div>
       {tab !== 'log' && <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar persona" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-base" /></div>}
       {tab === 'behind' && (behind.length ? <ul className="space-y-3">{behind.sort((a, b) => Number(Boolean(a.done_today)) - Number(Boolean(b.done_today))).map((p) => <BehindCard key={p.person_id} p={p} kinds={data.kinds} onChanged={load} readOnly={readOnly} />)}</ul>
@@ -194,6 +245,7 @@ export default function ResolverHoyPage() {
         : <p className="rounded-2xl bg-emerald-50 p-4 text-center font-semibold text-[#067a19]">Todas las fichas están completas.</p>)}
       {tab === 'log' && (data.log.length ? <ul className="space-y-2">{data.log.map((a, i) => <li key={i} className="rounded-xl border border-[#E8E5DE] bg-white p-3 text-sm"><p className="font-semibold text-[#101D36]">{a.person_name} · {a.kind}</p>{a.note && <p className="text-slate-700">{a.note}</p>}<p className="text-xs text-slate-500">{a.by_name} · {hora(a.at)}</p></li>)}</ul>
         : <p className="flex items-center gap-2 rounded-2xl bg-white p-4 text-sm text-slate-500"><UserX className="h-4 w-4" />Todavía no se ha anotado nada hoy.</p>)}
+      </>}
     </>}
   </div>;
 }

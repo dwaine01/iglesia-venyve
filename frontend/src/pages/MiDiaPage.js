@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 import { VerseCard } from '../components/common/VerseCard';
 import { UpcomingActivitiesCard } from '../components/common/UpcomingActivitiesCard';
 import { useAuth } from '../context/AuthContext';
+import { isGeneralCoordinator, isPastoralAuthority } from '../lib/accessControl';
+import { UrgentResolve } from './ResolverHoyPage';
 import { apiErrorMessage } from '../lib/apiErrors';
 
 const fmtDay = (v) => (v ? new Date(`${v}T12:00:00`).toLocaleDateString('es', { day: 'numeric', month: 'short' }) : '');
@@ -119,6 +121,7 @@ export function MyDayBoard({ onTotal }) {
 
 export default function MiDiaPage() {
   const { user } = useAuth();
+  const coordinator = isGeneralCoordinator(user) && !isPastoralAuthority(user);
   const [total, setTotal] = useState(null);
   const today = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
   return (
@@ -130,7 +133,7 @@ export default function MiDiaPage() {
           <p className="mt-1 text-sm text-white/70">{total === null ? 'Lo que espera tu respuesta.' : total ? `${user?.nombre?.split(' ')[0] || ''}, tienes ${total} ${total === 1 ? 'cosa' : 'cosas'} por resolver.` : 'No tienes nada pendiente. ¡Bendiciones!'}</p>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl space-y-4 px-4 py-4 lg:max-w-6xl lg:px-8"><Link to="/resolver-hoy" className="flex min-h-16 items-center justify-center gap-2 rounded-2xl bg-[#b42324] px-4 text-lg font-bold text-white shadow" data-testid="mi-dia-resolver-hoy">📋 Asuntos para resolver hoy</Link><VerseCard /><UpcomingActivitiesCard /><MyDayBoard onTotal={setTotal} /></main>
+      <main className="mx-auto max-w-2xl space-y-4 px-4 py-4 lg:max-w-6xl lg:px-8">{coordinator ? <UrgentResolve /> : <Link to="/resolver-hoy" className="flex min-h-16 items-center justify-center gap-2 rounded-2xl bg-[#b42324] px-4 text-lg font-bold text-white shadow" data-testid="mi-dia-resolver-hoy">📋 Asuntos para resolver hoy</Link>}<VerseCard /><UpcomingActivitiesCard /><MyDayBoard onTotal={setTotal} /></main>
     </div>
   );
 }
