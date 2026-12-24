@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
 import { CalendarRequests, RequestForm } from '../components/calendar/CalendarRequests';
+import DictateActivity from '../components/calendar/DictateActivity';
 import { apiErrorMessage } from '../lib/apiErrors';
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -143,7 +144,7 @@ function MultiPick({ label, options, value, onChange }) {
   })}</div></div>;
 }
 
-function Editor({ initial, options, onClose, onSaved }) {
+function Editor({ initial, options, onClose, onSaved, notes = [], heard = '' }) {
   const { API, getAuthHeaders } = useAuth();
   const [f, setF] = useState(() => ({ ...emptyForm(), ...initial, audience: { ...emptyForm().audience, ...(initial?.audience || {}) }, pending: initial?.pending || [], remind_days: initial?.remind_days ?? [1] }));
   const [busy, setBusy] = useState(false);
@@ -183,6 +184,11 @@ function Editor({ initial, options, onClose, onSaved }) {
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="dialog" aria-modal="true">
       <div className="max-h-[92vh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-t-2xl bg-white p-4 sm:rounded-2xl">
         <div className="flex items-center justify-between"><h2 className="text-lg font-bold text-[#101D36]">{initial?.event_id ? 'Editar actividad' : 'Nueva actividad'}</h2><button type="button" onClick={onClose} aria-label="Cerrar" className="p-2"><X className="h-5 w-5" /></button></div>
+        {heard && <div className="space-y-1 rounded-xl bg-[#FBF7EC] px-3 py-2 text-sm text-[#5c4a1c]" data-testid="calendar-dictate-notes">
+          <p><span className="font-semibold">Lo que dijiste:</span> «{heard}»</p>
+          <p>Revisa que todo esté bien antes de guardar.</p>
+          {notes.map((n) => <p key={n} className="font-semibold text-[#b42324]">{n}</p>)}
+        </div>}
         <input value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Nombre de la actividad" className={input} />
         <div className="grid gap-2 sm:grid-cols-2">
           <select value={f.category} onChange={(e) => set('category', e.target.value)} className={input} aria-label="Tipo">{options.categories.map((c) => <option key={c} value={c}>{CATEGORY[c] || c}</option>)}</select>
@@ -303,6 +309,7 @@ export default function CalendarioPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [open, setOpen] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [dictated, setDictated] = useState(null); // { notes, heard } cuando el formulario vino de un dictado
   const [cellsWeek, setCellsWeek] = useState(null);
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'solicitudes' ? 'solicitudes' : 'calendario';
@@ -345,7 +352,8 @@ export default function CalendarioPage() {
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setRequesting(true)} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/15 px-4 font-semibold text-white backdrop-blur hover:bg-white/25" data-testid="calendar-request"><Plus className="h-4 w-4" />Solicitar una actividad</button>
             <a href="/calendario/pantalla" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/15 px-4 font-semibold text-white backdrop-blur hover:bg-white/25" data-testid="calendar-screen-link"><CalendarDays className="h-4 w-4" />Pantalla de la iglesia</a>
-            {data.can_manage && <button type="button" onClick={() => setEditing({})} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[#C8A951] px-4 font-semibold text-[#101D36] hover:brightness-110" data-testid="calendar-new"><Plus className="h-4 w-4" />Nueva actividad</button>}
+            {data.can_manage && <DictateActivity onDraft={(draft, warns, heard) => { setDictated({ notes: warns, heard }); setEditing(draft); }} />}
+            {data.can_manage && <button type="button" onClick={() => { setDictated(null); setEditing({}); }} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[#C8A951] px-4 font-semibold text-[#101D36] hover:brightness-110" data-testid="calendar-new"><Plus className="h-4 w-4" />Nueva actividad</button>}
           </div>
         </div>
       </header>
@@ -397,7 +405,7 @@ export default function CalendarioPage() {
 
       </>}
       {open && <Detail ev={open} canManage={data.can_manage} onClose={() => setOpen(null)} onEdit={() => { const base = [...data.tbd, ...data.recurring, ...data.events].find((e) => e.event_id === open.event_id && !e.occurrence) || open; setEditing(base.occurrence ? data.recurring.find((r) => r.event_id === open.event_id) : base); setOpen(null); }} />}
-      {editing && data.options && <Editor initial={editing} options={data.options} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+      {editing && data.options && <Editor initial={editing} options={data.options} notes={dictated?.notes} heard={dictated?.heard} onClose={() => { setEditing(null); setDictated(null); }} onSaved={() => { setEditing(null); setDictated(null); load(); }} />}
     </div>
   );
 }
