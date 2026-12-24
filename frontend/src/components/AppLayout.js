@@ -52,6 +52,7 @@ export function navAllowed(user, to, boardAllowed = false, isActiveMentor = fals
   if (item.to === '/resumen-semanal' && !(['pastor', 'pastora'].includes(String(user?.rol || '').toLowerCase()) || String(user?.access_level || '').toLowerCase() === 'pastor')) return false;
   if (item.to === '/camino' && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasAnyCapability(user, ['visitors.followup.manage']))) return false;
   if (item.to === '/listados' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
+  if (item.to === '/traduccion' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/resolver-hoy' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/mentores' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/parejas' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
@@ -359,6 +360,7 @@ const breadcrumbMap = {
   '/resolver-hoy': 'Asuntos para resolver hoy',
   '/reportes': 'Reportes para imprimir',
   '/listados': 'Listados de la iglesia',
+  '/traduccion': 'Traducción en vivo',
   '/camino': 'Camino del nuevo creyente',
   '/resumen-semanal': 'Resumen de la semana',
   '/parejas': 'Ministerio de Parejas',

@@ -75,6 +75,8 @@ const MentoresPage = lazyPage(() => import('./pages/MentoresPage'));
 const ResolverHoyPage = lazyPage(() => import('./pages/ResolverHoyPage'));
 const ReportesPage = lazyPage(() => import('./pages/ReportesPage'));
 const ListadosPage = lazyPage(() => import('./pages/ListadosPage'));
+const TraduccionPage = lazyPage(() => import('./pages/TraduccionPage'));
+const InglesPage = lazyPage(() => import('./pages/InglesPage'));
 const CaminoPage = lazyPage(() => import('./pages/CaminoPage'));
 const ResumenSemanalPage = lazyPage(() => import('./pages/ResumenSemanalPage'));
 const CalendarioPantallaPage = lazyPage(() => import('./pages/CalendarioPantallaPage'));
@@ -308,6 +310,8 @@ function App() {
           <Route path="/g" element={<StageWelcomePage />} />
           <Route path="/g/:token" element={<StageWelcomePage />} />
           <Route path="/pantalla-gigante/:token" element={<StageWelcomePage />} />
+          <Route path="/ingles" element={<InglesPage />} />
+          <Route path="/english" element={<InglesPage />} />
           <Route path="/quiosco" element={<KioskPage />} />
           <Route path="/quiosco/:token" element={<KioskPage />} />
           <Route path="/pantalla-bienvenida" element={<WelcomeScreenPage />} />
@@ -458,6 +462,7 @@ function App() {
             <Route path="visitantes-por-dia/:registrationId" element={<VisitanteDetallePage />} />
             <Route path="solicitudes" element={<SolicitudesPage />} />
             <Route path="listados" element={<ListadosPage />} />
+            <Route path="traduccion" element={<TraduccionPage />} />
             <Route path="camino" element={<CaminoPage />} />
             <Route path="resumen-semanal" element={<ResumenSemanalPage />} />
             <Route path="pedir-a-la-pastora" element={<SolicitudesPage key="pastora" fixedTarget="pastora" />} />

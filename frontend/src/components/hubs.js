@@ -1,4 +1,4 @@
-import { FileText,
+import { FileText, Headphones,
   Activity, Award, Baby, BarChart3, BookHeart, BookMarked, BookOpen, Bus, Calendar, Church, CircleHelp,
   ClipboardCheck, ClipboardList, Compass, Crown, DatabaseBackup, DatabaseZap, DoorOpen, Droplets, FlaskConical, Footprints, Gauge, Gavel, GitMerge,
   GraduationCap, Heart, HeartHandshake, IdCard, Landmark, MapPinned, Network, Presentation, RadioTower, Search, ShieldCheck, Home, Trash2, UserPlus, Users,
@@ -66,6 +66,7 @@ export const HUBS = {
     items: [
       ['/cuidado-pastoral', ShieldCheck, 'Cuidado pastoral', 'Casos y consejería'],
       ['/operaciones', Calendar, 'Operaciones', 'Eventos, servicios y turnos'],
+      ['/traduccion', Headphones, 'Traducción en vivo al inglés', 'Encenderla en el culto y el QR para la gente'],
     ],
   },
   reportes: {
