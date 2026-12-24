@@ -694,6 +694,8 @@ from precell_work import router as precell_router
 app.include_router(precell_router)
 from church_calendar import router as church_calendar_router
 app.include_router(church_calendar_router)
+from calendar_import import router as calendar_import_router
+app.include_router(calendar_import_router)
 from voice_live import router as voice_live_router
 app.include_router(voice_live_router)
 from activity_log import router as activity_log_router
