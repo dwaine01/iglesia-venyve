@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from server import db, get_current_user
-from church_calendar import CATEGORIES, now_utc, require_manager
+from church_calendar import CATEGORIES, ROLE_GROUPS, clean_remind_days, now_utc, require_manager
 
 router = APIRouter(prefix="/api/calendar-import", tags=["calendar-import"])
 NY = ZoneInfo("America/New_York")
@@ -209,11 +209,26 @@ class ImportItem(BaseModel):
     location: Optional[str] = Field(None, max_length=200)
     description: Optional[str] = Field(None, max_length=3000)
     category: str = "otro"
+    audience: Optional[dict] = None       # a quién le toca; vacío = toda la iglesia
+    remind_days: list[int] = Field(default_factory=lambda: [1], max_length=7)
 
 
 class CommitIn(BaseModel):
     items: list[ImportItem] = Field(..., max_length=500)
     status: str = "approved"
+
+
+def import_audience(aud: Optional[dict]) -> dict:
+    base = {"all_church": True, "ministry_ids": [], "door_keys": [], "roles": [], "cell_ids": [], "front_group_ids": []}
+    if not aud:
+        return base
+    out = {**base, "all_church": bool(aud.get("all_church"))}
+    for k in ("ministry_ids", "door_keys", "cell_ids", "front_group_ids"):
+        out[k] = [str(x) for x in (aud.get(k) or [])][:60]
+    out["roles"] = [r for r in (aud.get("roles") or []) if r in ROLE_GROUPS]
+    if not any(out[k] for k in ("ministry_ids", "door_keys", "roles", "cell_ids", "front_group_ids")):
+        out["all_church"] = True
+    return out
 
 
 @router.post("/commit")
@@ -233,8 +248,7 @@ async def commit(payload: CommitIn, current_user: dict = Depends(get_current_use
         ev = {"event_id": str(uuid4()), "title": it.title, "category": it.category if it.category in CATEGORIES else "otro", "status": status,
               "start_date": it.start_date, "end_date": it.end_date or it.start_date, "month_hint": None, "start_time": it.start_time, "end_time": it.end_time,
               "location": it.location, "responsible_person_id": None, "responsible_name": None, "description": it.description, "pending": [],
-              "audience": {"all_church": True, "ministry_ids": [], "door_keys": [], "roles": [], "cell_ids": [], "front_group_ids": []},
-              "recurrence": None, "fixed": False, "import_key": it.key, "source": "ical",
+              "audience": import_audience(it.audience), "recurrence": None, "remind_days": clean_remind_days(it.remind_days), "fixed": False, "import_key": it.key, "source": "ical",
               "created_by": current_user["user_id"], "created_at": now_utc(), "updated_at": now_utc(),
               "history": [{"at": now_utc(), "by": current_user.get("nombre"), "what": "Lo pasó desde el calendario del celular"}]}
         if status == "approved":

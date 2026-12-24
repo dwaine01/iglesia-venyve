@@ -41,7 +41,7 @@ const daysUntil = (s) => { const [y, m, d] = s.split('-').map(Number); const t =
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fmtDay = (s) => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); const dt = new Date(y, m - 1, d); return `${WEEKDAYS[(dt.getDay() + 6) % 7]} ${d} de ${MONTHS[m - 1].toLowerCase()}`; };
 const emptyForm = () => ({ title: '', category: 'otro', status: 'proposed', start_date: '', end_date: '', month_hint: '', start_time: '', end_time: '', location: '', responsible_name: '',
-  description: '', pending: [], audience: { all_church: false, ministry_ids: [], door_keys: [], roles: [] }, recurrence: null, fixed: false });
+  description: '', pending: [], audience: { all_church: false, ministry_ids: [], door_keys: [], roles: [] }, recurrence: null, fixed: false, remind_days: [1] });
 
 function Chip({ ev, onOpen }) {
   const c = cat(ev); const st = STATUS[ev.status] || STATUS.proposed; const tentative = ev.status !== 'approved';
@@ -145,7 +145,7 @@ function MultiPick({ label, options, value, onChange }) {
 
 function Editor({ initial, options, onClose, onSaved }) {
   const { API, getAuthHeaders } = useAuth();
-  const [f, setF] = useState(() => ({ ...emptyForm(), ...initial, audience: { ...emptyForm().audience, ...(initial?.audience || {}) }, pending: initial?.pending || [] }));
+  const [f, setF] = useState(() => ({ ...emptyForm(), ...initial, audience: { ...emptyForm().audience, ...(initial?.audience || {}) }, pending: initial?.pending || [], remind_days: initial?.remind_days ?? [1] }));
   const [busy, setBusy] = useState(false);
   const [newPending, setNewPending] = useState('');
   const [check, setCheck] = useState(null); // { conflicts, people, can_unlock }
@@ -216,6 +216,15 @@ function Editor({ initial, options, onClose, onSaved }) {
           <MultiPick label="Grupos" options={options.roles} value={f.audience.roles} onChange={(v) => setAud('roles', v)} />
           <MultiPick label="Ministerios y departamentos" options={options.ministries} value={f.audience.ministry_ids} onChange={(v) => setAud('ministry_ids', v)} />
           <MultiPick label="Puertas" options={options.doors} value={f.audience.door_keys} onChange={(v) => setAud('door_keys', v)} />
+        </div>
+        <div className="space-y-2 rounded-xl border bg-[#F8F6F0] p-3" data-testid="calendar-reminders">
+          <p className="text-sm font-semibold text-[#101D36]">Recordarles antes</p>
+          <p className="text-xs text-slate-600">Les llega a las 7 de la noche, solo a los que les toca, en la plataforma y en el celular si activaron los avisos.</p>
+          <div className="flex flex-wrap gap-1.5">{[7, 6, 5, 4, 3, 2, 1].map((d) => {
+            const on = (f.remind_days || []).includes(d);
+            return <button key={d} type="button" onClick={() => set('remind_days', on ? f.remind_days.filter((x) => x !== d) : [...(f.remind_days || []), d])} className={`rounded-full border px-3 py-1.5 text-sm ${on ? 'border-[#101D36] bg-[#101D36] text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{d === 1 ? 'La noche antes' : `${d} días antes`}</button>;
+          })}</div>
+          {!(f.remind_days || []).length && <p className="text-xs text-amber-800">Sin recordatorio.</p>}
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(f.fixed)} onChange={(e) => set('fixed', e.target.checked)} className="h-5 w-5" />Fecha fija (nadie más podrá usar este día sin memorando de la coordinación general)</label>
         {blocked && <div className="space-y-2 rounded-xl border border-[#dc3c3d] bg-[#fdecec] p-3 text-sm text-[#b42324]" data-testid="calendar-conflicts">

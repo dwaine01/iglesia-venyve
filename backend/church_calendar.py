@@ -6,7 +6,8 @@ Reglas (pedidas por Coordinación General):
   (fecha/lugar confirmados, todavía sin anunciar) y «aprobada» (la Junta la aprobó: se anuncia).
 - Cada actividad dice a quién le toca (toda la iglesia, ministerios, Puertas, grupos frontales,
   Junta, equipo pastoral, líderes, supervisores, mentores). Al aprobarla, a esas personas les
-  llega el aviso y la ven en «Mis próximas actividades»; un día antes, un recordatorio.
+  llega el aviso y la ven en «Mis próximas actividades»; y los días antes que se escojan
+  (por omisión, la noche anterior) les llega un recordatorio a las 7 p. m.
 - Reuniones que se repiten (Junta, supervisores, intercesión…) se guardan una vez con su
   frecuencia; si todavía no tienen día, quedan «por definir».
 - Las invasiones que ya existen salen solas en el calendario.
@@ -31,7 +32,8 @@ STATUS_LABELS = {"proposed": "Propuesta", "confirmed": "Confirmada", "approved":
                  "requested": "Solicitada · la revisa la coordinación general", "pending_pastor": "Pasó el filtro · espera a la pastora", "rejected": "No aprobada"}
 CATEGORIES = ("retiro", "invasion", "congreso", "reunion", "capacitacion", "celebracion", "escuela", "aniversario", "cierre", "encuentro", "taller", "otro")
 ROLE_GROUPS = {"junta": "Junta Directiva", "pastoral": "Equipo pastoral", "lideres": "Líderes (grupos frontales y ministerios)",
-               "supervisores": "Supervisores de Puertas", "mentores": "Mentores de Consolidación", "grupos_frontales": "Grupos frontales (todos sus integrantes)"}
+               "supervisores": "Supervisores de Puertas", "mentores": "Mentores de Consolidación", "grupos_frontales": "Grupos frontales (todos sus integrantes)",
+               "servidores": "Servidores (todos los integrantes de las Puertas)"}
 WEEKDAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
@@ -84,6 +86,7 @@ class EventInput(BaseModel):
     recurrence: Optional[Recurrence] = None
     fixed: bool = False                       # fecha fija: nadie más la puede ocupar sin memorando
     override_memo: Optional[str] = Field(default=None, max_length=3000)  # memorando para usar una fecha ocupada
+    remind_days: list[int] = Field(default_factory=lambda: [1], max_length=7)  # cuántos días antes se recuerda (a las 7 p. m.)
 
 
 def _valid_day(value: Optional[str]) -> Optional[str]:
@@ -93,6 +96,11 @@ def _valid_day(value: Optional[str]) -> Optional[str]:
         return date.fromisoformat(value).isoformat()
     except ValueError:
         raise HTTPException(status_code=422, detail="Fecha inválida")
+
+
+def clean_remind_days(value) -> list[int]:
+    """Días antes en que llega el recordatorio (1 = la noche anterior). Vacío = sin recordatorio."""
+    return sorted({int(d) for d in (value or []) if isinstance(d, int) and 1 <= d <= 7}, reverse=True)
 
 
 def clean_input(payload: EventInput) -> dict:
@@ -105,6 +113,7 @@ def clean_input(payload: EventInput) -> dict:
         data["category"] = "otro"
     data["audience"]["roles"] = [r for r in data["audience"]["roles"] if r in ROLE_GROUPS]
     data["pending"] = [p.strip() for p in data["pending"] if p and p.strip()]
+    data["remind_days"] = clean_remind_days(data.get("remind_days"))
     data.pop("override_memo", None)
     return data
 
@@ -164,6 +173,8 @@ async def audience_person_ids(aud: dict) -> set:
     roles = set(aud.get("roles") or [])
     if "junta" in roles:
         people |= set(await db.board_memberships.distinct("person_id", {"active": True}))
+    if "servidores" in roles:
+        people |= set(await db.door_assignments.distinct("person_id", {"active": True}))
     if "supervisores" in roles:
         people |= set(await db.door_assignments.distinct("person_id", {"active": True, "role": "supervisor"}))
     if "mentores" in roles:
@@ -494,30 +505,71 @@ async def set_decisions(payload: DecisionsInput, current_user: dict = Depends(ge
     return {"items": items}
 
 
-# ------------------------------------------------------------------ recordatorio un día antes
-async def remind_tomorrow() -> int:
-    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+# ------------------------------------------------------------------ recordatorios antes de la actividad
+REMIND_HOUR = 19  # 7 p. m., hora de Nueva York
+
+
+def time_text(hhmm: Optional[str]) -> str:
+    if not hhmm or ":" not in hhmm:
+        return ""
+    h, m = (int(x) for x in hhmm.split(":")[:2])
+    return f"{(h % 12) or 12}:{m:02d} {'a. m.' if h < 12 else 'p. m.'}"
+
+
+def reminder_text(ev: dict, day: date, days_before: int) -> tuple[str, str]:
+    if days_before == 1:
+        title = f"Mañana: {ev['title']}"
+    else:
+        title = f"El {WEEKDAYS[day.weekday()]} {day.day}: {ev['title']}"
+    bits = [b for b in (time_text(ev.get("start_time")), ev.get("location")) if b]
+    return title, " · ".join(bits) or "Te esperamos."
+
+
+async def send_reminders(today: Optional[date] = None) -> int:
+    """Manda los recordatorios que tocan hoy: a cada actividad aprobada, los días antes que se escogieron.
+    Le llega solo a quienes les toca la actividad (toda la iglesia, la Junta, un grupo frontal…)."""
+    from zoneinfo import ZoneInfo
+    today = today or datetime.now(ZoneInfo("America/New_York")).date()
     sent = 0
     async for ev in db.calendar_events.find({"deleted": {"$ne": True}, "status": "approved"}, {"_id": 0}):
-        days = [d.isoformat() for d in occurrences(ev["recurrence"], date.today(), date.today() + timedelta(days=1))] if ev.get("recurrence") else [ev.get("start_date")]
-        if tomorrow not in days:
+        remind = clean_remind_days(ev.get("remind_days", [1]))
+        if not remind:
             continue
-        marker = f"{ev['event_id']}:{tomorrow}"
-        if await db.calendar_reminders.find_one({"_id": marker}):
-            continue
-        await db.calendar_reminders.insert_one({"_id": marker, "at": now_utc()})
-        sent += await notify_audience(ev, f"Mañana: {ev['title']}", f"{ev.get('start_time') or ''} {('· ' + ev['location']) if ev.get('location') else ''}".strip() or "Te esperamos.")
+        horizon = today + timedelta(days=max(remind))
+        if ev.get("recurrence"):
+            days = occurrences(ev["recurrence"], today + timedelta(days=1), horizon)
+        else:
+            try:
+                days = [date.fromisoformat(ev["start_date"])] if ev.get("start_date") else []
+            except ValueError:
+                days = []
+        for day in days:
+            before = (day - today).days
+            if before not in remind:
+                continue
+            marker = f"{ev['event_id']}:{day.isoformat()}:{before}"
+            if await db.calendar_reminders.find_one({"_id": marker}):
+                continue
+            await db.calendar_reminders.insert_one({"_id": marker, "at": now_utc()})
+            title, message = reminder_text(ev, day, before)
+            sent += await notify_audience(ev, title, message)
     return sent
+
+
+async def remind_tomorrow() -> int:  # nombre viejo, por si algo lo llama
+    return await send_reminders()
 
 
 async def reminder_loop() -> None:
     import asyncio
+    from zoneinfo import ZoneInfo
     while True:
         try:
-            await remind_tomorrow()
+            if datetime.now(ZoneInfo("America/New_York")).hour >= REMIND_HOUR:
+                await send_reminders()
         except Exception:  # noqa: BLE001
             logger.exception("calendario: recordatorios")
-        await asyncio.sleep(3 * 3600)
+        await asyncio.sleep(15 * 60)
 
 
 # ------------------------------------------------------------------ borrador 2027 (se carga una sola vez)
