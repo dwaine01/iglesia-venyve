@@ -321,6 +321,13 @@ export default function CalendarioPage() {
       .then((res) => setData(res.data)).catch((error) => { toast.error(apiErrorMessage(error, 'No se pudo cargar el calendario')); setData({ events: [], tbd: [], recurring: [] }); });
   }, [API, getAuthHeaders]);
   useEffect(() => { load(); }, [load]);
+  // Se actualiza solo: lo que otra persona agregue aparece sin recargar la página.
+  useEffect(() => {
+    const quiet = () => { if (document.visibilityState === 'visible') axios.get(`${API}/api/calendar`, { ...getAuthHeaders(), params: { year_from: '2026-12-01', year_to: '2027-12-31' } }).then((res) => setData(res.data)).catch(() => {}); };
+    const t = setInterval(quiet, 30000);
+    document.addEventListener('visibilitychange', quiet);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', quiet); };
+  }, [API, getAuthHeaders]);
   const filt = useCallback((list) => list.filter((e) => (statusFilter === 'all' || e.status === statusFilter) && (catFilter === 'all' || e.category === catFilter)), [statusFilter, catFilter]);
   if (!data) return <div className="flex justify-center p-10"><Loader2 className="h-6 w-6 animate-spin text-slate-400" /></div>;
   const monthKey = iso(cursor).slice(0, 7);
@@ -352,7 +359,7 @@ export default function CalendarioPage() {
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setRequesting(true)} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/15 px-4 font-semibold text-white backdrop-blur hover:bg-white/25" data-testid="calendar-request"><Plus className="h-4 w-4" />Solicitar una actividad</button>
             <a href="/calendario/pantalla" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/15 px-4 font-semibold text-white backdrop-blur hover:bg-white/25" data-testid="calendar-screen-link"><CalendarDays className="h-4 w-4" />Pantalla de la iglesia</a>
-            {data.can_manage && <DictateActivity onDraft={(draft, warns, heard) => { setDictated({ notes: warns, heard }); setEditing(draft); }} />}
+            {data.can_manage && <DictateActivity onSaved={() => load()} onDraft={(draft, warns, heard) => { setDictated({ notes: warns, heard }); setEditing(draft); }} />}
             {data.can_manage && <button type="button" onClick={() => { setDictated(null); setEditing({}); }} className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[#C8A951] px-4 font-semibold text-[#101D36] hover:brightness-110" data-testid="calendar-new"><Plus className="h-4 w-4" />Nueva actividad</button>}
           </div>
         </div>

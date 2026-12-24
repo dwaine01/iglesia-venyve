@@ -95,7 +95,7 @@ export default function CalendarioPantallaPage() {
   const [data, setData] = useState(null);
   const [slide, setSlide] = useState(0);
   const load = useCallback(() => { axios.get(`${API}/api/calendar/display`, getAuthHeaders()).then((r) => setData(r.data)).catch(() => setData((d) => d || { items: [] })); }, [API, getAuthHeaders]);
-  useEffect(() => { load(); const t = setInterval(load, 5 * 60 * 1000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { load(); const t = setInterval(load, 60 * 1000); return () => clearInterval(t); }, [load]);
   useEffect(() => { const t = setInterval(() => setSlide((s) => s + 1), 15000); return () => clearInterval(t); }, []);
   const verse = useMemo(() => VERSES[Math.floor(slide / 3) % VERSES.length], [slide]);
   const items = data?.items || [];

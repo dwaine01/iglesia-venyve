@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from calendar_import import guess_category
-from church_calendar import CATEGORIES, ROLE_GROUPS, WEEKDAYS, clean_remind_days, options, require_manager
+from church_calendar import CATEGORIES, ROLE_GROUPS, WEEKDAYS, audience_text, clean_remind_days, options, recurrence_text, require_manager, time_text
 from server import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -186,19 +186,46 @@ def find_location(t: str) -> Optional[str]:
     return None
 
 
+FILLER = re.compile(r"^(?:\s*(?:bueno|ok|oye|mira|anota|apunta|pon|agrega|crea|vamos a (?:tener|hacer|celebrar)|tenemos|tendremos|habra|hay|va a haber|sera|que|un|una|el|la|los|las)\b)+\s*")
+TITLE_END = re.compile(
+    r"\s+(?:el|este|esta|proximo|proxima|para|en|por|desde|a las?|de las?|del?\s+\d+|de\s+(?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\b|"
+    r"todos|cada|hoy|manana|pasado|que|con\s+(?:toda|todos)|" + "|".join(DAYS) + r"|\d+)\b")
+
+
+def fold_chars(text: str) -> str:
+    """Como fold(), pero letra por letra: deja el texto del mismo largo para poder volver al original."""
+    return "".join((fold(c) or c)[:1] if len(fold(c)) else c for c in text)
+
+
+def spoken_title(text: str) -> Optional[str]:
+    """El nombre tal como se dijo: «Culto especial de amor y amistad el domingo 14…» → «Culto especial de amor y amistad»."""
+    t = fold_chars(text).lower()
+    lead = FILLER.match(t)
+    start = lead.end() if lead else 0
+    kind = next((m for m in (re.search(rf"\b{k}\b", t) for k in KINDS) if m), None)
+    if kind and kind.start() >= start:
+        start = kind.start()
+    elif re.match(r"(?:el|este|esta|proximo)?\s*(?:" + "|".join(DAYS) + r"|\d)", t[start:]):
+        return None  # empezó por la fecha y no dijo qué es
+    rest = t[start:]
+    cut = TITLE_END.search(rest)
+    piece = text[start:start + (cut.start() if cut else len(rest))].strip(" ,.;:")
+    piece = re.sub(r"\s+", " ", piece)
+    if len(piece) < 3 or len(piece) > 90:
+        return None
+    return piece[0].upper() + piece[1:]
+
+
 def find_title(text: str, t: str, aud: dict, opts: dict) -> str:
+    said = spoken_title(text)
     kind = next((k for k in KINDS if re.search(rf"\b{k}\b", t)), None)
+    if kind == "ayuno" and aud.get("all_church") and (not said or fold(said) in ("ayuno", "un ayuno")):
+        return "Ayuno congregacional"
+    if said and fold(said) not in ("actividad", "una actividad", "reunion", "culto"):
+        return said
     who = [m["name"] for m in opts.get("ministries") or [] if m["id"] in aud["ministry_ids"]]
     who += [ROLE_GROUPS[r].split(" (")[0] for r in aud["roles"]]
     word = {"reunion": "Reunión", "celebracion": "Celebración", "invasion": "Invasión"}.get(kind or "", (kind or "actividad").capitalize())
-    if kind == "ayuno" and aud.get("all_church"):
-        return "Ayuno congregacional"
-    m = re.search(rf"\b{kind}\s+(?:de|del)\s+([a-z0-9 ]{{3,40}}?)(?=\s+(?:el|la|los|del|en|para|de las|de la|desde|a las|que|todos|cada)\b|$)", t) if kind else None
-    if m and not re.match(r"^(\d|las?\b|los\b)", m.group(1)):
-        return f"{word} de {m.group(1).strip().capitalize()}"
-    adj = re.search(rf"\b{kind}\s+([a-z]{{4,}})\b", t) if kind else None
-    if adj and adj.group(1) not in STOP:
-        return f"{word} {adj.group(1).capitalize()}"
     return f"{word} de {' y '.join(who)}" if who else word
 
 
@@ -291,6 +318,30 @@ def warnings(draft: dict, said_wd: Optional[int]) -> list[str]:
     return out
 
 
+async def summary(draft: dict) -> str:
+    """Lo que el asistente repite en voz alta para que la persona confirme."""
+    parts = []
+    if draft.get("recurrence"):
+        parts.append(recurrence_text(draft["recurrence"]) or "Cada semana")
+    elif draft.get("start_date"):
+        d = date.fromisoformat(draft["start_date"])
+        when = f"{WEEKDAYS[d.weekday()].capitalize()} {d.day} de {MONTHS[d.month - 1]} de {d.year}"
+        if draft.get("end_date") and draft["end_date"] != draft["start_date"]:
+            e = date.fromisoformat(draft["end_date"])
+            when += f" al {WEEKDAYS[e.weekday()]} {e.day} de {MONTHS[e.month - 1]}"
+        parts.append(when)
+    parts.append(draft.get("title") or "Actividad")
+    st, et = time_text(draft.get("start_time")), time_text(draft.get("end_time"))
+    if st and et:
+        parts.append(f"de {st} a {et}")
+    elif st:
+        parts.append(f"a las {st}")
+    if draft.get("location"):
+        parts.append(f"en {draft['location']}")
+    parts.append(f"para {(await audience_text(draft.get('audience') or {})).lower()}")
+    return ", ".join(parts) + "."
+
+
 class DictateInput(BaseModel):
     text: str = Field(min_length=3, max_length=1500)
 
@@ -309,4 +360,4 @@ async def from_text(payload: DictateInput, current_user: dict = Depends(get_curr
         draft["category"] = "otro"
     draft["remind_days"] = clean_remind_days(draft["remind_days"])
     _, _, said_wd = find_dates(fold(payload.text), today)
-    return {"draft": draft, "warnings": warnings(draft, said_wd), "heard": payload.text, "used_ai": isinstance(ai, dict)}
+    return {"draft": draft, "warnings": warnings(draft, said_wd), "heard": payload.text, "used_ai": isinstance(ai, dict), "summary": await summary(draft)}
