@@ -21,7 +21,7 @@ export default function ImportIcal({ onClose, onDone }) {
   const [picked, setPicked] = useState({});
   const [status, setStatus] = useState('approved');
   const [busy, setBusy] = useState(false);
-  const readFile = (f) => { if (!f) return; setFileName(f.name); const r = new FileReader(); r.onload = () => setIcsText(String(r.result || '')); r.readAsText(f); };
+  const readFile = (f) => { if (!f) return; setFileName(f.name); const r = new window.FileReader(); r.onload = () => setIcsText(String(r.result || '')); r.readAsText(f); };
   const preview = async () => {
     setBusy(true);
     try {
