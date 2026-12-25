@@ -123,6 +123,11 @@ async def relationship(person_id: str, current_user: dict, data: Optional[dict] 
             or await db.process_enrollments.find_one({"person_id": person_id, "status": {"$in": ACTIVE}, **mine}, {"_id": 1})
             or await db.mentor_assignments.find_one({"person_id": person_id, "mentor_person_id": me, "active": True}, {"_id": 1})):
         return "active"
+    # Líder (o director/a, coordinador/a) de un ministerio: acompaña a los integrantes activos de su ministerio.
+    from ministries import leadership_role_ids
+    led = await db.ministry_assignments.distinct("ministry_id", {"person_id": me, "activo": True, "role_id": {"$in": await leadership_role_ids()}})
+    if led and await db.ministry_assignments.find_one({"person_id": person_id, "ministry_id": {"$in": led}, "activo": True}, {"_id": 1}):
+        return "active"
     from front_group_tree import direct_assignments, readable_group_ids
     readable = await readable_group_ids(db, current_user)
     if readable and {item["front_group_id"] for item in await direct_assignments(db, person_id)} & readable:
