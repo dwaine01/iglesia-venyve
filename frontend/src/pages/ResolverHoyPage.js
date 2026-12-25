@@ -140,7 +140,7 @@ function ProfileCard({ p, onChanged, readOnly }) {
 
 /** Uno por uno: un solo asunto a la vez, en rojo y arriba. Al resolverlo, sale el siguiente.
  *  Se usa en «Mi día» (pantalla principal de la coordinadora) y en «Asuntos para resolver hoy». */
-export function OneByOne({ data, onChanged, onShowList, home = false }) {
+export function OneByOne({ data, onChanged, onShowList, home = false, preview = false }) {
   const [skipped, setSkipped] = useState([]);
   const queue = useMemo(() => {
     const people = (data?.behind || []).filter((p) => !p.done_today).sort((a, b) => (a.color === 'red' ? 0 : 1) - (b.color === 'red' ? 0 : 1) || (b.step?.level || 0) - (a.step?.level || 0));
@@ -163,13 +163,13 @@ export function OneByOne({ data, onChanged, onShowList, home = false }) {
     </div>
     <div className="h-2 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-[#067a19]" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></div>
     <p className="px-1 text-sm text-[#7a1a1b]">Resuélvelo y te sale el siguiente. {current.type === 'behind' ? 'Una persona atrasada:' : 'Una ficha incompleta:'}</p>
-    <ul>{current.type === 'behind'
+    <ul className={preview ? 'pointer-events-none' : ''}>{current.type === 'behind'
       ? <BehindCard key={current.id} p={current.p} kinds={data.kinds} onChanged={onChanged} readOnly={false} />
       : <ProfileCard key={current.id} p={current.p} onChanged={onChanged} readOnly={false} />}</ul>
-    <div className="flex flex-wrap gap-2">
+    {!preview && <div className="flex flex-wrap gap-2">
       {queue.length > 1 && <button type="button" onClick={() => setSkipped(left.length > 1 ? [...skipped, current.id] : [])} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white font-semibold text-[#101D36]" data-testid="one-by-one-skip"><SkipForward className="h-4 w-4" />Dejar para después</button>}
       <button type="button" onClick={onShowList} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white font-semibold text-[#101D36]"><List className="h-4 w-4" />Ver toda la lista<ChevronRight className="h-4 w-4" /></button>
-    </div>
+    </div>}
   </section>;
 }
 
@@ -194,6 +194,7 @@ export default function ResolverHoyPage() {
   const [fieldFilter, setFieldFilter] = useState(null);
   const [params] = useSearchParams();
   const [listMode, setListMode] = useState(readOnly || params.get('lista') === '1');
+  const [peek, setPeek] = useState(false); // la pastora mira lo que le sale ahora mismo a Pamela
   const load = useCallback(() => axios.get(`${API}/api/resolve-today`, getAuthHeaders()).then((r) => setData(r.data)).catch((e) => toast.error(apiErrorMessage(e, 'No se pudo cargar'))), [API, getAuthHeaders]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (data && !data.show_profiles && tab === 'profiles') setTab('behind'); }, [data, tab]);
@@ -214,6 +215,11 @@ export default function ResolverHoyPage() {
       </div>}
     </header>
     {!data ? <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#9A7A2F]" /> : <>
+      {readOnly && <button type="button" onClick={() => setPeek(!peek)} className="min-h-12 w-full rounded-xl border-2 border-[#101D36] bg-white font-bold text-[#101D36]" data-testid="peek-coordinator">{peek ? 'Cerrar lo que ve Pamela' : '👁 Ver lo que le sale a Pamela ahora'}</button>}
+      {readOnly && peek && <div className="space-y-2 rounded-2xl border-4 border-dashed border-slate-300 bg-[#F8F6F0] p-3" data-testid="peek-coordinator-view">
+        <p className="text-center text-xs font-semibold uppercase tracking-wide text-slate-500">Así le sale ahora a Pamela en «Mi día» · solo para mirar · ella no se entera</p>
+        <OneByOne data={data} onChanged={load} onShowList={() => {}} home preview />
+      </div>}
       {!readOnly && !listMode && <OneByOne data={data} onChanged={load} onShowList={() => setListMode(true)} />}
       {!readOnly && listMode && <button type="button" onClick={() => setListMode(false)} className="min-h-11 w-full rounded-xl bg-[#b42324] font-bold text-white" data-testid="one-by-one-back">Resolver uno por uno</button>}
       {data.health && (() => {
