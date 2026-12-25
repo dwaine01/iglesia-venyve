@@ -501,7 +501,11 @@ async def group_summary(group: dict, progress: dict, with_branch: bool = True) -
 
 async def cell_summary(cell: dict, progress: dict) -> dict:
     from cap_forms_schedule import person_names, today
-    members = await db.cell_memberships.distinct("person_id", {"cell_id": cell["cell_id"], "active": True})
+    # Solo cuentan los que trabajan en la célula: líder, colíder y obreros (marcados «dispuestos a trabajar»).
+    # Los demás integrantes no entregan formularios: no suman ni restan.
+    staff = await db.cell_role_assignments.distinct("person_id", {"cell_id": cell["cell_id"], "active": True, "role": {"$in": ["cell_leader", "assistant"]}})
+    workers = await db.cell_memberships.distinct("person_id", {"cell_id": cell["cell_id"], "active": True, "precell_worker": True})
+    members = list(set(staff) | set(workers))
     leader = await db.cell_role_assignments.find_one({"cell_id": cell["cell_id"], "role": "cell_leader", "active": True}, {"_id": 0, "person_id": 1})
     names = await person_names({leader["person_id"]} if leader else set())
     last = await db.cap_form_submissions.find_one({"answers.celula": cell["cell_id"], "form_code": "B-02", "status": {"$in": ["submitted", "reviewed"]}},

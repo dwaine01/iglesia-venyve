@@ -8,6 +8,7 @@ quién salió esta semana y quién no.
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from server import db, get_current_user
 
@@ -77,18 +78,51 @@ async def cell_week(cell_id: str, current_user: dict = Depends(get_current_user)
     reports = await db.cap_form_submissions.find({"form_code": FORM, "status": {"$in": ["submitted", "reviewed"]}, "answers.celula": cell_id,
                                                   "submitted_at": {"$gte": since}}, {"_id": 0, "submission_id": 1, "author_person_id": 1, "author_name": 1, "answers": 1,
                                                                                     "submitted_at": 1}).to_list(300)
-    members = await db.cell_memberships.distinct("person_id", {"cell_id": cell_id, "active": True})
+    members = set(await db.cell_memberships.distinct("person_id", {"cell_id": cell_id, "active": True}))
+    # Solo se espera el trabajo de los que salen a trabajar: el líder, el colíder y los integrantes que el
+    # líder marcó como «dispuestos a trabajar» (se van formando para líder). Los demás no salen como pendientes.
+    workers = set(await db.cell_memberships.distinct("person_id", {"cell_id": cell_id, "active": True, "precell_worker": True}))
+    staff = set(await db.cell_role_assignments.distinct("person_id", {"cell_id": cell_id, "active": True, "role": {"$in": ["cell_leader", "assistant"]}}))
+    expected = (workers | staff) & (members | staff)
     reported = {}
     for r in reports:
         a = r.get("answers") or {}
         reported[r.get("author_person_id")] = {"submission_id": r["submission_id"], "name": r.get("author_name"), "days": a.get("dias_salida") or [],
                                                "houses": a.get("casas") or 0, "contacts": len(a.get("contactos") or []), "streets": a.get("calles") or ""}
     from bson import ObjectId
-    oids = [ObjectId(p) for p in set(members) | set(reported) if p and ObjectId.is_valid(p)]
+    everyone = members | staff | set(reported)
+    oids = [ObjectId(p) for p in everyone if p and ObjectId.is_valid(p)]
     names = {str(d["_id"]): " ".join(filter(None, [d.get("nombre"), d.get("apellido")])) async for d in db.persons.find({"_id": {"$in": oids}}, {"nombre": 1, "apellido": 1})}
-    rows = [{"person_id": pid, "name": names.get(pid) or (reported.get(pid) or {}).get("name") or "Persona", "reported": pid in reported, **(reported.get(pid) or {})}
-            for pid in set(members) | set(reported) if pid]
+    rows = [{"person_id": pid, "name": names.get(pid) or (reported.get(pid) or {}).get("name") or "Persona", "reported": pid in reported,
+             "staff": pid in staff, **(reported.get(pid) or {})}
+            for pid in expected | set(reported) if pid]
     rows.sort(key=lambda r: (not r["reported"], r["name"]))
-    return {"week_start": start.isoformat(), "rows": rows,
-            "totals": {"reported": len(reported), "members": len(set(members)), "houses": sum(int(r.get("houses") or 0) for r in reported.values()),
+    others = sorted(({"person_id": pid, "name": names.get(pid) or "Persona"} for pid in members - expected - set(reported) if pid), key=lambda r: r["name"])
+    workers_list = sorted(({"person_id": pid, "name": names.get(pid) or "Persona"} for pid in workers & members), key=lambda r: r["name"])
+    return {"week_start": start.isoformat(), "rows": rows, "others": others, "workers": workers_list,
+            "totals": {"reported": len(set(reported) & expected) + len(set(reported) - expected), "members": len(expected), "houses": sum(int(r.get("houses") or 0) for r in reported.values()),
                        "contacts": sum(r["contacts"] for r in reported.values())}}
+
+
+class WorkerInput(BaseModel):
+    person_id: str
+    worker: bool
+    agreed: bool = False  # el líder ya habló con la persona y ella aceptó ser obrero
+
+
+@router.put("/cell/{cell_id}/worker")
+async def set_worker(cell_id: str, payload: WorkerInput, current_user: dict = Depends(get_current_user)):
+    """El líder, el colíder o la supervisión marcan a un integrante como «dispuesto a trabajar»:
+    desde ahí se espera su trabajo de precélula (y se va formando para líder)."""
+    from access_control import is_general_coordinator, is_global_pastoral_authority
+    overseers = await cell_overseers(cell_id)
+    if not (current_user.get("person_id") in overseers or is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
+        raise HTTPException(status_code=403, detail="Solo el líder, el colíder y la supervisión de la célula")
+    if payload.worker and not payload.agreed:
+        raise HTTPException(status_code=422, detail="Primero habla con la persona y confirma que aceptó ser obrero")
+    result = await db.cell_memberships.update_many({"cell_id": cell_id, "person_id": payload.person_id, "active": True},
+                                                   {"$set": {"precell_worker": payload.worker, "precell_worker_agreed": bool(payload.worker and payload.agreed), "precell_worker_by": current_user.get("nombre"),
+                                                             "precell_worker_at": datetime.now(timezone.utc)}})
+    if not result.matched_count:
+        raise HTTPException(status_code=404, detail="Esa persona no está activa en esta célula")
+    return {"ok": True}

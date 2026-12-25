@@ -136,6 +136,10 @@ async def responsibles(who: str) -> list[dict]:
             if roles.get("leader") and roles.get("co_leader"):
                 partner.setdefault(roles["leader"], set()).add(roles["co_leader"])
                 partner.setdefault(roles["co_leader"], set()).add(roles["leader"])
+        # Obreros de célula: integrantes que el líder marcó como «dispuestos a trabajar». También entregan su B-002.
+        for pid in await db.cell_memberships.distinct("person_id", {"active": True, "precell_worker": True}):
+            if pid and pid not in pastoral:
+                partner.setdefault(pid, set())
         seen: set = set()
         result = []
         for pid in sorted(partner):
