@@ -273,7 +273,21 @@ export default function PersonaPerfilPage({ personId: personIdProp, ownProfileEx
 
           <TabsContent value="resumen" className="mt-0">
             {mentorView ? (
-              <p className="rounded-xl border border-[#E8E5DE] bg-white p-4 text-[15px] text-slate-700" data-testid="profile-mentor-view-note">Ves esta ficha porque contactaste o acompañas a esta persona: cómo llegó, sus libros y su recorrido. Si hoy la acompañas, también ves su teléfono; sus demás datos personales son privados.</p>
+              <div className="space-y-3">{<p className="rounded-xl border border-[#E8E5DE] bg-white p-4 text-[15px] text-slate-700" data-testid="profile-mentor-view-note">Ves esta ficha porque contactaste o acompañas a esta persona: cómo llegó, sus libros y su recorrido. Si hoy la acompañas, también ves su teléfono; sus demás datos personales son privados.</p>}
+              {profile.leader_info && <div className="rounded-xl border border-[#E8E5DE] bg-white p-4 text-[15px]" data-testid="profile-leader-info">
+                <p className="mb-2 text-sm font-semibold uppercase text-[#9A7A2F]">Para el que la tiene a su cargo</p>
+                <dl className="grid gap-2 sm:grid-cols-2">
+                  {profile.header?.primary_phone && <div><dt className="text-xs text-slate-500">Teléfono</dt><dd><a href={`tel:${profile.header.primary_phone}`} className="font-semibold text-[#101D36] underline">{profile.header.primary_phone}</a></dd></div>}
+                  <div><dt className="text-xs text-slate-500">Dirección</dt><dd className="text-[#101D36]">{profile.leader_info.address || 'Sin dirección anotada'}</dd></div>
+                  {profile.leader_info.estado_civil && <div><dt className="text-xs text-slate-500">Estado civil</dt><dd className="text-[#101D36]">{displayLabel(profile.leader_info.estado_civil)}</dd></div>}
+                  {profile.leader_info.birthday && <div><dt className="text-xs text-slate-500">Cumpleaños</dt><dd className="text-[#101D36]">{profile.leader_info.birthday}</dd></div>}
+                  {profile.leader_info.ministries?.length > 0 && <div><dt className="text-xs text-slate-500">Sirve en</dt><dd className="text-[#101D36]">{profile.leader_info.ministries.join(', ')}</dd></div>}
+                </dl>
+                <p className="mt-3 text-xs text-slate-500">Familia</p>
+                {profile.leader_info.family?.length ? <ul className="mt-1 space-y-1">{profile.leader_info.family.map((f, k) => <li key={k} className="text-[#101D36]"><span className="font-semibold">{f.name}</span>{f.relation ? ` · ${f.relation}` : ''}</li>)}</ul>
+                  : <p className="text-sm text-slate-500">No tiene familia registrada.</p>}
+              </div>}
+            </div>
             ) : <Profile360Summary
               sections={sections}
               available={available}

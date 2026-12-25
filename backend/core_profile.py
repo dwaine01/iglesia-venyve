@@ -7,6 +7,7 @@ modulo unicamente los presenta cuando existen y estan autorizados.
 No modifica people/contacts/checklists/progress/Ley7.
 """
 import asyncio
+from datetime import date
 from typing import Optional
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -228,6 +229,36 @@ def _can_see_donors(current_user: dict) -> bool:
     return can_see_donors(current_user)
 
 
+MONTHS_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+
+async def leader_card(person: dict) -> dict:
+    """Lo que necesita quien tiene a la persona a su cargo (líder de su ministerio, mentor, su rama):
+    dirección, quiénes son su familia (solo nombre y parentesco, sin abrir sus fichas), estado civil,
+    cumpleaños y en qué ministerios sirve. Nada de notas, salud, finanzas ni datos pastorales."""
+    from person_core_expansion import relationship_items
+    from person_domains import address_items
+    pid = person["person_id"]
+    addresses, family = await asyncio.gather(address_items(pid), relationship_items(pid))
+    birthday = None
+    raw = person.get("fecha_nacimiento")
+    try:
+        if raw:
+            day = date.fromisoformat(str(raw)[:10])
+            birthday = f"{day.day} de {MONTHS_ES[day.month - 1]}"
+    except ValueError:
+        birthday = None
+    ministry_ids = await db.ministry_assignments.distinct("ministry_id", {"person_id": pid, "activo": True})
+    ministries = [d["nombre"] async for d in db.ministry_catalog.find({"_id": {"$in": ministry_ids}, "activo": True}, {"nombre": 1})] if ministry_ids else []
+    return {
+        "address": _address_summary(addresses),
+        "family": [{"name": f.get("nombre_completo"), "relation": f.get("relation_label")} for f in family if f.get("nombre_completo")],
+        "estado_civil": person.get("estado_civil"),
+        "birthday": birthday,
+        "ministries": ministries,
+    }
+
+
 async def contact_mentor_profile(person: dict, relation: Optional[str]) -> dict:
     """Identidad básica (el resto lo da /api/persons/{id}/contact-origin) y, si hoy la acompaña,
     su teléfono principal para poder llamarla."""
@@ -237,8 +268,10 @@ async def contact_mentor_profile(person: dict, relation: Optional[str]) -> dict:
         phone = next((item for item in phones if item.get("es_principal")), phones[0] if phones else None)
         if phone:
             header_phone = {"primary_phone": phone.get("valor")}
+    leader_info = await leader_card(person) if relation == "active" else None
     return {
         "canonical_profile_path": f"/personas/{person['person_id']}",
+        "leader_info": leader_info,
         "header": {"person_id": person["person_id"], "person_number": person["person_number"], "nombre": person.get("nombre"), "apellido": person.get("apellido"),
                    "nombre_completo": f"{person.get('nombre', '')} {person.get('apellido', '')}".strip(), "initials": _initials(person.get("nombre"), person.get("apellido")), **header_phone},
         "sections": [], "sections_available": ["resumen"], "sections_planned": [], "journey_status": None,
