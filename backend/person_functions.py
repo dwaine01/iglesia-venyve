@@ -17,7 +17,7 @@ from access_control import is_general_coordinator, is_global_pastoral_authority
 from server import db, get_current_user
 
 router = APIRouter(prefix="/api/person-functions", tags=["person-functions"])
-DOOR_ROLE_LABELS = {"supervisor": "Supervisor de Puerta", "door_leader": "Líder de Puerta", "assistant": "Asistente de Puerta",
+DOOR_ROLE_LABELS = {"supervisor": "Coordinador/a de Puerta (Junta Directiva)", "door_leader": "Líder de Puerta", "assistant": "Asistente de Puerta",
                     "collaborator": "Colaborador de Puerta", "server": "Servidor de Puerta"}
 
 

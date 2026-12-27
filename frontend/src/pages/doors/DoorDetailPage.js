@@ -7,7 +7,7 @@ import { DoorAssignmentDialog } from '../../components/doors/DoorAssignmentDialo
 import { DoorEmpty, DoorError, DoorLoading, DoorShell } from '../../components/doors/DoorShell';
 import { displayLabel, priorityLabel, statusLabel } from '../../lib/displayLabels';
 
-const roleLabels = { supervisor: 'Supervisor/encargado', door_leader: 'Líder operativo', assistant: 'Asistente/sublíder', collaborator: 'Colaborador', server: 'Servidor' };
+const roleLabels = { supervisor: 'Coordinador/a (Junta Directiva)', door_leader: 'Líder operativo', assistant: 'Asistente/sublíder', collaborator: 'Colaborador', server: 'Servidor' };
 
 export default function DoorDetailPage() {
   const { doorKey } = useParams(); const { API, getAuthHeaders } = useAuth(); const [door, setDoor] = useState(null); const [people, setPeople] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('');

@@ -169,7 +169,7 @@ async def welcome_team(current_user: dict) -> bool:
 
 
 DOOR_ROLE_LABELS = {
-    "supervisor": "Supervisor/encargado", "door_leader": "Líder operativo", "assistant": "Asistente/sublíder",
+    "supervisor": "Coordinador/a de Puerta", "door_leader": "Líder operativo", "assistant": "Asistente/sublíder",
     "collaborator": "Colaborador", "server": "Servidor",
 }
 

@@ -57,7 +57,7 @@ async def collect_leaders() -> dict[str, list[str]]:
     doors = {d["door_key"]: d async for d in db.door_catalog.find({}, {"_id": 0, "door_key": 1, "number": 1, "name": 1})}
     async for a in db.door_assignments.find({"active": True, "role": {"$in": ["supervisor", "door_leader", "assistant"]}}, {"_id": 0, "person_id": 1, "role": 1, "door_key": 1}):
         d = doors.get(a.get("door_key")) or {}
-        label = {"supervisor": "Encargado", "door_leader": "Líder", "assistant": "Asistente"}[a["role"]]
+        label = {"supervisor": "Coordinador/a", "door_leader": "Líder", "assistant": "Asistente"}[a["role"]]
         add(a.get("person_id"), f"{label} de Puerta {d.get('number', '')}".strip())
     try:
         from leaders_areas import LEADERSHIP_NAMES
