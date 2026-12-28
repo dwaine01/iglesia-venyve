@@ -163,6 +163,22 @@ function calc(scores) {
   return { pct, points: vals.reduce((a, b) => a + b, 0), possible: 3 * vals.length, label: pct >= 90 ? 'Satisfactorio' : pct >= 75 ? 'En desarrollo' : 'Requiere acompañamiento' };
 }
 
+/** Línea de tendencia de una red: sus evaluaciones (0–100 %), con la franja de 90 % y 75 %. */
+function TrendLine({ series, trend }) {
+  if (!series || series.length < 2) return null;
+  const w = 260; const h = 64; const pad = 6;
+  const x = (i) => pad + (i * (w - 2 * pad)) / (series.length - 1);
+  const y = (p) => h - pad - (p / 100) * (h - 2 * pad);
+  const color = trend === 'baja' ? '#b42324' : trend === 'sube' ? '#067a19' : '#7A5F22';
+  const pts = series.map((d, i) => `${x(i)},${y(d.percent)}`).join(' ');
+  return <svg viewBox={`0 0 ${w} ${h}`} className="mt-1 h-16 w-full max-w-xs" role="img" aria-label="Tendencia de la red">
+    <line x1={pad} x2={w - pad} y1={y(90)} y2={y(90)} stroke="#cbd5e1" strokeDasharray="3 3" />
+    <line x1={pad} x2={w - pad} y1={y(75)} y2={y(75)} stroke="#fca5a5" strokeDasharray="3 3" />
+    <polyline points={pts} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
+    {series.map((d, i) => <circle key={`${d.date}${i}`} cx={x(i)} cy={y(d.percent)} r="4" fill={color} stroke="#fff" strokeWidth="2"><title>{`${d.stage} · ${d.date}: ${d.percent}%`}</title></circle>)}
+  </svg>;
+}
+
 function Evaluations({ api, headers }) {
   const [data, setData] = useState(null);
   const [edit, setEdit] = useState(null);
@@ -176,10 +192,6 @@ function Evaluations({ api, headers }) {
       const { data: d } = await axios.put(`${api}/api/door2/evaluations`, body, headers);
       setData(d); toast.success(submit ? 'Evaluación firmada y entregada' : 'Evaluación guardada'); setEdit(null);
     } catch (e) { toast.error(apiErrorMessage(e, 'No se pudo guardar')); } finally { setSaving(false); }
-  };
-  const review = async (ev) => {
-    try { const { data: d } = await axios.post(`${api}/api/door2/evaluations/review`, { evaluation_id: ev.evaluation_id }, headers); setData(d); toast.success('Revisión de la dirección general anotada'); }
-    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo anotar')); }
   };
   if (!data) return <Loader2 className="h-6 w-6 animate-spin text-slate-400" />;
   if (edit) {
@@ -224,7 +236,7 @@ function Evaluations({ api, headers }) {
         <label className="block text-xs text-slate-600">Recomendación de la coordinadora<select disabled={locked} value={edit.recommendation || ''} onChange={(e) => set('recommendation', e.target.value)} className={input}><option value="">—</option>{data.recommendations.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>
         <p className="text-xs text-slate-500">La autorización regular solo se recomienda después de tres fiestas supervisadas, con resultado satisfactorio y las deficiencias corregidas.</p>
         <label className="block text-xs text-slate-600">Firma del responsable de la red (nombre)<input disabled={locked} value={edit.signed_by_red || ''} onChange={(e) => set('signed_by_red', e.target.value)} className={input} /></label>
-        {locked && <p className="text-sm text-[#067a19]">Firmada por la coordinadora: {edit.signed_by_coordinator}{edit.reviewed_by ? ` · revisada por la dirección general (${edit.reviewed_by}, ${fmt(String(edit.reviewed_at).slice(0, 10))})` : ''}</p>}
+        {locked && <p className="text-sm text-[#067a19]">Firmada por la coordinadora: {edit.signed_by_coordinator}{edit.submitted_at ? ` · recibida el ${fmt(String(edit.submitted_at).slice(0, 10))}` : ''}</p>}
         {edit.history?.length > 0 && <div><p className="text-xs font-semibold text-slate-600">Control acumulativo de la red</p>
           <ul className="text-sm">{edit.history.map((h) => <li key={`${h.stage}${h.date}`}>{h.stage} · {fmt(h.date)} · {h.percent ?? '—'}% {h.classification ? `(${h.classification})` : ''}</li>)}</ul></div>}
       </div>
@@ -238,14 +250,27 @@ function Evaluations({ api, headers }) {
     </div>;
   }
   return <div className="space-y-3">
+    {data.health?.length > 0 && <div className={card} data-testid="door2-red-health">
+      <p className="font-semibold text-[#101D36]">Salud de las redes</p>
+      <p className="text-xs text-slate-500">La plataforma la calcula sola con las evaluaciones. Si una red queda en riesgo, a la pastora le llega un aviso.</p>
+      <ul className="divide-y">{data.health.map((h) => <li key={h.group_id} className="py-2">
+        <div className="flex items-center justify-between gap-2"><span className="font-semibold text-[#101D36]">{h.name}</span>
+          <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${h.level === 'risk' ? 'bg-red-100 text-[#b42324]' : h.level === 'watch' ? 'bg-amber-100 text-amber-800' : h.level === 'good' ? 'bg-green-100 text-[#067a19]' : 'bg-slate-100 text-slate-500'}`}>{h.label}</span></div>
+        {h.average != null && <p className="text-xs text-slate-600">{h.average}% en sus últimas evaluaciones{h.trend ? ` · ${h.trend === 'sube' ? 'va mejorando' : h.trend === 'baja' ? 'va bajando' : 'se mantiene'}` : ''}{h.serious ? ' · tiene faltas graves por corregir' : ''}</p>}
+        {h.recurring?.length > 0 && <p className="text-xs text-amber-800">Falla seguido en: {h.recurring.join(', ')}</p>}
+        {h.trend && <p className={`text-xs font-semibold ${h.trend === 'baja' ? 'text-[#b42324]' : h.trend === 'sube' ? 'text-[#067a19]' : 'text-slate-600'}`}>Tendencia: {h.trend === 'sube' ? '↑ a la alta' : h.trend === 'baja' ? '↓ a la baja' : '→ estable'}{h.slope != null ? ` (${h.slope > 0 ? '+' : ''}${h.slope} puntos por fiesta)` : ''}</p>}
+        {h.early_warning && <p className="text-xs font-semibold text-[#b42324]">Alerta temprana: bajó en sus últimas tres evaluaciones.</p>}
+        <TrendLine series={h.series} trend={h.trend} />
+      </li>)}</ul>
+    </div>}
     {data.can_manage && <button type="button" onClick={() => setEdit({ ...emptyEval })} className={`${btn} w-full bg-[#101D36] text-white`}><ClipboardList className="h-4 w-4" />Evaluar una fiesta</button>}
     <ul className="space-y-2">{data.items.map((ev) => <li key={ev.evaluation_id} className={card}>
       <div className="flex items-start justify-between gap-2"><div>
         <p className="font-semibold text-[#101D36]">{ev.group_name} · {fmt(ev.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-        <p className="text-xs text-slate-600">{ev.stage} · {ev.result?.classification || 'sin calificar'} · {ev.submitted ? `firmada${ev.reviewed_by ? ' y revisada' : ''}` : 'en borrador'}{ev.serious_faults ? ' · faltas graves por corregir' : ''}</p></div>
+        <p className="text-xs text-slate-600">{ev.stage} · {ev.result?.classification || 'sin calificar'} · {ev.submitted ? 'firmada' : 'en borrador'}{ev.serious_faults ? ' · faltas graves por corregir' : ''}</p></div>
         <span className={`text-lg font-bold ${pctColor(ev.result?.percent)}`}>{ev.result?.percent ?? '—'}{ev.result?.percent != null ? '%' : ''}</span></div>
       <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setEdit({ ...emptyEval, ...ev })} className={`${btn} border text-sm`}>Abrir</button>
-        {data.can_review && ev.submitted && !ev.reviewed_by && <button type="button" onClick={() => review(ev)} className={`${btn} bg-[#067a19] text-sm text-white`}>Anotar revisión de la dirección general</button>}</div>
+</div>
     </li>)}
       {!data.items.length && <li className="text-sm text-slate-500">Todavía no hay evaluaciones.</li>}</ul>
   </div>;

@@ -396,6 +396,42 @@ async def red_leaders(group_id: str) -> str:
     return " y ".join(names[x] for x in ids if names.get(x))
 
 
+def red_health(evals: list) -> dict:
+    """Salud de la red según sus evaluaciones firmadas (la plataforma la saca sola; nadie tiene que leerlas).
+    Mira las 3 últimas: promedio, si va subiendo o bajando, los puntos que fallan una y otra vez y las faltas graves."""
+    done = sorted([e for e in evals if e.get("submitted") and (e.get("result") or {}).get("percent") is not None], key=lambda e: e.get("date") or "")
+    if not done:
+        return {"level": None, "label": "Sin evaluar", "average": None, "trend": None, "recurring": [], "serious": False, "count": 0}
+    last = done[-3:]
+    avg = round(sum(e["result"]["percent"] for e in last) / len(last))
+    # Tendencia: pendiente de las últimas (hasta 4) evaluaciones, en puntos por fiesta. Alerta temprana:
+    # dos bajadas seguidas, aunque todavía esté bien.
+    pts = [e["result"]["percent"] for e in done[-4:]]
+    slope = None
+    if len(pts) >= 2:
+        n = len(pts); mx = (n - 1) / 2; my = sum(pts) / n
+        slope = round(sum((i - mx) * (p - my) for i, p in enumerate(pts)) / sum((i - mx) ** 2 for i in range(n)), 1)
+    trend = None if slope is None else ("sube" if slope >= 2 else "baja" if slope <= -2 else "igual")
+    falling = len(pts) >= 3 and pts[-1] < pts[-2] < pts[-3]
+    labels = {k: l for _, _, items in EVAL_SECTIONS for k, l in items}
+    weak: dict = {}
+    for e in last:
+        for k, v in (e.get("scores") or {}).items():
+            if v in (1, 2):
+                weak[k] = weak.get(k, 0) + 1
+    recurring = [labels[k] for k, n in sorted(weak.items(), key=lambda x: -x[1]) if n >= 2 and k in labels]
+    serious = bool(last[-1].get("serious_faults"))
+    if serious or avg < 75 or len(recurring) >= 4:
+        level, label = "risk", "En riesgo: la pastora debe intervenir"
+    elif avg < 90 or recurring or trend == "baja" or falling:
+        level, label = "watch", "Necesita atención"
+    else:
+        level, label = "good", "Sana"
+    return {"level": level, "label": label, "average": avg, "trend": trend, "slope": slope, "early_warning": falling,
+            "recurring": recurring[:5], "serious": serious, "count": len(done), "last_date": last[-1].get("date"),
+            "series": [{"date": e.get("date"), "percent": e["result"]["percent"], "stage": e.get("stage")} for e in done[-8:]]}
+
+
 async def evaluations_view(current_user: dict) -> dict:
     names = await group_names()
     coord = await is_coordinator(current_user)
@@ -408,7 +444,12 @@ async def evaluations_view(current_user: dict) -> dict:
             history.setdefault(d["group_id"], []).append({"stage": d.get("stage"), "date": d.get("date"), "percent": (d.get("result") or {}).get("percent"),
                                                           "classification": (d.get("result") or {}).get("classification")})
     items = [{**d, "group_name": names.get(d.get("group_id")) or "Grupo frontal", "history": history.get(d.get("group_id"), [])} for d in docs]
-    return {"items": items, "can_manage": coord, "can_review": is_global_pastoral_authority(current_user) or is_general_coordinator(current_user),
+    by_group: dict = {}
+    for d in docs:
+        by_group.setdefault(d["group_id"], []).append(d)
+    health = sorted([{"group_id": gid, "name": names.get(gid) or "Grupo frontal", **red_health(evs)} for gid, evs in by_group.items()],
+                    key=lambda h: ({"risk": 0, "watch": 1, "good": 2}.get(h["level"], 3), h["name"].lower()))
+    return {"items": items, "health": health, "can_manage": coord,
             "groups": [{"id": k, "name": v} for k, v in sorted(names.items(), key=lambda x: x[1].lower())] if coord else [],
             "sections": [{"key": k, "title": t, "items": [{"key": a, "label": b} for a, b in items_]} for k, t, items_ in EVAL_SECTIONS],
             "stages": EVAL_STAGES, "recommendations": [{"key": k, "label": v} for k, v in RECOMMENDATIONS.items()]}
@@ -463,6 +504,15 @@ async def save_evaluation(payload: EvaluationInput, current_user: dict = Depends
             pct = result["percent"]
             await notify_persons(leaders, "door2_evaluation", "Evaluación de su fiesta de bienvenida",
                                  f"La Puerta 2 evaluó su {payload.stage.lower()}: {pct if pct is not None else '—'}% ({result['classification'] or 'sin calificar'}).", link="/puerta-2?tab=evaluacion")
+            # La pastora no lee formularios: solo le llega un aviso cuando la salud de la red queda en riesgo.
+            evs = await db.door2_evaluations.find({"group_id": payload.group_id}, {"_id": 0}).to_list(100)
+            h = red_health(evs)
+            if h["level"] == "risk":
+                from cap_forms_schedule import pastoral_person_ids
+                names = await group_names()
+                why = "faltas graves" if h["serious"] else f"promedio {h['average']}%" + (f"; falla seguido en: {', '.join(h['recurring'][:3])}" if h["recurring"] else "")
+                await notify_persons(list(await pastoral_person_ids()), "door2_red_risk", "Una red de bienvenida necesita intervención",
+                                     f"{names.get(payload.group_id, 'Una red')}: {why}.", link="/puerta-2?tab=evaluacion")
         except Exception:  # noqa: BLE001
             pass
     return await evaluations_view(current_user)
