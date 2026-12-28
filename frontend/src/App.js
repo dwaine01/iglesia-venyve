@@ -76,6 +76,7 @@ const ResolverHoyPage = lazyPage(() => import('./pages/ResolverHoyPage'));
 const ReportesPage = lazyPage(() => import('./pages/ReportesPage'));
 const ListadosPage = lazyPage(() => import('./pages/ListadosPage'));
 const TraduccionPage = lazyPage(() => import('./pages/TraduccionPage'));
+const PuertaDosPage = lazyPage(() => import('./pages/PuertaDosPage'));
 const InglesPage = lazyPage(() => import('./pages/InglesPage'));
 const CaminoPage = lazyPage(() => import('./pages/CaminoPage'));
 const ResumenSemanalPage = lazyPage(() => import('./pages/ResumenSemanalPage'));
@@ -463,6 +464,7 @@ function App() {
             <Route path="solicitudes" element={<SolicitudesPage />} />
             <Route path="listados" element={<ListadosPage />} />
             <Route path="traduccion" element={<TraduccionPage />} />
+            <Route path="puerta-2" element={<PuertaDosPage />} />
             <Route path="camino" element={<CaminoPage />} />
             <Route path="resumen-semanal" element={<ResumenSemanalPage />} />
             <Route path="pedir-a-la-pastora" element={<SolicitudesPage key="pastora" fixedTarget="pastora" />} />

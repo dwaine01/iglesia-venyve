@@ -702,6 +702,8 @@ from live_translation import router as live_translation_router
 app.include_router(live_translation_router)
 from front_group_mentors import router as front_group_mentors_router
 app.include_router(front_group_mentors_router)
+from door2_cap import router as door2_router, ensure_door2_indexes
+app.include_router(door2_router)
 from voice_live import router as voice_live_router
 app.include_router(voice_live_router)
 from activity_log import router as activity_log_router
@@ -918,6 +920,7 @@ async def startup():
     await ensure_front_group_work_indexes()
     await ensure_front_group_routing_indexes()
     await ensure_front_group_duty_indexes()
+    await ensure_door2_indexes()
     await ensure_front_group_home_indexes()
     await ensure_cap_forms_indexes()
     await ensure_cap_form_schedule_indexes()

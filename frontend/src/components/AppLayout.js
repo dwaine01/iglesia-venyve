@@ -361,6 +361,7 @@ const breadcrumbMap = {
   '/reportes': 'Reportes para imprimir',
   '/listados': 'Listados de la iglesia',
   '/traduccion': 'Traducción en vivo',
+  '/puerta-2': 'Puerta 2 · Bienvenida',
   '/camino': 'Camino del nuevo creyente',
   '/resumen-semanal': 'Resumen de la semana',
   '/parejas': 'Ministerio de Parejas',

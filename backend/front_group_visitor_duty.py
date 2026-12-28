@@ -55,7 +55,18 @@ def iso(value) -> Optional[str]:
 async def current_week() -> Optional[dict]:
     from front_group_routing import current_rotation
     rotation = await current_rotation()
-    return rotation["week"] if rotation else None
+    week = rotation["week"] if rotation else None
+    # Si la Puerta 2 puso un grupo de guardia para esta semana en su calendario, ese es el de turno.
+    if week:
+        try:
+            from door2_cap import guard_week_for
+            from zoneinfo import ZoneInfo
+            plan = await guard_week_for(datetime.now(ZoneInfo("America/New_York")).date())  # semana de guardia de hoy (lunes a domingo)
+            if plan and plan.get("guard_group_id") and plan["guard_group_id"] != week.get("selected_group_id"):
+                week = {**week, "selected_group_id": plan["guard_group_id"]}
+        except Exception:  # noqa: BLE001
+            logger.exception("Puerta 2: no se pudo leer el calendario de guardias")
+    return week
 
 
 def duty_from_week(week: dict, how: str) -> dict:

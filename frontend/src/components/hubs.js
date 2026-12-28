@@ -66,6 +66,7 @@ export const HUBS = {
     items: [
       ['/cuidado-pastoral', ShieldCheck, 'Cuidado pastoral', 'Casos y consejería'],
       ['/operaciones', Calendar, 'Operaciones', 'Eventos, servicios y turnos'],
+      ['/puerta-2', DoorOpen, 'Puerta 2 · Bienvenida', 'Guardias, hoja de guardia y Fiesta de Bienvenida'],
       ['/traduccion', Headphones, 'Traducción en vivo al inglés', 'Encenderla en el culto y el QR para la gente'],
     ],
   },
