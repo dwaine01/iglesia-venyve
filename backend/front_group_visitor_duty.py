@@ -430,6 +430,32 @@ async def duty_members(group_id: str, current_user: dict = Depends(get_current_u
 
 class DutyAssign(BaseModel):
     person_id: Optional[str] = Field(default=None, max_length=80)
+    group_id: Optional[str] = Field(default=None, max_length=80)  # entregarla a un grupo frontal entero (su líder la reparte)
+
+
+@router.get("/pickable", response_model=dict)
+async def pickable(current_user: dict = Depends(get_current_user)):
+    """Para quien reparte todas las visitas (pastora, coordinación, Puerta 2): todos los integrantes de
+    los grupos frontales y todos los mentores, con cuántas visitas acompaña cada uno, y los grupos."""
+    if not await can_distribute_all(current_user):
+        raise HTTPException(status_code=403, detail="Solo la pastora, la coordinación o la Puerta 2 reparten todas las visitas")
+    groups = {g["front_group_id"]: g.get("name") or "Grupo frontal" async for g in db.front_groups.find({"status": "active"}, {"_id": 0, "front_group_id": 1, "name": 1})}
+    person_group: dict[str, str] = {}
+    async for a in db.front_group_assignments.find({"active": True, "front_group_id": {"$in": list(groups)}}, {"_id": 0, "person_id": 1, "front_group_id": 1}):
+        if a.get("person_id"):
+            person_group.setdefault(a["person_id"], groups[a["front_group_id"]])
+    mentors = set(await db.mentor_badges.distinct("person_id", {"active": True}))
+    people = set(person_group) | {m for m in mentors if m}
+    accounts = set(await db.users.distinct("person_id", {"person_id": {"$in": list(people)}, "is_active": {"$ne": False}}))
+    names = await names_by_person(people)
+    load: dict[str, int] = {}
+    async for x in db.visitor_registrations.aggregate([{"$match": {"followup.assigned_person_id": {"$in": list(people)}, "followup.status": {"$in": ["assigned", "in_progress"]}}},
+                                                       {"$group": {"_id": "$followup.assigned_person_id", "n": {"$sum": 1}}}]):
+        load[x["_id"]] = x["n"]
+    items = [{"person_id": p, "name": names.get(p) or "Persona", "group_name": person_group.get(p), "is_mentor": p in mentors, "has_account": p in accounts,
+              "open_visits": load.get(p, 0)} for p in people]
+    items.sort(key=lambda i: (not i["is_mentor"], i["open_visits"], i["name"].lower()))
+    return {"people": items, "groups": [{"id": k, "name": v} for k, v in sorted(groups.items(), key=lambda x: x[1].lower())]}
 
 
 @router.post("/registrations/{registration_id}/assign", response_model=dict)
@@ -440,11 +466,33 @@ async def duty_assign(registration_id: str, payload: DutyAssign, current_user: d
     if not doc:
         raise HTTPException(status_code=404, detail="Visita no encontrada")
     group_id = (doc.get("front_duty") or {}).get("group_id")
-    if not group_id:
+    distributor = await can_distribute_all(current_user)
+    if payload.group_id:
+        # Entregarla a un grupo frontal entero: su líder la reparte a alguien de su grupo.
+        if not distributor:
+            raise HTTPException(status_code=403, detail="Solo la pastora, la coordinación o la Puerta 2 la pasan a otro grupo")
+        if not await db.front_groups.find_one({"front_group_id": payload.group_id, "status": "active"}, {"_id": 1}):
+            raise HTTPException(status_code=422, detail="Ese grupo frontal no está activo")
+        now = now_utc()
+        await db.visitor_registrations.update_one({"registration_id": registration_id}, {"$set": {
+            "front_duty.group_id": payload.group_id, "front_duty.how": "manual", "front_duty.moved_by_user_id": current_user["user_id"], "front_duty.moved_at": now,
+            "followup.assigned_person_id": None, "followup.status": "pending"}})
+        await audit("front_duty_moved", current_user["user_id"], {"registration_id": registration_id, "front_group_id": payload.group_id})
+        try:
+            from portal_notifications import notify_persons
+            leads = await db.front_group_assignments.distinct("person_id", {"front_group_id": payload.group_id, "role": {"$in": ["leader", "co_leader"]}, "active": True})
+            visitor = f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip() or "una visita"
+            await notify_persons(leads, "front_duty_visit_moved", "Le entregaron una visita a tu grupo", f"Repártele {visitor} a alguien de tu grupo para darle seguimiento.", link="/mi-inicio")
+        except Exception:  # noqa: BLE001
+            logger.exception("No se pudo avisar el cambio de grupo de %s", registration_id)
+        doc = await db.visitor_registrations.find_one({"registration_id": registration_id}, {"_id": 0})
+        return await visit_item(doc, {}, {payload.group_id: await group_card(payload.group_id)})
+    if not group_id and not distributor:
         raise HTTPException(status_code=409, detail="Esta visita no está a cargo de ningún grupo de turno")
-    await assert_in_scope(group_id, current_user)
+    if group_id:
+        await assert_in_scope(group_id, current_user)
     if payload.person_id:
-        in_group = await db.front_group_assignments.find_one({"front_group_id": group_id, "person_id": payload.person_id, "active": True}, {"_id": 1})
+        in_group = await db.front_group_assignments.find_one({"front_group_id": group_id, "person_id": payload.person_id, "active": True}, {"_id": 1}) if group_id else None
         any_mentor = await db.mentor_badges.find_one({"person_id": payload.person_id, "active": True}, {"_id": 1})
         if not in_group and not any_mentor and await can_distribute_all(current_user):
             in_group = await db.front_group_assignments.find_one({"person_id": payload.person_id, "active": True}, {"_id": 1})
@@ -473,7 +521,7 @@ async def duty_assign(registration_id: str, payload: DutyAssign, current_user: d
             logger.exception("No se pudo avisar la asignación de %s", registration_id)
     doc = await db.visitor_registrations.find_one({"registration_id": registration_id}, {"_id": 0})
     names = await names_by_person([payload.person_id])
-    return await visit_item(doc, names, {group_id: await group_card(group_id)})
+    return await visit_item(doc, names, {group_id: await group_card(group_id)} if group_id else {})
 
 
 async def ensure_front_group_duty_indexes() -> None:

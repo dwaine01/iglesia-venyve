@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AlertOctagon, ArrowLeft, CalendarDays, Check, CheckCircle2, HandHeart, Loader2, Phone, TriangleAlert, UserCheck, Users } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
+import { AssignVisitorPanel } from '../components/front-groups/AssignVisitorPanel';
 import { apiErrorMessage } from '../lib/apiErrors';
 
 // Estado con ícono y texto (nunca solo color).
@@ -23,7 +24,7 @@ function Badge({ color, text }) {
   return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${c.cls}`}><Icon className="h-3 w-3" />{text || c.label}</span>;
 }
 
-function VisitorTile({ v }) {
+function VisitorTile({ v, onChanged }) {
   const c = COLOR[v.color];
   return (
     <Link to={`/visitantes-por-dia/${v.registration_id}`} className={`block rounded-xl border-l-4 bg-white p-3 shadow-sm transition hover:shadow-md ${c.border}`} data-testid={`visitor-tile-${v.registration_id}`}>
@@ -35,6 +36,7 @@ function VisitorTile({ v }) {
         {STEPS.map(([k, label]) => <span key={k} title={label} className={`flex h-5 min-w-5 items-center justify-center rounded px-1 text-[10px] font-bold ${v.steps[k] ? 'bg-[#101D36] text-white' : 'bg-[#EEECE6] text-slate-500'}`}>{v.steps[k] ? <Check className="h-3 w-3" /> : label[0]}</span>)}
         {v.prayer && <HandHeart className="ml-auto h-4 w-4 text-[#9A7A2F]" aria-label="Pidió oración" />}
       </div>
+      {!v.mentor_name && <AssignVisitorPanel registrationId={v.registration_id} onDone={onChanged} compact />}
     </Link>
   );
 }
@@ -98,7 +100,7 @@ export default function VisitantesPorDiaPage() {
         {byDay.map(([day, list]) => (
           <section key={day} className="space-y-2">
             <h2 className="text-[16px] font-bold capitalize text-[#101D36]">{fmtDay(day)} · {list.length} {list.length === 1 ? 'visitante' : 'visitantes'}</h2>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{list.map((v) => <VisitorTile key={v.registration_id} v={v} />)}</div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{list.map((v) => <VisitorTile key={v.registration_id} v={v} onChanged={load} />)}</div>
           </section>
         ))}
         <p className="text-xs text-slate-500">Verde: contactado en los últimos 7 días o ya en la Fiesta. Amarillo: recién asignado sin llamar (hasta 3 días), sin repartir (hasta 2 días) o 8 a 14 días sin contacto. Rojo: más tiempo sin seguimiento. MCD: Mi Conexión con Dios · NPT: Nací Para Triunfar.</p>
@@ -112,9 +114,10 @@ export function VisitanteDetallePage() {
   const { API, getAuthHeaders } = useAuth();
   const [v, setV] = useState(null);
   const [error, setError] = useState('');
-  useEffect(() => {
+  const reload = useCallback(() => {
     axios.get(`${API}/api/front-group-health/visitor/${registrationId}`, getAuthHeaders()).then((r) => setV(r.data)).catch((e) => setError(apiErrorMessage(e, 'No se pudo abrir el visitante')));
   }, [API, getAuthHeaders, registrationId]);
+  useEffect(() => { reload(); }, [reload]);
   if (error) return <div className="mx-auto max-w-2xl p-4"><div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div></div>;
   if (!v) return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-[#9A7A2F]" /></div>;
   const when = (x) => (x ? new Date(x).toLocaleString('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
@@ -132,6 +135,7 @@ export function VisitanteDetallePage() {
           <h2 className="font-bold text-[#101D36]">Quién lo atiende</h2>
           <p className="mt-1 text-[15px]">{v.assigned_name ? <><b>{v.assigned_name}</b>{v.assigned_at ? ` · desde ${when(v.assigned_at)}` : ''}</> : 'Todavía nadie (sin repartir)'}</p>
           {v.group_name && <p className="text-sm text-slate-600">Grupo frontal de turno: {v.group_name}</p>}
+          <AssignVisitorPanel registrationId={registrationId} onDone={reload} />
           <p className="text-sm text-slate-600">Estado: {v.status_label}{v.stage?.label ? ` · ${v.stage.label}` : ''}</p>
           <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">{v.steps.map((s) => <div key={s.key} className={`rounded-lg p-2 text-xs ${s.done ? 'bg-[#e8f8eb] text-[#067a19]' : 'bg-[#F8F6F0] text-slate-500'}`}><b className="block">{s.done ? '✓ ' : ''}{s.label}</b>{s.done && <span>{when(s.done_at)}{s.done_by ? ` · ${s.done_by}` : ''}</span>}</div>)}</div>
         </section>
