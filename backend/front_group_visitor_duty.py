@@ -421,6 +421,13 @@ async def duty_inbox(group_id: Optional[str] = None, include_delivered: bool = F
     groups = {gid: await group_card(gid) for gid in group_ids if gid}
     names = await names_by_person((doc.get("followup") or {}).get("assigned_person_id") for doc in docs)
     items = [await visit_item(doc, names, groups) for doc in docs]
+    # Mientras la visita no tiene mentor, su líder o colíder la puede llamar o escribir (teléfono solo para ellos).
+    me = current_user.get("person_id")
+    leads = set(await db.front_group_assignments.distinct("front_group_id", {"person_id": me, "active": True, "role": {"$in": ["leader", "co_leader"]}})) if me else set()
+    for doc, item in zip(docs, items):
+        gid = (doc.get("front_duty") or {}).get("group_id")
+        if not item["assigned_person_id"] and (allowed is None or gid in leads):
+            item["phone"] = (doc.get("contact") or {}).get("phone")
     if not include_delivered:
         items = [item for item in items if not item["stage"]["delivered"]]
     totals = {"total": len(items), "unassigned": sum(1 for item in items if not item["assigned_person_id"]),

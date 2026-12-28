@@ -1134,12 +1134,21 @@ class ContactLogInput(BaseModel):
     template_title: Optional[str] = Field(default=None, max_length=120)
 
 
+async def leads_unassigned_group(doc: dict, current_user: dict) -> bool:
+    """Visita aún sin mentor: el líder o colíder del grupo frontal que la tiene puede llamarla."""
+    gid = (doc.get("front_duty") or {}).get("group_id")
+    me = current_user.get("person_id")
+    if not gid or not me or (doc.get("followup") or {}).get("assigned_person_id"):
+        return False
+    return bool(await db.front_group_assignments.find_one({"front_group_id": gid, "person_id": me, "active": True, "role": {"$in": ["leader", "co_leader"]}}, {"_id": 1}))
+
+
 @admin_router.post("/registrations/{registration_id}/contact-log", response_model=dict)
 async def log_contact(registration_id: str, payload: ContactLogInput, current_user: dict = Depends(get_current_user)):
     """Registro automático al tocar «Llamar» o «WhatsApp» en la app: «Josué llamó a Miguel» con fecha y hora.
     Cuenta como gestión (contacto intentado) para el seguimiento y las estadísticas; si contestó se anota aparte."""
     doc = await load_registration(registration_id)
-    if not (can(current_user, VISITORS_FOLLOWUP_MANAGE) or is_assignee(doc, current_user)):
+    if not (can(current_user, VISITORS_FOLLOWUP_MANAGE) or is_assignee(doc, current_user) or await leads_unassigned_group(doc, current_user)):
         raise HTTPException(status_code=403, detail="Solo quien administra el seguimiento o la persona asignada")
     now = now_utc()
     # El mismo toque repetido en 2 minutos no se cuenta dos veces.

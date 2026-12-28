@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
+import { ContactActions } from '../visitors/ContactActions';
 import { CalendarCheck, Loader2, PartyPopper, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -227,6 +228,7 @@ export function VisitDutyPanel({ groupId }) {
               {item.last_report && <div className="mt-1"><ReportLine report={item.last_report} /></div>}
               {item.routed_by_inviter && item.guard_group_id && item.guard_group_id !== item.duty_group?.front_group_id && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid={`duty-routed-${item.registration_id}`}>Pasó sola a {item.duty_group?.name || 'la red de quien la invitó'}{item.invited_by ? ` (la invitó ${item.invited_by})` : ''}. La de guardia la sigue viendo hasta que le pongan mentor.</p>}
               {item.inviter_unmatched && !item.routed_by_inviter && <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900" data-testid={`duty-unmatched-${item.registration_id}`}>Escribió que la invitó «{item.invited_by}», pero ese nombre no está en la lista. Averigüen de quién es y, si es de otra red, toquen «Pasar a otro grupo frontal».</p>}
+              {!item.assigned_person_id && item.phone && <div className="mt-2" data-testid={`duty-contact-${item.registration_id}`}><p className="mb-1 text-xs text-slate-500">Todavía sin mentor: puedes llamarla tú mientras tanto.</p><ContactActions item={item} /></div>}
               {!item.stage.delivered && <AssignSelect item={item} onAssigned={replace} />}
             </li>
           ))}

@@ -163,7 +163,7 @@ const getNavItems = (user, boardAllowed = false, isActiveMentor = false, hasVisi
         { to: '/como-van-mis-lideres', icon: Gauge, label: '¿Cómo va mi equipo?', testId: 'nav-leaders-tree', section: 'Mi equipo' }] : []),
       { to: '/mis-celulas', icon: HomeIcon, label: 'Mis células', testId: 'nav-my-cells', section: 'Mi equipo' },
       ...(outreach ? [{ to: '/mentoria/visitas', icon: Footprints, label: 'Mis visitas', testId: 'nav-outreach', section: 'Mi equipo' }] : []),
-      ...(hasVisitorAssignments ? [{ to: '/visitantes?tab=seguimiento', icon: UserPlus, label: 'Mis visitantes asignados', testId: 'nav-visitors', section: 'Mi equipo' }] : []),
+      { to: '/visitantes?tab=seguimiento', icon: UserPlus, label: 'Mis visitantes asignados', testId: 'nav-visitors', section: 'Mi equipo' },
       ...(myMinistries.length ? [{ to: '/mis-ministerios', icon: Church, label: 'Mis ministerios', testId: 'nav-my-ministries', section: 'Mi equipo', extraActiveMatch: (path) => path.startsWith('/mi-ministerio/') }] : []),
       ...(myMinistries.some((m) => m.is_leader && /pareja|matrimon/i.test(m.nombre || '')) ? [{ to: '/parejas', icon: Heart, label: 'Todas las parejas', testId: 'nav-couples', section: 'Mi equipo' }] : []),
       ...(isActiveMentor ? [{ to: '/procesos/consolidacion/mi-panel', icon: Activity, label: 'Mis personas en Consolidación', testId: 'nav-mentor-panel', section: 'Mi equipo' }] : []),
