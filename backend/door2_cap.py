@@ -7,7 +7,8 @@ Instrumentos (protocolo oficial, implementación enero 2027):
 - CAP-P2-001 · Hoja semanal de control de guardia: la llena el grupo de guardia.
 - CAP-P2-002 · Fiesta de Bienvenida al Reino: cada red planifica, prepara, desarrolla y controla su
   fiesta. Las tres primeras van supervisadas por la Puerta 2; la coordinadora firma.
-- CAP-P2-003 · Formulario de evaluación: pendiente de recibir el documento.
+- CAP-P2-003 · Formulario de evaluación y supervisión: la coordinadora de la Puerta 2 califica cada fiesta
+  de 1 a 3 (o N/A), con resultado, plan de mejora, recomendación y revisión de la dirección general.
 
 Todo se guarda en el 360 y se califica (porcentaje de lo cumplido); imprimir es solo una copia.
 Pueden administrar: la pastora, la coordinación general (Pamela, directora de CAP) y la coordinadora
@@ -318,6 +319,173 @@ async def approve_party(payload: ApproveInput, current_user: dict = Depends(get_
     return await parties(current_user)
 
 
+# ------------------------------------------------------------------ CAP-P2-003 · evaluación y supervisión
+EVAL_STAGES = ["Primera fiesta de bienvenida", "Segunda fiesta de bienvenida", "Tercera fiesta de bienvenida", "Evaluación adicional"]
+EVAL_SECTIONS = [
+    ("prep", "Preparación y organización", [
+        ("plan", "Planificación anticipada"), ("invites", "Convocatoria y confirmación de invitados"),
+        ("comms", "Comunicación correcta de fecha, hora y lugar"), ("roles", "Distribución de responsabilidades"),
+        ("place", "Preparación del lugar"), ("materials", "Disponibilidad de materiales y cuestionarios"),
+        ("punctual", "Puntualidad y organización")]),
+    ("protocol", "Ejecución del protocolo", [
+        ("welcome", "Recepción cálida y personalizada"), ("ambience", "Ambiente espiritual y familiar"),
+        ("program", "Desarrollo del programa oficial"), ("church", "Claridad en la presentación de la iglesia"),
+        ("vision", "Presentación correcta de la visión y misión"), ("process", "Explicación del proceso de consolidación y discipulado"),
+        ("forms", "Manejo de los cuestionarios oficiales"), ("questions", "Atención a preguntas e inquietudes"),
+        ("time", "Manejo adecuado del tiempo"), ("prayer", "Oración y confraternidad")]),
+    ("team", "Equipo responsable", [
+        ("teamwork", "Trabajo en equipo"), ("team_comms", "Comunicación entre los integrantes"),
+        ("duties", "Cumplimiento de las responsabilidades asignadas"), ("attitude", "Actitud de servicio y sensibilidad espiritual"),
+        ("solve", "Capacidad para resolver situaciones operativas"), ("teachable", "Disposición para recibir orientación y corrección")]),
+    ("followup", "Seguimiento posterior", [
+        ("software", "Registro de la actividad en el software (CAP)"), ("needs", "Identificación de las necesidades particulares"),
+        ("mentors", "Verificación de la asignación de mentores"), ("provisional", "Continuidad del acompañamiento provisional cuando corresponde"),
+        ("pastoral", "Canalización de necesidades de atención pastoral"), ("books", "Control de libros y materiales"),
+        ("report", "Comunicación de resultados a la coordinadora")]),
+]
+RECOMMENDATIONS = {"next": "Continuar con la siguiente etapa de supervisión", "train": "Reforzar la capacitación del equipo",
+                   "extra": "Realizar una evaluación adicional", "regular": "Recomendar autorización para el funcionamiento regular"}
+
+
+def eval_result(scores: dict) -> dict:
+    """3 satisfactorio · 2 en desarrollo · 1 insatisfactorio · N/A no cuenta. Porcentaje = puntos / (3 × criterios que aplican)."""
+    vals = [v for v in scores.values() if v in (1, 2, 3)]
+    if not vals:
+        return {"points": 0, "possible": 0, "percent": None, "classification": None}
+    pct = round(100 * sum(vals) / (3 * len(vals)))
+    label = "Satisfactorio" if pct >= 90 else "En desarrollo" if pct >= 75 else "Requiere acompañamiento"
+    return {"points": sum(vals), "possible": 3 * len(vals), "percent": pct, "classification": label}
+
+
+def clean_scores(scores: dict) -> dict:
+    keys = {k for _, _, items in EVAL_SECTIONS for k, _ in items}
+    out = {}
+    for k, v in (scores or {}).items():
+        if k in keys and (v in (1, 2, 3) or v == "na"):
+            out[k] = v
+    return out
+
+
+class EvaluationInput(BaseModel):
+    evaluation_id: Optional[str] = Field(default=None, max_length=80)
+    group_id: str = Field(..., max_length=80)
+    party_id: Optional[str] = Field(default=None, max_length=80)
+    date: str = Field(..., max_length=10)
+    stage: str = Field(..., max_length=60)
+    invited: Optional[int] = Field(default=None, ge=0, le=500)
+    attended: Optional[int] = Field(default=None, ge=0, le=500)
+    scores: dict = Field(default_factory=dict)
+    strengths: Optional[str] = Field(default=None, max_length=3000)
+    improvements: Optional[str] = Field(default=None, max_length=3000)
+    actions: Optional[str] = Field(default=None, max_length=3000)
+    actions_owner: Optional[str] = Field(default=None, max_length=120)
+    actions_due: Optional[str] = Field(default=None, max_length=10)
+    recommendation: Optional[str] = Field(default=None, max_length=20)
+    # Faltas de integridad doctrinal, confidencialidad, trato respetuoso o continuidad del cuidado: se corrigen siempre.
+    serious_faults: bool = False
+    serious_note: Optional[str] = Field(default=None, max_length=2000)
+    signed_by_red: Optional[str] = Field(default=None, max_length=120)
+    submit: bool = False   # la coordinadora firma y la entrega
+
+
+async def red_leaders(group_id: str) -> str:
+    from front_group_visitor_duty import names_by_person
+    g = await db.front_groups.find_one({"front_group_id": group_id}, {"_id": 0, "primary_leader_person_id": 1, "co_leader_person_id": 1})
+    ids = [x for x in [(g or {}).get("primary_leader_person_id"), (g or {}).get("co_leader_person_id")] if x]
+    names = await names_by_person(ids)
+    return " y ".join(names[x] for x in ids if names.get(x))
+
+
+async def evaluations_view(current_user: dict) -> dict:
+    names = await group_names()
+    coord = await is_coordinator(current_user)
+    mine = await my_groups(current_user)
+    query = {} if coord else {"group_id": {"$in": list(mine)}, "submitted": True}
+    docs = await db.door2_evaluations.find(query, {"_id": 0}).sort("date", -1).to_list(300)
+    history: dict = {}
+    for d in sorted(docs, key=lambda x: x.get("date") or ""):
+        if d.get("submitted"):
+            history.setdefault(d["group_id"], []).append({"stage": d.get("stage"), "date": d.get("date"), "percent": (d.get("result") or {}).get("percent"),
+                                                          "classification": (d.get("result") or {}).get("classification")})
+    items = [{**d, "group_name": names.get(d.get("group_id")) or "Grupo frontal", "history": history.get(d.get("group_id"), [])} for d in docs]
+    return {"items": items, "can_manage": coord, "can_review": is_global_pastoral_authority(current_user) or is_general_coordinator(current_user),
+            "groups": [{"id": k, "name": v} for k, v in sorted(names.items(), key=lambda x: x[1].lower())] if coord else [],
+            "sections": [{"key": k, "title": t, "items": [{"key": a, "label": b} for a, b in items_]} for k, t, items_ in EVAL_SECTIONS],
+            "stages": EVAL_STAGES, "recommendations": [{"key": k, "label": v} for k, v in RECOMMENDATIONS.items()]}
+
+
+@router.get("/evaluations", response_model=dict)
+async def evaluations(current_user: dict = Depends(get_current_user)):
+    return await evaluations_view(current_user)
+
+
+@router.put("/evaluations", response_model=dict)
+async def save_evaluation(payload: EvaluationInput, current_user: dict = Depends(get_current_user)):
+    if not await is_coordinator(current_user):
+        raise HTTPException(status_code=403, detail="La evaluación la hace la coordinadora de la Puerta 2")
+    if payload.stage not in EVAL_STAGES:
+        raise HTTPException(status_code=422, detail="Etapa no válida")
+    if payload.recommendation and payload.recommendation not in RECOMMENDATIONS:
+        raise HTTPException(status_code=422, detail="Recomendación no válida")
+    day = as_date(payload.date)
+    eid = payload.evaluation_id or str(uuid4())
+    existing = await db.door2_evaluations.find_one({"evaluation_id": eid}, {"_id": 0}) if payload.evaluation_id else None
+    if payload.evaluation_id and not existing:
+        raise HTTPException(status_code=404, detail="Evaluación no encontrada")
+    if existing and existing.get("submitted"):
+        raise HTTPException(status_code=409, detail="Esta evaluación ya está firmada")
+    scores = clean_scores(payload.scores)
+    result = eval_result(scores)
+    if payload.recommendation == "regular":
+        # Solo después de tres fiestas supervisadas, con resultado satisfactorio y sin faltas graves pendientes.
+        done = await db.door2_evaluations.count_documents({"group_id": payload.group_id, "submitted": True, "evaluation_id": {"$ne": eid},
+                                                           "stage": {"$in": EVAL_STAGES[:3]}})
+        if done + (1 if payload.stage in EVAL_STAGES[:3] else 0) < 3 or result["classification"] != "Satisfactorio" or payload.serious_faults:
+            raise HTTPException(status_code=422, detail="La autorización regular se recomienda después de tres fiestas supervisadas, con resultado satisfactorio y sin faltas graves pendientes")
+    if payload.submit and not (payload.signed_by_red or "").strip():
+        raise HTTPException(status_code=422, detail="Falta la firma del responsable de la red")
+    fields = {"evaluation_id": eid, "group_id": payload.group_id, "party_id": payload.party_id, "date": day.isoformat(), "stage": payload.stage,
+              "red_responsible": await red_leaders(payload.group_id), "evaluator": current_user.get("nombre"),
+              "invited": payload.invited, "attended": payload.attended, "scores": scores, "result": result,
+              "strengths": (payload.strengths or "").strip() or None, "improvements": (payload.improvements or "").strip() or None,
+              "actions": (payload.actions or "").strip() or None, "actions_owner": (payload.actions_owner or "").strip() or None,
+              "actions_due": payload.actions_due or None, "recommendation": payload.recommendation,
+              "serious_faults": payload.serious_faults, "serious_note": (payload.serious_note or "").strip() or None,
+              "signed_by_red": (payload.signed_by_red or "").strip() or None, "updated_at": now_utc()}
+    if payload.submit:
+        fields.update({"submitted": True, "signed_by_coordinator": current_user.get("nombre"), "submitted_at": now_utc()})
+    await db.door2_evaluations.update_one({"evaluation_id": eid}, {"$set": fields, "$setOnInsert": {"created_at": now_utc()}}, upsert=True)
+    if payload.submit:
+        try:
+            from portal_notifications import notify_persons
+            g = await db.front_groups.find_one({"front_group_id": payload.group_id}, {"_id": 0, "primary_leader_person_id": 1, "co_leader_person_id": 1})
+            leaders = [x for x in [(g or {}).get("primary_leader_person_id"), (g or {}).get("co_leader_person_id")] if x]
+            pct = result["percent"]
+            await notify_persons(leaders, "door2_evaluation", "Evaluación de su fiesta de bienvenida",
+                                 f"La Puerta 2 evaluó su {payload.stage.lower()}: {pct if pct is not None else '—'}% ({result['classification'] or 'sin calificar'}).", link="/puerta-2?tab=evaluacion")
+        except Exception:  # noqa: BLE001
+            pass
+    return await evaluations_view(current_user)
+
+
+class ReviewInput(BaseModel):
+    evaluation_id: str
+    note: Optional[str] = Field(default=None, max_length=1000)
+
+
+@router.post("/evaluations/review", response_model=dict)
+async def review_evaluation(payload: ReviewInput, current_user: dict = Depends(get_current_user)):
+    """Constancia de revisión de la dirección general (pastora o coordinación general)."""
+    if not (is_global_pastoral_authority(current_user) or is_general_coordinator(current_user)):
+        raise HTTPException(status_code=403, detail="La revisa la dirección general")
+    doc = await db.door2_evaluations.find_one({"evaluation_id": payload.evaluation_id}, {"_id": 0, "submitted": 1})
+    if not doc or not doc.get("submitted"):
+        raise HTTPException(status_code=409, detail="Primero la coordinadora firma la evaluación")
+    await db.door2_evaluations.update_one({"evaluation_id": payload.evaluation_id}, {"$set": {
+        "reviewed_by": current_user.get("nombre"), "reviewed_at": now_utc(), "review_note": (payload.note or "").strip() or None}})
+    return await evaluations_view(current_user)
+
+
 # ------------------------------------------------------------------ resumen y calificación por red
 @router.get("/summary", response_model=dict)
 async def summary(current_user: dict = Depends(get_current_user)):
@@ -360,3 +528,5 @@ async def ensure_door2_indexes() -> None:
     await db.door2_guard_sheets.create_index("wednesday", unique=True)
     await db.door2_parties.create_index("party_id", unique=True)
     await db.door2_parties.create_index([("group_id", 1), ("date", 1)])
+    await db.door2_evaluations.create_index("evaluation_id", unique=True)
+    await db.door2_evaluations.create_index([("group_id", 1), ("date", 1)])

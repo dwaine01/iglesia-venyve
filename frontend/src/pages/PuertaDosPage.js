@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarDays, ClipboardCheck, Loader2, PartyPopper, Printer, Trophy } from 'lucide-react';
+import { CalendarDays, ClipboardCheck, ClipboardList, Loader2, PartyPopper, Printer, Trophy } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
@@ -153,6 +153,104 @@ function Parties({ api, headers }) {
   </div>;
 }
 
+/* ------------------------------------------------------------------ CAP-P2-003 · Evaluación y supervisión */
+const SCORE_OPTS = [[3, '3'], [2, '2'], [1, '1'], ['na', 'N/A']];
+const emptyEval = { evaluation_id: null, group_id: '', party_id: null, date: '', stage: '', invited: '', attended: '', scores: {}, strengths: '', improvements: '', actions: '', actions_owner: '', actions_due: '', recommendation: '', serious_faults: false, serious_note: '', signed_by_red: '' };
+function calc(scores) {
+  const vals = Object.values(scores || {}).filter((v) => [1, 2, 3].includes(v));
+  if (!vals.length) return null;
+  const pct = Math.round((100 * vals.reduce((a, b) => a + b, 0)) / (3 * vals.length));
+  return { pct, points: vals.reduce((a, b) => a + b, 0), possible: 3 * vals.length, label: pct >= 90 ? 'Satisfactorio' : pct >= 75 ? 'En desarrollo' : 'Requiere acompañamiento' };
+}
+
+function Evaluations({ api, headers }) {
+  const [data, setData] = useState(null);
+  const [edit, setEdit] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const load = useCallback(() => axios.get(`${api}/api/door2/evaluations`, headers).then((r) => setData(r.data)).catch(() => setData({ items: [], groups: [], sections: [], stages: [], recommendations: [] })), [api, headers]);
+  useEffect(() => { load(); }, [load]);
+  const save = async (submit) => {
+    setSaving(true);
+    try {
+      const body = { ...edit, invited: edit.invited === '' ? null : Number(edit.invited), attended: edit.attended === '' ? null : Number(edit.attended), recommendation: edit.recommendation || null, actions_due: edit.actions_due || null, submit };
+      const { data: d } = await axios.put(`${api}/api/door2/evaluations`, body, headers);
+      setData(d); toast.success(submit ? 'Evaluación firmada y entregada' : 'Evaluación guardada'); setEdit(null);
+    } catch (e) { toast.error(apiErrorMessage(e, 'No se pudo guardar')); } finally { setSaving(false); }
+  };
+  const review = async (ev) => {
+    try { const { data: d } = await axios.post(`${api}/api/door2/evaluations/review`, { evaluation_id: ev.evaluation_id }, headers); setData(d); toast.success('Revisión de la dirección general anotada'); }
+    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo anotar')); }
+  };
+  if (!data) return <Loader2 className="h-6 w-6 animate-spin text-slate-400" />;
+  if (edit) {
+    const locked = Boolean(edit.submitted);
+    const res = calc(edit.scores);
+    const set = (k, v) => setEdit({ ...edit, [k]: v });
+    return <div className="space-y-3">
+      <div className={card}>
+        <p className="text-xs font-semibold uppercase tracking-wide text-[#C8A951]">CAP-P2-003 · Evaluación y supervisión</p>
+        <label className="block text-xs text-slate-600">Red evaluada<select disabled={locked || !data.can_manage} value={edit.group_id} onChange={(e) => set('group_id', e.target.value)} className={input}><option value="">—</option>{data.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}{edit.group_name && !data.groups.length && <option value={edit.group_id}>{edit.group_name}</option>}</select></label>
+        {edit.red_responsible && <p className="text-sm text-slate-600">Responsable de la red: <b>{edit.red_responsible}</b></p>}
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block text-xs text-slate-600">Fecha de la actividad<input disabled={locked} type="date" value={edit.date} onChange={(e) => set('date', e.target.value)} className={input} /></label>
+          <label className="block text-xs text-slate-600">Etapa<select disabled={locked} value={edit.stage} onChange={(e) => set('stage', e.target.value)} className={input}><option value="">—</option>{data.stages.map((st) => <option key={st}>{st}</option>)}</select></label>
+          <label className="block text-xs text-slate-600">Invitados<input disabled={locked} inputMode="numeric" value={edit.invited ?? ''} onChange={(e) => set('invited', e.target.value.replace(/\D/g, ''))} className={input} /></label>
+          <label className="block text-xs text-slate-600">Asistentes<input disabled={locked} inputMode="numeric" value={edit.attended ?? ''} onChange={(e) => set('attended', e.target.value.replace(/\D/g, ''))} className={input} /></label>
+        </div>
+        <p className="text-xs text-slate-500">3 satisfactorio · 2 en desarrollo, requiere mejoras · 1 insatisfactorio, requiere corrección y acompañamiento · N/A no aplica (no cuenta en el porcentaje).</p>
+      </div>
+      {data.sections.map((sec) => <div key={sec.key} className={card}>
+        <p className="font-semibold text-[#101D36]">{sec.title}</p>
+        <ul className="divide-y">{sec.items.map((it) => <li key={it.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span className="text-[15px] text-[#101D36]">{it.label}</span>
+          <div className="flex gap-1">{SCORE_OPTS.map(([v, l]) => <button key={l} type="button" disabled={locked} onClick={() => set('scores', { ...edit.scores, [it.key]: edit.scores[it.key] === v ? undefined : v })}
+            className={`min-h-10 min-w-11 rounded-lg border px-2 text-sm font-semibold ${edit.scores[it.key] === v ? 'border-[#101D36] bg-[#101D36] text-white' : 'border-slate-300 text-slate-700'}`}>{l}</button>)}</div>
+        </li>)}</ul>
+      </div>)}
+      <div className={card}>
+        <p className="font-semibold text-[#101D36]">Resultado</p>
+        {res ? <p className="text-[15px]">{res.points} de {res.possible} puntos · <b className={pctColor(res.pct)}>{res.pct}%</b> · {res.label}</p> : <p className="text-sm text-slate-500">Todavía sin calificar.</p>}
+        <p className="text-xs text-slate-500">Satisfactorio: 90% o más · En desarrollo: de 75% a menos de 90% · Requiere acompañamiento: menos de 75%.</p>
+        <label className="block text-xs text-slate-600">Fortalezas observadas<textarea disabled={locked} rows={2} value={edit.strengths || ''} onChange={(e) => set('strengths', e.target.value)} className={`${input} py-2`} /></label>
+        <label className="block text-xs text-slate-600">Aspectos que requieren mejoramiento<textarea disabled={locked} rows={2} value={edit.improvements || ''} onChange={(e) => set('improvements', e.target.value)} className={`${input} py-2`} /></label>
+        <label className="block text-xs text-slate-600">Plan de mejoramiento: acciones correctivas acordadas<textarea disabled={locked} rows={2} value={edit.actions || ''} onChange={(e) => set('actions', e.target.value)} className={`${input} py-2`} /></label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block text-xs text-slate-600">Responsable<input disabled={locked} value={edit.actions_owner || ''} onChange={(e) => set('actions_owner', e.target.value)} className={input} /></label>
+          <label className="block text-xs text-slate-600">Fecha de cumplimiento<input disabled={locked} type="date" value={edit.actions_due || ''} onChange={(e) => set('actions_due', e.target.value)} className={input} /></label>
+        </div>
+        <label className="flex min-h-11 items-start gap-3 rounded-lg bg-red-50 px-2 py-2"><input type="checkbox" disabled={locked} className="mt-0.5 h-5 w-5" checked={edit.serious_faults} onChange={(e) => set('serious_faults', e.target.checked)} />
+          <span className="text-sm text-[#7a1d1d]">Hubo faltas de integridad doctrinal, confidencialidad, trato respetuoso o continuidad del cuidado de los visitantes. Se corrigen sin importar la puntuación.</span></label>
+        {edit.serious_faults && <textarea disabled={locked} rows={2} placeholder="¿Qué pasó y cómo se corrige?" value={edit.serious_note || ''} onChange={(e) => set('serious_note', e.target.value)} className={`${input} py-2`} />}
+        <label className="block text-xs text-slate-600">Recomendación de la coordinadora<select disabled={locked} value={edit.recommendation || ''} onChange={(e) => set('recommendation', e.target.value)} className={input}><option value="">—</option>{data.recommendations.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>
+        <p className="text-xs text-slate-500">La autorización regular solo se recomienda después de tres fiestas supervisadas, con resultado satisfactorio y las deficiencias corregidas.</p>
+        <label className="block text-xs text-slate-600">Firma del responsable de la red (nombre)<input disabled={locked} value={edit.signed_by_red || ''} onChange={(e) => set('signed_by_red', e.target.value)} className={input} /></label>
+        {locked && <p className="text-sm text-[#067a19]">Firmada por la coordinadora: {edit.signed_by_coordinator}{edit.reviewed_by ? ` · revisada por la dirección general (${edit.reviewed_by}, ${fmt(String(edit.reviewed_at).slice(0, 10))})` : ''}</p>}
+        {edit.history?.length > 0 && <div><p className="text-xs font-semibold text-slate-600">Control acumulativo de la red</p>
+          <ul className="text-sm">{edit.history.map((h) => <li key={`${h.stage}${h.date}`}>{h.stage} · {fmt(h.date)} · {h.percent ?? '—'}% {h.classification ? `(${h.classification})` : ''}</li>)}</ul></div>}
+      </div>
+      <div className="flex flex-wrap gap-2 print:hidden">
+        <button type="button" onClick={() => setEdit(null)} className={`${btn} border`}>Volver</button>
+        {!locked && data.can_manage && <><button type="button" disabled={saving || !edit.group_id || !edit.date || !edit.stage} onClick={() => save(false)} className={`${btn} border border-[#101D36]`}>Guardar</button>
+          <button type="button" disabled={saving || !edit.group_id || !edit.date || !edit.stage} onClick={() => save(true)} className={`${btn} bg-[#067a19] text-white`}>Firmar y entregar</button></>}
+        <button type="button" onClick={() => window.print()} className={`${btn} border`}><Printer className="h-4 w-4" />Imprimir</button>
+      </div>
+      <p className="text-center text-xs italic text-slate-500">«Pero hágase todo decentemente y con orden.» 1 Corintios 14:40</p>
+    </div>;
+  }
+  return <div className="space-y-3">
+    {data.can_manage && <button type="button" onClick={() => setEdit({ ...emptyEval })} className={`${btn} w-full bg-[#101D36] text-white`}><ClipboardList className="h-4 w-4" />Evaluar una fiesta</button>}
+    <ul className="space-y-2">{data.items.map((ev) => <li key={ev.evaluation_id} className={card}>
+      <div className="flex items-start justify-between gap-2"><div>
+        <p className="font-semibold text-[#101D36]">{ev.group_name} · {fmt(ev.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <p className="text-xs text-slate-600">{ev.stage} · {ev.result?.classification || 'sin calificar'} · {ev.submitted ? `firmada${ev.reviewed_by ? ' y revisada' : ''}` : 'en borrador'}{ev.serious_faults ? ' · faltas graves por corregir' : ''}</p></div>
+        <span className={`text-lg font-bold ${pctColor(ev.result?.percent)}`}>{ev.result?.percent ?? '—'}{ev.result?.percent != null ? '%' : ''}</span></div>
+      <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setEdit({ ...emptyEval, ...ev })} className={`${btn} border text-sm`}>Abrir</button>
+        {data.can_review && ev.submitted && !ev.reviewed_by && <button type="button" onClick={() => review(ev)} className={`${btn} bg-[#067a19] text-sm text-white`}>Anotar revisión de la dirección general</button>}</div>
+    </li>)}
+      {!data.items.length && <li className="text-sm text-slate-500">Todavía no hay evaluaciones.</li>}</ul>
+  </div>;
+}
+
 /* ------------------------------------------------------------------ Calificación */
 function Summary({ api, headers }) {
   const [data, setData] = useState(null);
@@ -167,7 +265,7 @@ function Summary({ api, headers }) {
   </div>;
 }
 
-const TABS = [['guardias', 'Guardias', CalendarDays], ['hoja', 'Hoja de guardia', ClipboardCheck], ['fiestas', 'Fiestas', PartyPopper], ['nota', 'Calificación', Trophy]];
+const TABS = [['guardias', 'Guardias', CalendarDays], ['hoja', 'Hoja de guardia', ClipboardCheck], ['fiestas', 'Fiestas', PartyPopper], ['evaluacion', 'Evaluación', ClipboardList], ['nota', 'Calificación', Trophy]];
 
 export default function PuertaDosPage() {
   const { API, getAuthHeaders } = useAuth();
@@ -180,10 +278,11 @@ export default function PuertaDosPage() {
   return <div className="mx-auto max-w-3xl space-y-4 p-4">
     <div className="print:hidden"><p className="text-xs font-semibold uppercase tracking-wide text-[#C8A951]">Puerta 2 · CAP</p>
       <h1 className="text-2xl font-bold text-[#101D36]">Bienvenida y Fiesta de Bienvenida al Reino</h1></div>
-    <div className="grid grid-cols-4 gap-1 rounded-xl bg-[#F1EEE6] p-1 print:hidden">{TABS.map(([k, label, Icon]) => <button key={k} type="button" onClick={() => go(k)} className={`inline-flex min-h-12 items-center justify-center gap-1 rounded-lg text-sm font-semibold ${tab === k ? 'bg-white text-[#101D36] shadow' : 'text-slate-600'}`}><Icon className="h-4 w-4 max-[439px]:hidden" />{label}</button>)}</div>
+    <div className="grid grid-cols-5 gap-1 rounded-xl bg-[#F1EEE6] p-1 print:hidden">{TABS.map(([k, label, Icon]) => <button key={k} type="button" onClick={() => go(k)} className={`inline-flex min-h-12 items-center justify-center gap-1 rounded-lg text-sm font-semibold ${tab === k ? 'bg-white text-[#101D36] shadow' : 'text-slate-600'}`}><Icon className="h-4 w-4 max-[439px]:hidden" />{label}</button>)}</div>
     {tab === 'guardias' && <Calendar api={API} headers={headers} onOpenSheet={(w) => { setWednesday(w); go('hoja'); }} />}
     {tab === 'hoja' && <GuardSheet api={API} headers={headers} wednesday={wednesday} setWednesday={setWednesday} />}
     {tab === 'fiestas' && <Parties api={API} headers={headers} />}
+    {tab === 'evaluacion' && <Evaluations api={API} headers={headers} />}
     {tab === 'nota' && <Summary api={API} headers={headers} />}
   </div>;
 }
