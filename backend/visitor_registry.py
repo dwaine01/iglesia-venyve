@@ -1113,6 +1113,103 @@ async def finish_incomplete(registration_id: str, current_user: dict = Depends(g
     return await followup_reply(registration_id, current_user)
 
 
+# ------------------------------------------------------------------ registros repetidos
+# Solo la pastora (lo hace directo) y Josué (lo pide y la pastora lo confirma).
+DUPLICATE_REQUESTER_EMAILS = {"jtejada01@venyve.com"}
+
+
+def duplicate_role(user: dict) -> Optional[str]:
+    if is_global_pastoral_authority(user):
+        return "direct"
+    if (user.get("email") or "").strip().lower() in DUPLICATE_REQUESTER_EMAILS:
+        return "request"
+    return None
+
+
+class DuplicateInput(BaseModel):
+    keep_registration_id: str = Field(..., max_length=80)
+    note: Optional[str] = Field(default=None, max_length=300)
+
+
+async def apply_duplicate(registration_id: str, keep_id: str, actor_id: str) -> None:
+    await db.visitor_registrations.update_one({"registration_id": registration_id}, {"$set": {
+        "status": "merged", "merged_into": keep_id, "welcome.hidden": True, "merged_by": actor_id, "updated_at": now_utc()}})
+    await audit("registration_merged_duplicate", actor_id, {"registration_id": registration_id, "kept": keep_id})
+
+
+@admin_router.get("/duplicates/permission", response_model=dict)
+async def duplicate_permission(current_user: dict = Depends(get_current_user)):
+    return {"role": duplicate_role(current_user)}
+
+
+@admin_router.post("/registrations/{registration_id}/duplicate", response_model=dict)
+async def mark_duplicate(registration_id: str, payload: DuplicateInput, current_user: dict = Depends(get_current_user)):
+    """La misma visita registrada dos veces: esta se une a la que se queda. No se borra: queda oculta,
+    apuntando a la buena, y auditada. La pastora lo hace directo; Josué lo pide y la pastora confirma."""
+    role = duplicate_role(current_user)
+    if not role:
+        raise HTTPException(status_code=403, detail="Solo la pastora y Josué quitan registros repetidos")
+    if payload.keep_registration_id == registration_id:
+        raise HTTPException(status_code=422, detail="Escoge el otro registro, el que se queda")
+    doc = await load_registration(registration_id)
+    keep = await load_registration(payload.keep_registration_id)
+    if doc.get("status") in ("merged", "discarded"):
+        raise HTTPException(status_code=409, detail="Ese registro ya se quitó")
+    if (doc.get("followup") or {}).get("results"):
+        raise HTTPException(status_code=409, detail="Este registro ya tiene llamadas anotadas; quita el otro y deja este")
+    if role == "direct":
+        await apply_duplicate(registration_id, keep["registration_id"], current_user["user_id"])
+        await db.visitor_duplicate_requests.update_many({"registration_id": registration_id, "status": "pending"}, {"$set": {"status": "confirmed", "decided_at": now_utc()}})
+        return {"ok": True, "done": True}
+    request_id = str(uuid4())
+    await db.visitor_duplicate_requests.update_one({"registration_id": registration_id, "status": "pending"}, {"$setOnInsert": {
+        "request_id": request_id, "registration_id": registration_id, "keep_registration_id": keep["registration_id"], "status": "pending",
+        "requested_by": current_user["user_id"], "requested_by_name": current_user.get("nombre"), "note": payload.note, "created_at": now_utc()}}, upsert=True)
+    await audit("registration_duplicate_requested", current_user["user_id"], {"registration_id": registration_id, "kept": keep["registration_id"]})
+    try:
+        from portal_notifications import notify_persons
+        pastoral = [u["person_id"] for u in await db.users.find({"is_active": {"$ne": False}, "person_id": {"$ne": None}}, {"_id": 0, "person_id": 1, "rol": 1, "role": 1, "access_level": 1}).to_list(5000)
+                    if is_global_pastoral_authority(u)]
+        name = f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip()
+        await notify_persons(pastoral, "visitor_duplicate_request", "Confirmar registro repetido",
+                             f"{current_user.get('nombre') or 'Josué'} pide quitar un registro repetido de {name}. Confírmalo en Visitantes por día.", link="/visitantes-por-dia")
+    except Exception:  # noqa: BLE001
+        logger.exception("No se pudo avisar la solicitud de repetido")
+    return {"ok": True, "done": False, "pending": True}
+
+
+@admin_router.get("/duplicate-requests", response_model=dict)
+async def duplicate_requests(current_user: dict = Depends(get_current_user)):
+    if not duplicate_role(current_user):
+        return {"items": [], "can_confirm": False}
+    items = []
+    async for r in db.visitor_duplicate_requests.find({"status": "pending"}, {"_id": 0}).sort("created_at", -1):
+        doc = await db.visitor_registrations.find_one({"registration_id": r["registration_id"]}, {"_id": 0, "first_name": 1, "last_name": 1, "service": 1, "invited_by": 1})
+        keep = await db.visitor_registrations.find_one({"registration_id": r["keep_registration_id"]}, {"_id": 0, "first_name": 1, "last_name": 1})
+        items.append({**r, "created_at": r["created_at"].isoformat() if hasattr(r.get("created_at"), "isoformat") else r.get("created_at"),
+                      "name": f"{(doc or {}).get('first_name', '')} {(doc or {}).get('last_name', '')}".strip(), "keep_name": f"{(keep or {}).get('first_name', '')} {(keep or {}).get('last_name', '')}".strip(),
+                      "service_date": ((doc or {}).get("service") or {}).get("date")})
+    return {"items": items, "can_confirm": duplicate_role(current_user) == "direct"}
+
+
+class DuplicateDecision(BaseModel):
+    confirm: bool
+
+
+@admin_router.post("/duplicate-requests/{request_id}", response_model=dict)
+async def decide_duplicate(request_id: str, payload: DuplicateDecision, current_user: dict = Depends(get_current_user)):
+    if duplicate_role(current_user) != "direct":
+        raise HTTPException(status_code=403, detail="Solo la pastora confirma")
+    r = await db.visitor_duplicate_requests.find_one({"request_id": request_id, "status": "pending"}, {"_id": 0})
+    if not r:
+        raise HTTPException(status_code=404, detail="Esa solicitud ya no está pendiente")
+    if payload.confirm:
+        await apply_duplicate(r["registration_id"], r["keep_registration_id"], current_user["user_id"])
+    await db.visitor_duplicate_requests.update_one({"request_id": request_id}, {"$set": {
+        "status": "confirmed" if payload.confirm else "rejected", "decided_by": current_user["user_id"], "decided_at": now_utc()}})
+    return {"ok": True}
+
+
 @admin_router.post("/registrations/{registration_id}/discard", response_model=dict)
 @notifies_welcome
 async def discard_registration(registration_id: str, current_user: dict = Depends(get_current_user)):

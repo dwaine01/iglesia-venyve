@@ -5,6 +5,7 @@ import { AlertOctagon, ArrowLeft, CalendarDays, Check, CheckCircle2, HandHeart, 
 
 import { useAuth } from '../context/AuthContext';
 import { AssignVisitorPanel } from '../components/front-groups/AssignVisitorPanel';
+import { DuplicateRequests, DuplicateVisitorButton } from '../components/front-groups/DuplicateVisitor';
 import { apiErrorMessage } from '../lib/apiErrors';
 
 // Estado con ícono y texto (nunca solo color).
@@ -95,6 +96,7 @@ export default function VisitantesPorDiaPage() {
           <div className="rounded-2xl bg-white p-3 shadow-sm"><TriangleAlert className="h-4 w-4 text-[#8a5a00]" /><b className="block text-3xl text-[#101D36]">{c.yellow}</b><span className="text-xs text-slate-600">en atención</span></div>
           <div className="rounded-2xl bg-white p-3 shadow-sm"><AlertOctagon className="h-4 w-4 text-[#b42324]" /><b className="block text-3xl text-[#101D36]">{c.red}</b><span className="text-xs text-slate-600">sin seguimiento</span></div>
         </section>}
+        <DuplicateRequests onChanged={load} />
         {noMentor && <p className="rounded-xl bg-[#fdecec] p-3 text-sm text-[#7f1d1d]">Todas las visitas de los últimos 60 días que todavía no tienen mentor. Se reparten desde Mi inicio del líder del grupo de turno o desde la Puerta 2.</p>}
         {data && !data.items.length && <p className="rounded-2xl bg-white p-4 text-slate-600">{noMentor ? 'Todas las visitas tienen mentor.' : `No hubo visitantes registrados ${from ? `el ${fmtDay(from)}` : 'todavía'}.`}</p>}
         {byDay.map(([day, list]) => (
@@ -136,6 +138,7 @@ export function VisitanteDetallePage() {
           <p className="mt-1 text-[15px]">{v.assigned_name ? <><b>{v.assigned_name}</b>{v.assigned_at ? ` · desde ${when(v.assigned_at)}` : ''}</> : 'Todavía nadie (sin repartir)'}</p>
           {v.group_name && <p className="text-sm text-slate-600">Grupo frontal de turno: {v.group_name}</p>}
           <AssignVisitorPanel registrationId={registrationId} onDone={reload} />
+          <DuplicateVisitorButton registrationId={registrationId} serviceDate={v.service?.date} name={v.name} onDone={(d) => (d?.done ? window.history.back() : reload())} />
           <p className="text-sm text-slate-600">Estado: {v.status_label}{v.stage?.label ? ` · ${v.stage.label}` : ''}</p>
           <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">{v.steps.map((s) => <div key={s.key} className={`rounded-lg p-2 text-xs ${s.done ? 'bg-[#e8f8eb] text-[#067a19]' : 'bg-[#F8F6F0] text-slate-500'}`}><b className="block">{s.done ? '✓ ' : ''}{s.label}</b>{s.done && <span>{when(s.done_at)}{s.done_by ? ` · ${s.done_by}` : ''}</span>}</div>)}</div>
         </section>

@@ -21,7 +21,7 @@ def now_utc() -> datetime:
 def normalize_text(text: Optional[str]) -> str:
     if not text:
         return ""
-    text = text.strip().lower()
+    text = re.sub(r"\s+", " ", text.strip().lower())  # «Cristian  José» = «Cristian José»
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
 
 
