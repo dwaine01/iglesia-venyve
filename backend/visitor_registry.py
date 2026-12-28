@@ -19,6 +19,7 @@ Registro:
   contacto y RESTRINGIDOS (oración, consejería, necesidades) en otra colección.
 - Textos editables (bienvenida, aviso de privacidad versionado, confirmación) y
   la versión del aviso aceptado queda en cada registro. Auditoría de todo."""
+import logging
 import hashlib
 import functools
 import hmac
@@ -32,6 +33,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
 from bson import ObjectId
 from pymongo import ReturnDocument
+
+logger = logging.getLogger(__name__)
 from pymongo.errors import DuplicateKeyError
 
 from access_control import (
@@ -450,6 +453,8 @@ class RegistrationInput(BaseModel):
     needs_note: Optional[str] = Field(default=None, max_length=1500)
     # Única pregunta: «¿Podemos comunicarnos contigo para darte seguimiento?» (opcional).
     consent_followup: Optional[bool] = None
+    # Dijo que no lo llamen, pero pidió oración o consejería: «¿Te llamamos solo para eso?».
+    contact_for_requests: Optional[bool] = None
     # Campo trampa: invisible para personas; si llega con texto, es un robot.
     website: Optional[str] = Field(default=None, max_length=200)
     privacy_version: int = Field(ge=1)
@@ -585,6 +590,36 @@ async def kiosk_inviters(q: str = Query(default="", max_length=60), device: dict
     return {"items": [{"person_id": str(p["_id"]), "name": " ".join(x for x in [p.get("nombre"), p.get("apellido")] if x)} for p in found]}
 
 
+@kiosk_router.get("/address", response_model=dict)
+async def kiosk_address(q: str = Query(default="", max_length=120), device: dict = Depends(kiosk_device)):
+    """Dirección que se va llenando sola (Geoapify; clave GEOAPIFY_API_KEY en el servidor).
+    Sin clave no sugiere nada y la persona la escribe a mano."""
+    import os
+    import httpx
+    key = os.environ.get("GEOAPIFY_API_KEY", "").strip()
+    text = " ".join(q.split())
+    if not key or len(text) < 5:
+        return {"items": [], "enabled": bool(key)}
+    params = {"text": text, "apiKey": key, "filter": "countrycode:us", "bias": "proximity:-82.9988,39.9612",
+              "type": "street", "format": "json", "limit": 5, "lang": "es"}
+    try:
+        async with httpx.AsyncClient(timeout=6) as client:
+            resp = await client.get("https://api.geoapify.com/v1/geocode/autocomplete", params=params)
+        rows = resp.json().get("results") or [] if resp.status_code == 200 else []
+    except Exception:  # noqa: BLE001
+        logger.warning("No se pudo buscar la dirección")
+        rows = []
+    items = []
+    for r in rows:
+        street = " ".join(x for x in [r.get("housenumber"), r.get("street")] if x)
+        if not street:
+            continue
+        items.append({"street": street, "city": r.get("city") or r.get("town") or r.get("village") or "",
+                      "zip": r.get("postcode") or "", "state": r.get("state_code") or "",
+                      "label": r.get("formatted") or street})
+    return {"items": items, "enabled": True}
+
+
 async def resolve_inviter(text: str) -> Optional[dict]:
     """Quien invitó, si es UNA persona clara de Persona 360 (nombre y apellido): su nombre completo."""
     from person_matching import normalize_text
@@ -618,7 +653,7 @@ async def create_registration(payload: RegistrationInput, device: dict = Depends
         return kiosk_reply(existing, True, texts)
     if not payload.privacy_accepted:
         raise HTTPException(status_code=422, detail="Para registrarte necesitamos que aceptes el aviso de privacidad")
-    if payload.consent_followup and not (normalize_phone_digits(payload.phone) or (payload.email or "").strip()):
+    if (payload.consent_followup or payload.contact_for_requests) and not (normalize_phone_digits(payload.phone) or (payload.email or "").strip()):
         raise HTTPException(status_code=422, detail="Para darte seguimiento necesitamos tu teléfono o tu correo")
     # Límite de frecuencia: por tableta y por conexión (las 4 tabletas comparten el internet de la iglesia).
     await rate_limit(f"tablet:{device['name']}:{device['ip']}", 12)
@@ -810,7 +845,8 @@ async def registration_fields(payload: "RegistrationInput", device: dict, servic
     now = now_utc()
     requests = [item for item in payload.requests if item in REQUEST_KEYS]
     # Solo un «No» explícito (o «prefiero no recibir seguimiento») lo saca del seguimiento.
-    wants_followup = payload.consent_followup is not False and "no_followup" not in requests
+    only_requests = payload.consent_followup is False and payload.contact_for_requests is True
+    wants_followup = (payload.consent_followup is not False or only_requests) and "no_followup" not in requests
     fields = {
         "device_id": device["device_id"], "device_name": device["name"], "service": service, "name_key": name_key,
         "person_id": match["person_id"], "match_status": match["match_status"], "possible_person_ids": match["candidates"] if match["match_status"] == "possible" else [],
@@ -840,7 +876,7 @@ async def registration_fields(payload: "RegistrationInput", device: dict, servic
         "family": [{"name": item.name.strip(), "relation": item.relation, "is_minor": item.is_minor} for item in payload.family],
         "requests": requests, "has_restricted": bool(payload.prayer_request or payload.counseling_note or payload.needs_note),
         # Bienvenida: por decisión de la iglesia, todo registrado entra a la lista (el operador puede quitarlo).
-        "consents": {"followup": payload.consent_followup},
+        "consents": {"followup": payload.consent_followup, "only_for_requests": only_requests},
         "privacy": {"version": payload.privacy_version, "accepted_at": now},
         "followup": {"status": "pending" if wants_followup else "not_requested", "assigned_person_id": None, "results": []},
         "test_data": False, "started_at": payload.started_at,

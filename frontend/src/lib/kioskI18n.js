@@ -55,7 +55,7 @@ const es = {
   counselingTell: 'Cuéntanos brevemente', counselingOnly: 'Solo lo verá el equipo pastoral.', needsWhat: '¿Qué otra ayuda necesitas?', confidential: 'Confidencial.',
   // Apoyo y cierre
   givingTitle: 'Apoyo', giving: 'Quiero información para ofrendar o donar mensualmente', givingNote: 'No pedimos datos de pago. La encargada de finanzas te dará la información.',
-  closeTitle: '¿Podemos comunicarnos contigo para darte seguimiento?', needContact: 'Para darte seguimiento necesitamos tu teléfono o tu correo.', addContact: 'Escribir mi teléfono o correo',
+  closeTitle: '¿Te podemos llamar o escribir?', closeHint: 'Queremos acompañarte y estar contigo en cada paso. Alguien de la iglesia te llamará con cariño.', contactYes: 'Sí, pueden llamarme o escribirme', contactNo: 'No, por ahora no', contactForRequests: (kind) => (kind === 'prayer' ? 'Pediste oración. ¿Te llamamos solo para eso?' : 'Pediste consejería. ¿Te llamamos solo para eso?'), needContact: 'Para llamarte o escribirte necesitamos tu teléfono o tu correo.', addContact: 'Escribir mi teléfono o correo',
 };
 
 const en = {
@@ -102,7 +102,7 @@ const en = {
   notesTitle: 'Tell us a little more', notesHint: 'It is confidential.', prayerWhy: 'What would you like us to pray for?', prayerOnly: 'Only the prayer team will see it.',
   counselingTell: 'Tell us briefly', counselingOnly: 'Only the pastoral team will see it.', needsWhat: 'What other help do you need?', confidential: 'Confidential.',
   givingTitle: 'Giving', giving: 'I would like information to give or donate monthly', givingNote: 'We do not ask for payment information. The finance coordinator will give you the information.',
-  closeTitle: 'May we contact you to follow up?', needContact: 'To follow up with you we need your phone or your email.', addContact: 'Write my phone or email',
+  closeTitle: 'May we call or text you?', closeHint: 'We want to walk with you every step of the way. Someone from the church will reach out with care.', contactYes: 'Yes, you can call or text me', contactNo: 'Not for now', contactForRequests: (kind) => (kind === 'prayer' ? 'You asked for prayer. May we call you just for that?' : 'You asked for counseling. May we call you just for that?'), needContact: 'To call or text you we need your phone or your email.', addContact: 'Write my phone or email',
 };
 
 export const KIOSK_TEXT = { es, en };

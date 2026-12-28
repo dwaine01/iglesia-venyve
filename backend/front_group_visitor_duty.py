@@ -558,7 +558,8 @@ async def duty_assign(registration_id: str, payload: DutyAssign, current_user: d
         await db.visitor_registrations.update_one({"registration_id": registration_id}, {"$set": {
             "front_duty.group_id": payload.group_id, "front_duty.how": "manual", "front_duty.moved_by_user_id": current_user["user_id"], "front_duty.moved_at": now,
             "front_duty.moved_from_group_id": group_id,
-            "followup.assigned_person_id": None, "followup.status": "pending"}})
+            # Si la persona pidió no recibir seguimiento, sigue así aunque cambie de grupo.
+            "followup.assigned_person_id": None, "followup.status": "not_requested" if (doc.get("followup") or {}).get("status") == "not_requested" else "pending"}})
         await audit("front_duty_moved", current_user["user_id"], {"registration_id": registration_id, "front_group_id": payload.group_id, "from_group_id": group_id})
         try:
             from portal_notifications import notify_persons
@@ -608,3 +609,7 @@ async def duty_assign(registration_id: str, payload: DutyAssign, current_user: d
 
 async def ensure_front_group_duty_indexes() -> None:
     await db.visitor_registrations.create_index([("front_duty.group_id", 1), ("created_at", -1)])
+    # Quien pidió no recibir seguimiento y perdió la pausa al pasar de grupo (error ya corregido): se la devuelve.
+    await db.visitor_registrations.update_many(
+        {"requests": "no_followup", "followup.status": "pending", "followup.assigned_person_id": None, "front_duty.how": "manual"},
+        {"$set": {"followup.status": "not_requested"}})

@@ -44,7 +44,7 @@ const PRAYER = ['prayer_me', 'prayer_family', 'call_prayer'];
 // Formulario ÚNICO (los 3 papeles + el digital), un tema por paso. «Cuéntanos más» solo aparece
 // si eligió oración, consejería u otra ayuda (así ninguna pantalla necesita desplazarse).
 const needsNotes = (requests) => requests.some((item) => PRAYER.includes(item) || item.startsWith('counseling') || ['support_child', 'other_help'].includes(item));
-const stepOrder = (form) => ['nombre', 'contacto', 'vives', 'visita', 'fe', 'familia', 'servir', 'ayuda', ...(needsNotes(form.requests) ? ['notas'] : []), 'apoyo', 'cierre'];
+const stepOrder = (form) => ['nombre', 'contacto', 'vives', 'visita', 'fe', 'familia', 'servir', 'ayuda', ...(needsNotes(form.requests) ? ['notas'] : []), 'cierre'];
 
 const emptyForm = () => ({
   idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/[^a-zA-Z0-9-]/g, '') + Date.now().toString(36),
@@ -52,7 +52,7 @@ const emptyForm = () => ({
   zip_code: '', birth: { day: '', month: '', year: '' }, sex: null, new_in_area: null, first_visit: null, invited_by: '', invited_by_person_id: null, how_heard: '',
   faith_christian: null, accept_jesus: null, reconcile: false, faith_info: false, other_church: null, other_church_name: '', other_church_pastor: '',
   marital_status: null, spouse_name: '', has_children: null, children: [], companions: '', kids_ministry: false, requests: [], giving_info: false,
-  prayer_request: '', counseling_note: '', needs_note: '', consent_followup: null, website: '',
+  prayer_request: '', counseling_note: '', needs_note: '', consent_followup: null, contact_for_requests: null, website: '',
 });
 
 // Nombre automático de esta tableta, solo para saber de cuál vino cada registro.
@@ -140,6 +140,26 @@ const useInputStyle = () => inputStyleFor(useSizes());
 function Field({ label, value, onChange, type = 'text', placeholder, testId, autoComplete = 'off', inputMode }) {
   const inputStyle = useInputStyle();
   return <label style={{ display: 'block' }}><Label>{label}</Label><input type={type} inputMode={inputMode} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete={autoComplete} style={inputStyle} data-testid={testId} /></label>;
+}
+/** Calle y número: mientras escribe salen direcciones; toca la suya y se llenan ciudad y código postal. */
+function AddressField({ t, value, params, onChange, onPick }) {
+  const z = useSizes();
+  const [items, setItems] = useState([]);
+  const [picked, setPicked] = useState(false);
+  const q = value.trim();
+  useEffect(() => {
+    if (picked || q.length < 5) { setItems([]); return undefined; }
+    const timer = setTimeout(() => {
+      axios.get(`${API}/api/kiosk/address`, { params: { ...params, q }, timeout: 8000 }).then((r) => setItems(r.data.items || [])).catch(() => setItems([]));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [q, picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div>
+    <Field label={t.street} value={value} onChange={(text) => { setPicked(false); onChange(text); }} testId="kiosk-address" />
+    {items.length > 0 && <div style={{ marginTop: 6, border: '1px solid #CBD5E1', borderRadius: 12, overflow: 'hidden', background: '#fff' }} data-testid="kiosk-address-list">
+      {items.map((item) => <button key={item.label} type="button" onClick={() => { setPicked(true); onPick(item); setItems([]); }} style={{ display: 'block', width: '100%', textAlign: 'left', padding: `${Math.round(z.inputFont * 0.6)}px ${Math.round(z.inputFont * 0.8)}px`, fontSize: z.inputFont, color: '#101D36', background: 'transparent', border: 0, borderBottom: '1px solid #E2E8F0' }}>{item.label}</button>)}
+    </div>}
+  </div>;
 }
 /** «¿Quién te invitó?»: escribe y sale la lista de la gente de las redes; si no aparece, se queda lo escrito. */
 function InviterField({ t, value, personId, params, onChange, onPick }) {
@@ -448,7 +468,10 @@ export default function KioskPage() {
   const order = stepOrder(form);
   const stepKey = order[Math.min(step, order.length - 1)];
   // Obligatorio: nombre y apellido, y un medio de contacto solo si aceptó el seguimiento.
-  const missingContact = form.consent_followup === true && !phoneDigits(form.phone) && !form.email.trim();
+  // Pidió oración o consejería: si dice que no lo llamen, se le pregunta si lo llaman solo para eso.
+  const helpAsked = form.requests.some((item) => item.startsWith('prayer') || item === 'call_prayer') ? 'prayer' : form.requests.some((item) => item.startsWith('counseling')) ? 'counseling' : null;
+  const wantsContact = form.consent_followup === true || (form.consent_followup === false && form.contact_for_requests === true);
+  const missingContact = wantsContact && !phoneDigits(form.phone) && !form.email.trim();
   const canNext = () => (stepKey === 'nombre' ? form.first_name.trim() && form.last_name.trim() : true);
   const serviceLabel = config ? (lang === 'en' ? t.services[config.service.kind] || config.service.label : config.service.label) : '';
   // «Español | English» en la barra: cambia el idioma en cualquier paso sin perder lo escrito.
@@ -623,17 +646,10 @@ export default function KioskPage() {
     ? <div style={{ display: 'flex', alignItems: 'flex-start', margin: `0 -${half}px` }}><div style={{ width: '50%', padding: `0 ${half}px`, boxSizing: 'border-box' }}>{left}</div><div style={{ width: '50%', padding: `0 ${half}px`, boxSizing: 'border-box' }}>{right}</div></div>
     : <div>{left}{right}</div>);
   const lineInput = (props) => <input autoComplete="off" {...props} style={{ ...inputStyle, ...(props.style || {}) }} />;
-  const inlinePair = (first, second) => (
-    <div style={{ display: 'flex', margin: `${Math.round(z.chip)}px -${Math.round(z.chip / 2)}px 0` }}>
-      <div style={{ flex: '1 1 0', minWidth: 0, padding: `0 ${Math.round(z.chip / 2)}px` }}>{first}</div>
-      {second && <div style={{ flex: '1 1 0', minWidth: 0, padding: `0 ${Math.round(z.chip / 2)}px` }}>{second}</div>}
-    </div>
-  );
   const body = {
     nombre: <Section testId="kiosk-step-nombre">{title(t.nameTitle)}
       <Field label={t.firstName} value={form.first_name} onChange={(value) => set('first_name', value)} testId="kiosk-first-name" />
       <Field label={t.lastName} value={form.last_name} onChange={(value) => set('last_name', value)} testId="kiosk-last-name" />
-      <Field label={t.preferred} value={form.preferred_name} onChange={(value) => set('preferred_name', value)} placeholder={t.preferredHint} testId="kiosk-preferred" />
       <div><Label>{t.sex}</Label><Chips options={[['female', t.female], ['male', t.male]]} value={form.sex} onChange={(value) => set('sex', value)} testId="kiosk-sex" /></div>
       <Wide><p style={{ margin: 0, fontSize: z.hint, color: C.muted, display: 'flex', alignItems: 'center', lineHeight: 1.35 }}><Lock size={Math.round(z.hint * 1.1)} color={C.goldDark} aria-hidden style={{ flex: '0 0 auto', marginRight: 10 }} />{t.careNote}</p></Wide>
       {/* Campo trampa: invisible para personas; los robots lo llenan. */}
@@ -644,7 +660,8 @@ export default function KioskPage() {
       <Field label={t.email} type="email" inputMode="email" value={form.email} onChange={(value) => set('email', value)} testId="kiosk-email" />
       <Wide><Label>{t.methodsLabel}</Label><CheckChips cols={z.landscape ? 4 : 2} options={pairs(CONTACT, t.methods)} value={form.contact_methods} onChange={(value) => set('contact_methods', value)} testId="kiosk-contact-methods" /></Wide></Section>,
     vives: <Section testId="kiosk-step-vives">{title(t.homeTitle)}
-      <Wide><Field label={t.street} value={form.address} onChange={(value) => set('address', value)} testId="kiosk-address" /></Wide>
+      <Wide><AddressField t={t} value={form.address} params={linkParams} onChange={(value) => set('address', value)}
+        onPick={(item) => setForm((current) => ({ ...current, address: item.street, city: item.city || current.city, zip_code: item.zip || current.zip_code }))} /></Wide>
       <Field label={t.city} value={form.city} onChange={(value) => set('city', value)} testId="kiosk-city" />
       <label style={{ display: 'block' }}><Label>{t.zip}</Label>{lineInput({ inputMode: 'numeric', value: form.zip_code, onChange: (event) => set('zip_code', event.target.value.replace(/[^0-9-]/g, '').slice(0, 10)), 'data-testid': 'kiosk-zip' })}</label>
       <div><Label>{t.newInArea}</Label><YesNo t={t} value={form.new_in_area} onChange={(value) => set('new_in_area', value)} testId="kiosk-new-in-area" /></div>
@@ -662,10 +679,9 @@ export default function KioskPage() {
         onChange={(value) => setForm((current) => ({ ...current, reconcile: value.includes('reconcile'), faith_info: value.includes('faith_info') }))} testId="kiosk-faith" /></Wide>
       <Wide><Label>{t.otherChurch}</Label>
         <div style={{ maxWidth: z.landscape ? '50%' : '100%' }}><YesNo t={t} value={form.other_church} onChange={(value) => set('other_church', value)} testId="kiosk-other-church" /></div>
-        {form.other_church && inlinePair(
-          lineInput({ value: form.other_church_name, onChange: (event) => set('other_church_name', event.target.value), placeholder: t.churchName, 'aria-label': t.churchName, 'data-testid': 'kiosk-other-church-name' }),
-          lineInput({ value: form.other_church_pastor, onChange: (event) => set('other_church_pastor', event.target.value), placeholder: t.pastorName, 'aria-label': t.pastorName, 'data-testid': 'kiosk-other-church-pastor' }),
-        )}</Wide></Section>,
+        {form.other_church && <div style={{ maxWidth: z.landscape ? '50%' : '100%', marginTop: 8 }}>
+          {lineInput({ value: form.other_church_name, onChange: (event) => set('other_church_name', event.target.value), placeholder: t.churchName, 'aria-label': t.churchName, 'data-testid': 'kiosk-other-church-name' })}
+        </div>}</Wide></Section>,
     familia: <Section testId="kiosk-step-familia">{title(t.familyTitle)}
       <div><Label>{t.marital}</Label><Chips options={pairs(MARITAL, t.maritalOptions)} value={form.marital_status} onChange={(value) => set('marital_status', value)} testId="kiosk-marital" /></div>
       {form.marital_status === 'married' && <label style={{ display: 'block' }}><Label>{t.spouse}</Label>{lineInput({ value: form.spouse_name, onChange: (event) => set('spouse_name', event.target.value), 'aria-label': t.spouse, 'data-testid': 'kiosk-spouse' })}</label>}
@@ -696,7 +712,6 @@ export default function KioskPage() {
       <div style={{ marginTop: z.space }} data-testid="kiosk-requests-help">
         {columns(rows(HELP_KEYS.slice(0, z.landscape ? 3 : 5)), <>{z.landscape && rows(HELP_KEYS.slice(3))}</>)}
         <div style={{ marginTop: Math.round(z.space * 0.6), paddingTop: Math.round(z.space * 0.6), borderTop: `2px solid ${C.line}` }}>
-          <CheckRow on={form.requests.includes('no_followup')} label={t.requests.no_followup} onClick={() => toggleRequest('no_followup')} testId="kiosk-requests-no_followup" />
         </div>
       </div></div>,
     notas: <Section testId="kiosk-step-notas">{title(t.notesTitle, t.notesHint)}
@@ -707,7 +722,12 @@ export default function KioskPage() {
       <Wide><CheckChips options={[['giving', t.giving]]} value={form.giving_info ? ['giving'] : []} onChange={(value) => set('giving_info', value.includes('giving'))} testId="kiosk-giving" /></Wide>
       <Wide><p style={{ margin: 0, fontSize: z.text, color: C.muted, lineHeight: 1.4 }}>{t.givingNote}</p></Wide></Section>,
     cierre: <Section testId="kiosk-step-cierre">{title(t.closeTitle)}
-      <Wide><div style={{ maxWidth: z.landscape ? '50%' : '100%' }}><YesNo t={t} value={form.consent_followup} onChange={(value) => set('consent_followup', value)} testId="kiosk-consent-followup" /></div></Wide>
+      <Wide><p style={{ margin: 0, fontSize: z.text, color: C.muted, lineHeight: 1.4 }}>{t.closeHint}</p></Wide>
+      <Wide><div style={{ maxWidth: z.landscape ? '70%' : '100%' }}><Chips options={[[true, t.contactYes], [false, t.contactNo]]} value={form.consent_followup} onChange={(value) => setForm((current) => ({ ...current, consent_followup: value, contact_for_requests: null }))} testId="kiosk-consent-followup" /></div></Wide>
+      {form.consent_followup === false && helpAsked && (
+        <Wide><div data-testid="kiosk-contact-for-requests"><Label>{t.contactForRequests(helpAsked)}</Label>
+          <div style={{ maxWidth: z.landscape ? '50%' : '100%' }}><YesNo t={t} value={form.contact_for_requests} onChange={(value) => set('contact_for_requests', value)} testId="kiosk-contact-for-requests-yesno" /></div></div></Wide>
+      )}
       {missingContact && (
         <Wide><div data-testid="kiosk-need-contact">
           <p style={{ margin: `0 0 ${z.chip}px`, fontSize: z.text, color: C.goldDark, fontWeight: 700, lineHeight: 1.35 }}>{t.needContact}</p>
