@@ -11,7 +11,7 @@ const norm = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').t
 
 /** «Asignar mentor o grupo frontal»: para la pastora, la coordinación y la Puerta 2.
  *  A una persona (mentor o integrante de cualquier grupo) o a un grupo frontal entero, que la reparte su líder. */
-export function AssignVisitorPanel({ registrationId, onDone, compact = false }) {
+export function AssignVisitorPanel({ registrationId, onDone, compact = false, assignedName = null }) {
   const { API, getAuthHeaders } = useAuth();
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(false);
@@ -32,13 +32,13 @@ export function AssignVisitorPanel({ registrationId, onDone, compact = false }) 
       toast.success(`Visita entregada a ${label}`); setOpen(false); cache = null; onDone?.();
     } catch (e) { toast.error(apiErrorMessage(e, 'No se pudo asignar')); } finally { setSaving(false); }
   };
-  if (!open) return <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(true); }} className={`inline-flex items-center justify-center gap-1 rounded-lg border-2 border-[#C8A951] bg-[#FFFDF7] font-semibold text-[#7A5F22] ${compact ? 'mt-2 min-h-9 w-full text-xs' : 'mt-3 min-h-12 w-full text-[15px]'}`} data-testid={`assign-visitor-${registrationId}`}><UserCheck className="h-4 w-4" />Asignar mentor o grupo frontal</button>;
+  if (!open) return <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(true); }} className={`inline-flex items-center justify-center gap-1 rounded-lg border-2 border-[#C8A951] bg-[#FFFDF7] font-semibold text-[#7A5F22] ${compact ? 'mt-2 min-h-9 w-full text-xs' : 'mt-3 min-h-12 w-full text-[15px]'}`} data-testid={`assign-visitor-${registrationId}`}><UserCheck className="h-4 w-4" />{assignedName ? 'Cambiar mentor o grupo frontal' : 'Asignar mentor o grupo frontal'}</button>;
   const people = data.people.filter((p) => !q || norm(p.name).includes(norm(q)) || norm(p.group_name).includes(norm(q)));
   const groups = data.groups.filter((g) => !q || norm(g.name).includes(norm(q)));
   return <div className="mt-3 space-y-2 rounded-xl border border-[#E8D9A8] bg-[#FFFDF7] p-2" onClick={(e) => e.preventDefault()} role="presentation">
     <div className="grid grid-cols-2 gap-1 rounded-lg bg-white p-1">
-      <button type="button" onClick={() => setMode('person')} className={`min-h-10 rounded-md text-sm font-semibold ${mode === 'person' ? 'bg-[#101D36] text-white' : 'text-slate-600'}`}><UserCheck className="mr-1 inline h-4 w-4" />A una persona</button>
-      <button type="button" onClick={() => setMode('group')} className={`min-h-10 rounded-md text-sm font-semibold ${mode === 'group' ? 'bg-[#101D36] text-white' : 'text-slate-600'}`}><Users className="mr-1 inline h-4 w-4" />A un grupo frontal</button>
+      <button type="button" onClick={() => setMode('person')} className={`min-h-10 rounded-md text-sm font-semibold ${mode === 'person' ? 'bg-[#101D36] text-white' : 'text-slate-600'}`}><UserCheck className="mr-1 inline h-4 w-4" />{assignedName ? 'Otro mentor' : 'A una persona'}</button>
+      <button type="button" onClick={() => setMode('group')} className={`min-h-10 rounded-md text-sm font-semibold ${mode === 'group' ? 'bg-[#101D36] text-white' : 'text-slate-600'}`}><Users className="mr-1 inline h-4 w-4" />{assignedName ? 'Otro grupo frontal' : 'A un grupo frontal'}</button>
     </div>
     <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={mode === 'person' ? 'Buscar por nombre o grupo' : 'Buscar grupo frontal'} className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base" />
     <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border bg-white">

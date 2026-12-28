@@ -48,7 +48,7 @@ const es = {
   requests: {
     prayer_me: 'Quiero oración por mí', prayer_family: 'Quiero oración por mi familia', call_prayer: 'Llámenme para orar', visit: 'Me gustaría que me visiten', info: 'Quiero saber más de esta iglesia',
     counseling_personal: 'Consejería personal', counseling_marriage: 'Consejería matrimonial', counseling_family: 'Consejería familiar', support_child: 'Apoyo para un hijo o familiar', other_help: 'Otra ayuda',
-    membership: 'Me gustaría pertenecer a la iglesia', serve: 'Quiero servir en la iglesia', home_service: 'Me gustaría un culto en mi casa', no_followup: 'Prefiero no recibir seguimiento por ahora',
+    membership: 'Me gustaría pertenecer a la iglesia', serve: 'Quiero servir en la iglesia', home_service: 'Me gustaría una reunión de oración en mi casa', no_followup: 'Prefiero no recibir seguimiento por ahora',
   },
   // Notas
   notesTitle: 'Cuéntanos un poco más', notesHint: 'Es confidencial.', prayerWhy: '¿Por qué quieres que oremos?', prayerOnly: 'Solo lo verá el equipo de oración.',
@@ -97,7 +97,7 @@ const en = {
   requests: {
     prayer_me: 'I would like prayer for me', prayer_family: 'I would like prayer for my family', call_prayer: 'Call me to pray', visit: 'I would like a visit', info: 'I want to know more about this church',
     counseling_personal: 'Personal counseling', counseling_marriage: 'Marriage counseling', counseling_family: 'Family counseling', support_child: 'Support for a child or relative', other_help: 'Other help',
-    membership: 'I would like to belong to the church', serve: 'I want to serve in the church', home_service: 'I would like a service in my home', no_followup: 'I prefer not to receive follow-up for now',
+    membership: 'I would like to belong to the church', serve: 'I want to serve in the church', home_service: 'I would like a prayer meeting in my home', no_followup: 'I prefer not to receive follow-up for now',
   },
   notesTitle: 'Tell us a little more', notesHint: 'It is confidential.', prayerWhy: 'What would you like us to pray for?', prayerOnly: 'Only the prayer team will see it.',
   counselingTell: 'Tell us briefly', counselingOnly: 'Only the pastoral team will see it.', needsWhat: 'What other help do you need?', confidential: 'Confidential.',

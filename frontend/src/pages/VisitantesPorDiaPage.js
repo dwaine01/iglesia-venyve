@@ -137,7 +137,8 @@ export function VisitanteDetallePage() {
           <h2 className="font-bold text-[#101D36]">Quién lo atiende</h2>
           <p className="mt-1 text-[15px]">{v.assigned_name ? <><b>{v.assigned_name}</b>{v.assigned_at ? ` · desde ${when(v.assigned_at)}` : ''}</> : 'Todavía nadie (sin repartir)'}</p>
           {v.group_name && <p className="text-sm text-slate-600">Grupo frontal de turno: {v.group_name}</p>}
-          <AssignVisitorPanel registrationId={registrationId} onDone={reload} />
+          {v.assigned_name && <p className="mt-2 text-xs text-slate-500">Si con {v.assigned_name.split(' ')[0]} no se logró el contacto, la Puerta 2 puede cambiarlo.</p>}
+          <AssignVisitorPanel registrationId={registrationId} onDone={reload} assignedName={v.assigned_name || null} />
           <DuplicateVisitorButton registrationId={registrationId} serviceDate={v.service?.date} name={v.name} onDone={(d) => (d?.done ? window.history.back() : reload())} />
           <p className="text-sm text-slate-600">Estado: {v.status_label}{v.stage?.label ? ` · ${v.stage.label}` : ''}</p>
           <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">{v.steps.map((s) => <div key={s.key} className={`rounded-lg p-2 text-xs ${s.done ? 'bg-[#e8f8eb] text-[#067a19]' : 'bg-[#F8F6F0] text-slate-500'}`}><b className="block">{s.done ? '✓ ' : ''}{s.label}</b>{s.done && <span>{when(s.done_at)}{s.done_by ? ` · ${s.done_by}` : ''}</span>}</div>)}</div>
