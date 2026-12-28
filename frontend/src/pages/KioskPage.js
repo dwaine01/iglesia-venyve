@@ -49,7 +49,7 @@ const stepOrder = (form) => ['nombre', 'contacto', 'vives', 'visita', 'fe', 'fam
 const emptyForm = () => ({
   idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/[^a-zA-Z0-9-]/g, '') + Date.now().toString(36),
   started_at: new Date().toISOString(), privacy_accepted: false, first_name: '', last_name: '', preferred_name: '', phone: '', email: '', contact_methods: [], city: '', address: '',
-  zip_code: '', birth: { day: '', month: '', year: '' }, sex: null, new_in_area: null, first_visit: null, invited_by: '', how_heard: '',
+  zip_code: '', birth: { day: '', month: '', year: '' }, sex: null, new_in_area: null, first_visit: null, invited_by: '', invited_by_person_id: null, how_heard: '',
   faith_christian: null, accept_jesus: null, reconcile: false, faith_info: false, other_church: null, other_church_name: '', other_church_pastor: '',
   marital_status: null, spouse_name: '', has_children: null, children: [], companions: '', kids_ministry: false, requests: [], giving_info: false,
   prayer_request: '', counseling_note: '', needs_note: '', consent_followup: null, website: '',
@@ -140,6 +140,26 @@ const useInputStyle = () => inputStyleFor(useSizes());
 function Field({ label, value, onChange, type = 'text', placeholder, testId, autoComplete = 'off', inputMode }) {
   const inputStyle = useInputStyle();
   return <label style={{ display: 'block' }}><Label>{label}</Label><input type={type} inputMode={inputMode} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete={autoComplete} style={inputStyle} data-testid={testId} /></label>;
+}
+/** «¿Quién te invitó?»: escribe y sale la lista de la gente de las redes; si no aparece, se queda lo escrito. */
+function InviterField({ t, value, personId, params, onChange, onPick }) {
+  const z = useSizes();
+  const [items, setItems] = useState([]);
+  const q = value.trim();
+  useEffect(() => {
+    if (personId || q.replace(/\s/g, '').length < 3) { setItems([]); return undefined; }
+    const timer = setTimeout(() => {
+      axios.get(`${API}/api/kiosk/inviters`, { params: { ...params, q }, timeout: 8000 }).then((r) => setItems(r.data.items || [])).catch(() => setItems([]));
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [q, personId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div>
+    <Field label={t.invitedBy} value={value} onChange={onChange} placeholder={t.invitedHint} testId="kiosk-invited-by" />
+    {items.length > 0 && <div style={{ marginTop: 6, border: '1px solid #CBD5E1', borderRadius: 12, overflow: 'hidden', background: '#fff' }} data-testid="kiosk-inviter-list">
+      {items.map((item) => <button key={item.person_id} type="button" onClick={() => { onPick(item); setItems([]); }} style={{ display: 'block', width: '100%', textAlign: 'left', padding: `${Math.round(z.inputFont * 0.6)}px ${Math.round(z.inputFont * 0.8)}px`, fontSize: z.inputFont, fontWeight: 600, color: '#101D36', background: 'transparent', border: 0, borderBottom: '1px solid #E2E8F0' }}>{item.name}</button>)}
+    </div>}
+    {q && !personId && <Hint style={{ marginTop: 6 }}>{t.invitedNotListed}</Hint>}
+  </div>;
 }
 function Area({ label, value, onChange, testId, hint }) {
   const z = useSizes(); const inputStyle = useInputStyle();
@@ -631,7 +651,9 @@ export default function KioskPage() {
       <div><Label>{t.birthTitle}</Label><Hint style={{ margin: `-4px 0 ${Math.round(z.space * 0.35)}px` }}>{t.birthHint}</Hint><BirthdayPicker t={t} withYear={withYear} value={form.birth} onChange={(value) => set('birth', value)} /></div></Section>,
     visita: <Section testId="kiosk-step-visita">{title(t.visitTitle)}
       <div><Label>{t.firstVisit}</Label><Chips options={[[true, t.firstTime], [false, t.beenBefore]]} value={form.first_visit} onChange={(value) => set('first_visit', value)} testId="kiosk-first-visit" /></div>
-      <Field label={t.invitedBy} value={form.invited_by} onChange={(value) => set('invited_by', value)} placeholder={t.invitedHint} testId="kiosk-invited-by" />
+      <InviterField t={t} value={form.invited_by} personId={form.invited_by_person_id} params={linkParams}
+        onChange={(value) => setForm((current) => ({ ...current, invited_by: value, invited_by_person_id: null }))}
+        onPick={(item) => setForm((current) => ({ ...current, invited_by: item.name, invited_by_person_id: item.person_id }))} />
       <Wide><Label>{t.heard}</Label><Chips cols={z.landscape ? 3 : 2} options={HEARD.map((item) => [item, t.heardOptions[item]])} value={form.how_heard || null} onChange={(value) => set('how_heard', value || '')} testId="kiosk-heard" /></Wide></Section>,
     fe: <Section testId="kiosk-step-fe">{title(t.faithTitle)}
       <div><Label>{t.christian}</Label><Chips options={pairs(CHRISTIAN, t.christianOptions)} value={form.faith_christian} onChange={(value) => set('faith_christian', value)} testId="kiosk-christian" /></div>

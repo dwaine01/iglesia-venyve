@@ -90,8 +90,52 @@ async def stamp_registration(registration_id: str) -> None:
         logger.exception("No se pudo asignar el grupo de turno a la visita %s", registration_id)
 
 
+async def inviter_group(person_id: str) -> Optional[str]:
+    """La red de quien invitó: su grupo frontal (no el principal de la pastora) o, si es de una célula,
+    el grupo frontal de esa célula."""
+    from cap_forms_schedule import pastoral_person_ids
+    pastoral = await pastoral_person_ids()
+    if person_id in pastoral:
+        return None
+    groups = {g["front_group_id"]: g async for g in db.front_groups.find({"status": "active"}, {"_id": 0, "front_group_id": 1, "primary_leader_person_id": 1, "co_leader_person_id": 1})}
+
+    def is_branch(gid: str) -> bool:
+        g = groups.get(gid) or {}
+        leaders = [x for x in (g.get("primary_leader_person_id"), g.get("co_leader_person_id")) if x]
+        return gid in groups and not (leaders and all(x in pastoral for x in leaders))
+    for a in await db.front_group_assignments.find({"person_id": person_id, "active": True}, {"_id": 0, "front_group_id": 1}).to_list(20):
+        if is_branch(a["front_group_id"]):
+            return a["front_group_id"]
+    cells = await db.cell_memberships.distinct("cell_id", {"person_id": person_id, "active": True})
+    cells += await db.cell_role_assignments.distinct("cell_id", {"person_id": person_id, "active": True})
+    async for c in db.cells.find({"cell_id": {"$in": cells}, "front_group_id": {"$ne": None}}, {"_id": 0, "front_group_id": 1}):
+        if is_branch(c["front_group_id"]):
+            return c["front_group_id"]
+    return None
+
+
+async def route_to_inviter(registration_id: str) -> None:
+    """La visita invitada por alguien de una red (su grupo frontal o su célula) pasa sola a esa red.
+    El grupo de guardia queda mirándola hasta que esa red le asigne un mentor."""
+    try:
+        doc = await db.visitor_registrations.find_one({"registration_id": registration_id}, {"_id": 0, "visit": 1, "front_duty": 1, "followup": 1, "test_data": 1})
+        duty = (doc or {}).get("front_duty") or {}
+        inviter = ((doc or {}).get("visit") or {}).get("invited_by_person_id")
+        if not inviter or not duty.get("group_id") or doc.get("test_data") or duty.get("how") in ("invited_by", "manual") \
+                or (doc.get("followup") or {}).get("assigned_person_id") or (doc.get("followup") or {}).get("status") == "not_requested":
+            return
+        target = await inviter_group(inviter)
+        if not target or target == duty["group_id"]:
+            return
+        await db.visitor_registrations.update_one({"registration_id": registration_id}, {"$set": {
+            "front_duty.group_id": target, "front_duty.how": "invited_by", "front_duty.guard_group_id": duty["group_id"], "front_duty.moved_at": now_utc()}})
+    except Exception:  # noqa: BLE001
+        logger.exception("No se pudo pasar la visita %s a la red de quien la invitó", registration_id)
+
+
 async def announce_visit(registration_id: str) -> None:
     """Visita registrada completa: avisa al líder y colíder del grupo de turno (una sola vez)."""
+    await route_to_inviter(registration_id)
     try:
         doc = await db.visitor_registrations.find_one({"registration_id": registration_id}, {"_id": 0, "front_duty": 1, "followup.status": 1, "test_data": 1, "first_name": 1, "last_name": 1, "service": 1})
         duty = (doc or {}).get("front_duty") or {}
@@ -217,7 +261,11 @@ def visible_query(group_ids: Optional[set[str]]) -> dict:
     query: dict = {"front_duty.group_id": {"$exists": True}, "status": {"$nin": HIDDEN_STATUSES}, "test_data": {"$ne": True},
                    "followup.status": {"$ne": "not_requested"}}
     if group_ids is not None:
-        query["front_duty.group_id"] = {"$in": sorted(group_ids)}
+        query.pop("front_duty.group_id")
+        # Las de su grupo, y las que su grupo recibió de guardia y pasaron a otra red: las sigue mirando
+        # hasta que esa red les asigne un mentor.
+        query["$or"] = [{"front_duty.group_id": {"$in": sorted(group_ids)}},
+                        {"front_duty.guard_group_id": {"$in": sorted(group_ids)}, "followup.assigned_person_id": None}]
     return query
 
 
@@ -242,8 +290,10 @@ async def visit_item(doc: dict, names: dict, groups: dict) -> dict:
     return {
         "registration_id": doc["registration_id"], "visitor_number": doc.get("visitor_number"),
         "name": f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip(),
-        "service": doc.get("service"), "created_at": iso(doc.get("created_at")),
+        "service": doc.get("service"), "created_at": iso(doc.get("created_at")), "invited_by": (doc.get("visit") or {}).get("invited_by"),
+        "inviter_unmatched": bool((doc.get("visit") or {}).get("invited_by") and not (doc.get("visit") or {}).get("invited_by_person_id")),
         "duty_group": groups.get(duty.get("group_id")), "duty_week_key": duty.get("week_key"),
+        "guard_group_id": duty.get("guard_group_id"), "routed_by_inviter": duty.get("how") == "invited_by",
         "assigned_person_id": followup.get("assigned_person_id"), "assigned_name": names.get(followup.get("assigned_person_id")),
         "assigned_by_name": await user_name(duty.get("assigned_by_user_id")) if followup.get("assigned_person_id") else None,
         "assigned_at": iso(duty.get("assigned_at")) if followup.get("assigned_person_id") else None,
@@ -459,6 +509,12 @@ async def pickable(current_user: dict = Depends(get_current_user)):
     return {"people": items, "groups": teams}
 
 
+@router.get("/branches", response_model=dict)
+async def branches(current_user: dict = Depends(get_current_user)):
+    """Ramas a las que el grupo de guardia puede pasar una visita (p. ej. la invitó alguien de esa red)."""
+    return {"groups": await branch_groups()}
+
+
 async def branch_groups() -> list[dict]:
     """Los grupos frontales a los que se les entrega una visita: las ramas, con el nombre de sus líderes
     («Yuri y Josué»). El grupo principal que dirige la pastora no se muestra: sus ramas son las que trabajan."""
@@ -489,8 +545,11 @@ async def duty_assign(registration_id: str, payload: DutyAssign, current_user: d
     distributor = await can_distribute_all(current_user)
     if payload.group_id:
         # Entregarla a un grupo frontal entero: su líder la reparte a alguien de su grupo.
-        if not distributor:
-            raise HTTPException(status_code=403, detail="Solo la pastora, la coordinación o la Puerta 2 la pasan a otro grupo")
+        me = current_user.get("person_id")
+        leads_current = bool(group_id and me and await db.front_group_assignments.find_one(
+            {"front_group_id": group_id, "person_id": me, "role": {"$in": ["leader", "co_leader"]}, "active": True}, {"_id": 1}))
+        if not (distributor or leads_current):
+            raise HTTPException(status_code=403, detail="La pasa a otro grupo el líder del grupo de guardia, la Puerta 2 o la pastora")
         if not await db.front_groups.find_one({"front_group_id": payload.group_id, "status": "active"}, {"_id": 1}):
             raise HTTPException(status_code=422, detail="Ese grupo frontal no está activo")
         now = now_utc()

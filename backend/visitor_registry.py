@@ -418,6 +418,7 @@ class RegistrationInput(BaseModel):
     first_visit: Optional[bool] = None
     invited: Optional[bool] = None
     invited_by: Optional[str] = Field(default=None, max_length=120)
+    invited_by_person_id: Optional[str] = Field(default=None, max_length=40)
     # «¿Cómo nos visitas hoy?» (ya no se pregunta; se acepta por registros viejos en cola).
     # `visiting_from` tampoco se guarda.
     visit_mode: Optional[Literal["nearby", "other_city", "passing", "new_in_area"]] = None
@@ -541,6 +542,47 @@ async def fill_person(person_id: str, payload: "RegistrationInput") -> None:
         await db.persons.update_one({"_id": oid, "$or": [{"fecha_nacimiento": {"$in": [None, ""]}}, {"fecha_nacimiento": {"$exists": False}}],
                                      "cumpleanos_mes": {"$in": [None]}},
                                     {"$set": {"cumpleanos_dia": payload.birth_day, "cumpleanos_mes": payload.birth_month, "updated_at": now_utc()}})
+
+
+async def inviter_people() -> list:
+    """Solo la gente de las redes (grupos frontales y células): de ellos sale la lista de la tableta."""
+    ids = set(await db.front_group_assignments.distinct("person_id", {"active": True}))
+    ids |= set(await db.cell_memberships.distinct("person_id", {"active": True}))
+    ids |= set(await db.cell_role_assignments.distinct("person_id", {"active": True}))
+    out = []
+    for item in ids:
+        try:
+            out.append(ObjectId(item))
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
+async def picked_inviter(person_id: str) -> Optional[dict]:
+    try:
+        oid = ObjectId(person_id)
+    except Exception:  # noqa: BLE001
+        return None
+    if oid not in set(await inviter_people()):
+        return None
+    person = await db.persons.find_one({"_id": oid}, {"nombre": 1, "apellido": 1})
+    if not person:
+        return None
+    return {"person_id": str(person["_id"]), "name": " ".join(part for part in [person.get("nombre"), person.get("apellido")] if part)}
+
+
+@kiosk_router.get("/inviters", response_model=dict)
+async def kiosk_inviters(q: str = Query(default="", max_length=60), device: dict = Depends(kiosk_device)):
+    """«¿Quién te invitó?»: hasta 6 nombres (solo nombre y apellido) de la gente de las redes,
+    después de escribir 3 letras. Si no sale, la persona escribe el nombre como lo conozca."""
+    from person_matching import normalize_text
+    words = [word for word in normalize_text(q).split() if word]
+    if sum(len(word) for word in words) < 3:
+        return {"items": []}
+    query = {"_id": {"$in": await inviter_people()},
+             "$and": [{"search_key": {"$regex": rf"(^|\s){re.escape(word)}"}} for word in words]}
+    found = await db.persons.find(query, {"nombre": 1, "apellido": 1}).limit(6).to_list(6)
+    return {"items": [{"person_id": str(p["_id"]), "name": " ".join(x for x in [p.get("nombre"), p.get("apellido")] if x)} for p in found]}
 
 
 async def resolve_inviter(text: str) -> Optional[dict]:
@@ -760,7 +802,9 @@ async def registration_fields(payload: "RegistrationInput", device: dict, servic
     invited = payload.invited if payload.invited is not None else bool((payload.invited_by or "").strip())
     payload.invited = invited
     methods = list(dict.fromkeys(payload.contact_methods or ([payload.contact_method] if payload.contact_method and payload.contact_method != "none" else [])))
-    inviter = await resolve_inviter(payload.invited_by) if payload.invited and (payload.invited_by or "").strip() else None
+    inviter = await picked_inviter(payload.invited_by_person_id) if payload.invited and payload.invited_by_person_id else None
+    if not inviter:
+        inviter = await resolve_inviter(payload.invited_by) if payload.invited and (payload.invited_by or "").strip() else None
     if payload.invited and (payload.invited_by or "").strip() and not inviter:
         inviter = {"person_id": None, "name": " ".join(payload.invited_by.split())}
     now = now_utc()
@@ -782,7 +826,9 @@ async def registration_fields(payload: "RegistrationInput", device: dict, servic
         # Idioma preferido y sexo: para el seguimiento (nunca en la bienvenida ni en pantallas).
         "language": payload.language, "profile": {"sex": payload.sex},
         "visit": {"first_visit": payload.first_visit, "invited": payload.invited, "invited_by": (payload.invited_by or "").strip() or None if payload.invited else None,
-                  "invited_by_person_id": inviter["person_id"] if inviter else None, "visit_mode": payload.visit_mode, "new_in_area": payload.new_in_area,
+                  "invited_by_person_id": inviter["person_id"] if inviter else None,
+                  # Escribieron un nombre que no está en la lista: el grupo de guardia lo investiga a mano.
+                  "inviter_unmatched": bool(inviter and not inviter["person_id"]), "visit_mode": payload.visit_mode, "new_in_area": payload.new_in_area,
                   "other_church": payload.other_church, "other_church_name": payload.other_church_name if payload.other_church else None,
                   "other_church_pastor": payload.other_church_pastor if payload.other_church else None, "how_heard": payload.how_heard},
         "faith": {"christian": payload.faith_christian, "accept_jesus": payload.accept_jesus, "reconcile": payload.reconcile, "faith_info": payload.faith_info},

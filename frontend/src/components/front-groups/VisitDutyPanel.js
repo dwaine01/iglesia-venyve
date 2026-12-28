@@ -41,8 +41,33 @@ function MentorPicker({ item, members, onAssign, saving }) {
   </div>;
 }
 
-function AssignSelect({ item, onAssigned }) {
+/* «Pasar a otro grupo frontal»: la visita la invitó alguien de otra red; su líder le asigna el mentor. */
+function PassToGroup({ item, groupId, onAssigned }) {
   const { API, getAuthHeaders } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [groups, setGroups] = useState(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!open || groups) return;
+    axios.get(`${API}/api/front-group-duty/branches`, getAuthHeaders()).then((r) => setGroups((r.data.groups || []).filter((g) => g.id !== groupId))).catch(() => setGroups([]));
+  }, [API, getAuthHeaders, open, groups, groupId]);
+  const pass = async (g) => {
+    setSaving(true);
+    try {
+      const { data } = await axios.post(`${API}/api/front-group-duty/registrations/${item.registration_id}/assign`, { group_id: g.id }, getAuthHeaders());
+      toast.success(`Visita pasada a ${g.name}. Su líder le asigna el mentor.`); setOpen(false); onAssigned(data);
+    } catch (error) { toast.error(apiErrorMessage(error, 'No se pudo pasar la visita')); } finally { setSaving(false); }
+  };
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700" data-testid={`duty-pass-${item.registration_id}`}>Pasar a otro grupo frontal{item.invited_by ? ` (lo invitó ${item.invited_by})` : ''}</button>;
+  return <div className="mt-2 space-y-1 rounded-lg border bg-white p-2">
+    <p className="px-1 text-xs text-slate-600">Escoge la red de quien la invitó. Su líder recibe un aviso y le asigna el mentor.</p>
+    {!groups ? <Loader2 className="h-4 w-4 animate-spin text-slate-400" /> : <ul className="max-h-56 divide-y overflow-y-auto">{groups.map((g) => <li key={g.id}><button type="button" disabled={saving} onClick={() => pass(g)} className="min-h-11 w-full px-2 text-left text-[15px] font-semibold text-[#101D36] disabled:opacity-50">{g.name}</button></li>)}</ul>}
+    <button type="button" onClick={() => setOpen(false)} className="min-h-10 w-full rounded-lg border text-sm">Cerrar</button>
+  </div>;
+}
+
+function AssignSelect({ item, onAssigned }) {
+  const { API, getAuthHeaders, user } = useAuth();
   const [members, setMembers] = useState(null);
   const [saving, setSaving] = useState(false);
   const groupId = item.duty_group?.front_group_id;
@@ -66,8 +91,10 @@ function AssignSelect({ item, onAssigned }) {
   };
 
   if (!members) return <Loader2 className="h-4 w-4 animate-spin text-slate-400" />;
+  const leads = members.some((m) => m.person_id === user?.person_id && (m.role === 'leader' || m.role === 'co_leader'));
   return (<>
     <MentorPicker item={item} members={members} onAssign={assign} saving={saving} />
+    {(leads || members.some((m) => m.role === 'other_group')) && <PassToGroup item={item} groupId={groupId} onAssigned={onAssigned} />}
     <label className="mt-2 block">
       <span className="sr-only">Repartir a</span>
       <select value={item.assigned_person_id || ''} disabled={saving} onChange={(event) => assign(event.target.value)}
@@ -198,6 +225,8 @@ export function VisitDutyPanel({ groupId }) {
               {item.last_contact && <p className="mt-0.5 text-xs text-emerald-800" data-testid="duty-last-contact">Última gestión: {item.last_contact.by_name || 'Alguien'} {item.last_contact.verb} · {new Date(item.last_contact.at).toLocaleString('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{item.contacts > 1 ? ` · ${item.contacts} gestiones` : ''}</p>}
               {item.assigned_person_id && !item.last_contact && <p className="mt-0.5 text-xs font-semibold text-[#b42324]">Todavía nadie lo ha llamado ni le ha escrito</p>}
               {item.last_report && <div className="mt-1"><ReportLine report={item.last_report} /></div>}
+              {item.routed_by_inviter && item.guard_group_id && item.guard_group_id !== item.duty_group?.front_group_id && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid={`duty-routed-${item.registration_id}`}>Pasó sola a {item.duty_group?.name || 'la red de quien la invitó'}{item.invited_by ? ` (la invitó ${item.invited_by})` : ''}. La de guardia la sigue viendo hasta que le pongan mentor.</p>}
+              {item.inviter_unmatched && !item.routed_by_inviter && <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900" data-testid={`duty-unmatched-${item.registration_id}`}>Escribió que la invitó «{item.invited_by}», pero ese nombre no está en la lista. Averigüen de quién es y, si es de otra red, toquen «Pasar a otro grupo frontal».</p>}
               {!item.stage.delivered && <AssignSelect item={item} onAssigned={replace} />}
             </li>
           ))}

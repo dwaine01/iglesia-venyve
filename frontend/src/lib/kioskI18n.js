@@ -32,7 +32,7 @@ const es = {
   yes: 'Sí', no: 'No',
   // Visita
   visitTitle: 'Tu visita', firstVisit: '¿Es tu primera vez con nosotros?', firstTime: 'Primera vez', beenBefore: 'Ya los había visitado',
-  invitedBy: '¿Quién te invitó?', invitedHint: 'Nombre de quien te invitó', heard: '¿Cómo te enteraste de nosotros?',
+  invitedBy: '¿Quién te invitó?', invitedHint: 'Nombre y apellido de quien te invitó', invitedNotListed: 'Si sale en la lista, tócalo. Si no sale, déjalo escrito así.', heard: '¿Cómo te enteraste de nosotros?',
   heardOptions: { 'Invitación de alguien': 'Invitación de alguien', 'Redes sociales': 'Redes sociales', Internet: 'Internet', 'Pasé por la iglesia': 'Pasé por la iglesia', 'Evento o campaña Ven y Come': 'Evento o campaña Ven y Come', Otro: 'Otro' },
   // Fe
   faithTitle: 'Tu fe', christian: '¿Eres cristiano o cristiana?', christianOptions: { yes: 'Sí', on_way: 'Estoy en camino', not_yet: 'No todavía' },
@@ -84,7 +84,7 @@ const en = {
   months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
   yes: 'Yes', no: 'No',
   visitTitle: 'Your visit', firstVisit: 'Is this your first time with us?', firstTime: 'First time', beenBefore: 'I have visited before',
-  invitedBy: 'Who invited you?', invitedHint: 'Name of the person who invited you', heard: 'How did you hear about us?',
+  invitedBy: 'Who invited you?', invitedHint: 'First and last name of who invited you', invitedNotListed: 'If the name shows in the list, tap it. If not, just leave it typed.', heard: 'How did you hear about us?',
   heardOptions: { 'Invitación de alguien': 'Someone invited me', 'Redes sociales': 'Social media', Internet: 'Internet', 'Pasé por la iglesia': 'I passed by the church', 'Evento o campaña Ven y Come': 'Ven y Come event or campaign', Otro: 'Other' },
   faithTitle: 'Your faith', christian: 'Are you a Christian?', christianOptions: { yes: 'Yes', on_way: 'I am on my way', not_yet: 'Not yet' },
   accept: 'I want to accept Jesus as my Savior', acceptOptions: { today: 'Today', another_day: 'Another day' },
