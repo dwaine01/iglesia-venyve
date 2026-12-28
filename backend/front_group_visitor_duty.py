@@ -528,7 +528,9 @@ async def branch_groups() -> list[dict]:
         leaders = [x for x in (d.get("primary_leader_person_id"), d.get("co_leader_person_id")) if x]
         if leaders and all(x in pastoral for x in leaders):
             continue  # grupo de la pastora
-        who = " y ".join((names.get(x) or "").split(" ")[0] for x in leaders if names.get(x))
+        known = [names[x] for x in leaders if names.get(x)]
+        # Dos líderes: «Yokeimy y Denis». Uno solo: nombre y apellido («José Orozco»), para no confundirlo con otro.
+        who = " y ".join(n.split(" ")[0] for n in known) if len(known) > 1 else " ".join((known[0] if known else "").split(" ")[:2])
         out.append({"id": d["front_group_id"], "name": f"{who} · {d.get('name')}" if who and d.get("name") else (who or d.get("name") or "Grupo frontal"), "group_name": d.get("name")})
     out.sort(key=lambda g: g["name"].lower())
     return out
