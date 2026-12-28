@@ -13,6 +13,7 @@ import { Label } from '../components/ui/label';
 import { GroupActivityPanel } from '../components/front-groups/GroupActivityPanel';
 import { GroupStatsPanel } from '../components/front-groups/GroupStatsPanel';
 import { VisitDutyPanel } from '../components/front-groups/VisitDutyPanel';
+import { GroupMentorsCard } from '../components/front-groups/GroupMentorsCard';
 import { FollowupHealthPanel } from '../components/front-groups/FollowupHealthPanel';
 import { FrontGroupDetailPanel } from '../components/front-groups/FrontGroupDetailPanel';
 import { FrontGroupDialog } from '../components/front-groups/FrontGroupDialog';
@@ -189,6 +190,7 @@ function AdminGroup({ group, onChanged }) {
             <GroupRosterView groupId={group.front_group_id} roster={roster} canManage={canManage} onChanged={async () => { await load(); onChanged(); }} title="Equipos registrados y líderes" />
           </>}
       </div>}
+      <GroupMentorsCard groupId={group.front_group_id} />
       <div className="rounded-xl border border-[#E8E5DE] bg-white p-4">
         <h3 className="mb-2 text-base font-semibold text-[#101D36]">Más herramientas del grupo</h3><p className="mb-2 text-sm text-slate-600">Trabajos asignados, células del grupo, historial y archivar.</p>
         <FrontGroupDetailPanel group={{ front_group_id: group.front_group_id }} groups={allGroups} onUpdated={async () => onChanged()} hideConform />

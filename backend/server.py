@@ -700,6 +700,8 @@ from calendar_voice import router as calendar_voice_router
 app.include_router(calendar_voice_router)
 from live_translation import router as live_translation_router
 app.include_router(live_translation_router)
+from front_group_mentors import router as front_group_mentors_router
+app.include_router(front_group_mentors_router)
 from voice_live import router as voice_live_router
 app.include_router(voice_live_router)
 from activity_log import router as activity_log_router
