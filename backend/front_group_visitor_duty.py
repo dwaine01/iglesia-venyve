@@ -396,6 +396,24 @@ async def duty_members(group_id: str, current_user: dict = Depends(get_current_u
             load[x["_id"]] = x["n"]
         extra = [{"person_id": pid, "name": other_names.get(pid) or "Persona", "role": "mentor_outside", "has_account": pid in other_accounts, "is_mentor": True, "open_visits": load.get(pid, 0)} for pid in others]
         items += sorted(extra, key=lambda item: (item["open_visits"], item["name"].lower()))  # primero los más libres
+    # Pamela, la pastora y quien reparte todas las visitas pueden entregarla a alguien de CUALQUIER grupo frontal.
+    if await can_distribute_all(current_user):
+        taken = {item["person_id"] for item in items}
+        groups = {g["front_group_id"]: g.get("name") or "Grupo frontal" async for g in db.front_groups.find({"status": "active", "front_group_id": {"$ne": group_id}}, {"_id": 0, "front_group_id": 1, "name": 1})}
+        rest: dict[str, str] = {}
+        async for a in db.front_group_assignments.find({"active": True, "front_group_id": {"$in": list(groups)}}, {"_id": 0, "person_id": 1, "front_group_id": 1}):
+            if a.get("person_id") and a["person_id"] not in taken:
+                rest.setdefault(a["person_id"], groups[a["front_group_id"]])
+        if rest:
+            rest_accounts = set(await db.users.distinct("person_id", {"person_id": {"$in": list(rest)}, "is_active": {"$ne": False}}))
+            rest_names = await names_by_person(rest)
+            rest_load: dict[str, int] = {}
+            async for x in db.visitor_registrations.aggregate([{"$match": {"followup.assigned_person_id": {"$in": list(rest)}, "followup.status": {"$in": ["assigned", "in_progress"]}}},
+                                                               {"$group": {"_id": "$followup.assigned_person_id", "n": {"$sum": 1}}}]):
+                rest_load[x["_id"]] = x["n"]
+            others_groups = [{"person_id": pid, "name": rest_names.get(pid) or "Persona", "role": "other_group", "group_name": gname, "has_account": pid in rest_accounts,
+                              "is_mentor": False, "open_visits": rest_load.get(pid, 0)} for pid, gname in rest.items()]
+            items += sorted(others_groups, key=lambda item: (item["group_name"].lower(), item["name"].lower()))
     return {"items": items}
 
 
@@ -417,6 +435,8 @@ async def duty_assign(registration_id: str, payload: DutyAssign, current_user: d
     if payload.person_id:
         in_group = await db.front_group_assignments.find_one({"front_group_id": group_id, "person_id": payload.person_id, "active": True}, {"_id": 1})
         any_mentor = await db.mentor_badges.find_one({"person_id": payload.person_id, "active": True}, {"_id": 1})
+        if not in_group and not any_mentor and await can_distribute_all(current_user):
+            in_group = await db.front_group_assignments.find_one({"person_id": payload.person_id, "active": True}, {"_id": 1})
         if not in_group and not any_mentor:
             raise HTTPException(status_code=422, detail="Solo se reparte a integrantes del grupo de turno o a un mentor activo")
         if not await db.users.find_one({"person_id": payload.person_id, "is_active": {"$ne": False}}, {"_id": 1}):

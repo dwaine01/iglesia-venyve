@@ -23,15 +23,16 @@ const loadMembers = (API, headers, groupId) => {
 function MentorPicker({ item, members, onAssign, saving }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
-  const mentors = members.filter((m) => m.role === 'mentor_outside' || m.is_mentor);
+  const mentors = members.filter((m) => m.role === 'mentor_outside' || m.is_mentor || m.role === 'other_group');
+  const wide = members.some((m) => m.role === 'other_group');
   const norm = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const shown = mentors.filter((m) => !q || norm(m.name).includes(norm(q)));
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border-2 border-[#C8A951] bg-[#FFFDF7] text-[15px] font-semibold text-[#7A5F22]" data-testid={`duty-mentor-${item.registration_id}`}><UserCheck className="h-4 w-4" />Asignarle un mentor</button>;
+  const shown = mentors.filter((m) => !q || norm(m.name).includes(norm(q)) || norm(m.group_name).includes(norm(q)));
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border-2 border-[#C8A951] bg-[#FFFDF7] text-[15px] font-semibold text-[#7A5F22]" data-testid={`duty-mentor-${item.registration_id}`}><UserCheck className="h-4 w-4" />{wide ? 'Asignarle un mentor o alguien de un grupo frontal' : 'Asignarle un mentor'}</button>;
   return <div className="mt-2 space-y-2 rounded-lg border border-[#E8D9A8] bg-[#FFFDF7] p-2">
-    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar mentor por nombre" className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base" />
+    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={wide ? 'Buscar por nombre o por grupo frontal' : 'Buscar mentor por nombre'} className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base" />
     <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border bg-white">
       {shown.map((m) => <li key={m.person_id}><button type="button" disabled={saving || !m.has_account} onClick={() => { onAssign(m.person_id); setOpen(false); }} className="flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2 text-left disabled:opacity-50">
-        <span className="text-[15px] font-semibold text-[#101D36]">{m.name}</span>
+        <span className="min-w-0"><span className="block text-[15px] font-semibold text-[#101D36]">{m.name}</span><span className="block text-xs text-slate-500">{m.role === 'other_group' ? `Grupo frontal · ${m.group_name}` : m.role === 'mentor_outside' || m.is_mentor ? 'Mentor' : ''}</span></span>
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${!m.open_visits ? 'bg-emerald-100 text-emerald-800' : m.open_visits >= 3 ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-900'}`}>{!m.has_account ? 'sin cuenta' : m.open_visits ? `acompañando ${m.open_visits} ${m.open_visits === 1 ? 'persona' : 'personas'}` : 'libre'}</span>
       </button></li>)}
       {!shown.length && <li className="p-3 text-sm text-slate-500">{mentors.length ? 'Ningún mentor con ese nombre.' : 'Todavía no hay mentores nombrados (la pastora o Pamela los califican).'}</li>}
