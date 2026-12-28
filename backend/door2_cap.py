@@ -93,7 +93,9 @@ async def my_groups(user: dict) -> set[str]:
 
 
 async def group_names() -> dict:
-    return {g["front_group_id"]: g.get("name") or "Grupo frontal" async for g in db.front_groups.find({"status": "active"}, {"_id": 0, "front_group_id": 1, "name": 1})}
+    """Las redes que hacen guardia y fiesta: las ramas (sin el grupo principal de la pastora), con sus líderes."""
+    from front_group_visitor_duty import branch_groups
+    return {g["id"]: g["name"] for g in await branch_groups()}
 
 
 def score(checks: dict, items) -> int:

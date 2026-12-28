@@ -440,6 +440,7 @@ async def pickable(current_user: dict = Depends(get_current_user)):
     if not await can_distribute_all(current_user):
         raise HTTPException(status_code=403, detail="Solo la pastora, la coordinación o la Puerta 2 reparten todas las visitas")
     groups = {g["front_group_id"]: g.get("name") or "Grupo frontal" async for g in db.front_groups.find({"status": "active"}, {"_id": 0, "front_group_id": 1, "name": 1})}
+    teams = await branch_groups()
     person_group: dict[str, str] = {}
     async for a in db.front_group_assignments.find({"active": True, "front_group_id": {"$in": list(groups)}}, {"_id": 0, "person_id": 1, "front_group_id": 1}):
         if a.get("person_id"):
@@ -455,7 +456,26 @@ async def pickable(current_user: dict = Depends(get_current_user)):
     items = [{"person_id": p, "name": names.get(p) or "Persona", "group_name": person_group.get(p), "is_mentor": p in mentors, "has_account": p in accounts,
               "open_visits": load.get(p, 0)} for p in people]
     items.sort(key=lambda i: (not i["is_mentor"], i["open_visits"], i["name"].lower()))
-    return {"people": items, "groups": [{"id": k, "name": v} for k, v in sorted(groups.items(), key=lambda x: x[1].lower())]}
+    return {"people": items, "groups": teams}
+
+
+async def branch_groups() -> list[dict]:
+    """Los grupos frontales a los que se les entrega una visita: las ramas, con el nombre de sus líderes
+    («Yuri y Josué»). El grupo principal que dirige la pastora no se muestra: sus ramas son las que trabajan."""
+    from cap_forms_schedule import pastoral_person_ids
+    pastoral = await pastoral_person_ids()
+    docs = await db.front_groups.find({"status": "active"}, {"_id": 0, "front_group_id": 1, "name": 1, "primary_leader_person_id": 1, "co_leader_person_id": 1}).to_list(500)
+    leader_ids = {x for d in docs for x in (d.get("primary_leader_person_id"), d.get("co_leader_person_id")) if x}
+    names = await names_by_person(leader_ids)
+    out = []
+    for d in docs:
+        leaders = [x for x in (d.get("primary_leader_person_id"), d.get("co_leader_person_id")) if x]
+        if leaders and all(x in pastoral for x in leaders):
+            continue  # grupo de la pastora
+        who = " y ".join((names.get(x) or "").split(" ")[0] for x in leaders if names.get(x))
+        out.append({"id": d["front_group_id"], "name": f"{who} · {d.get('name')}" if who and d.get("name") else (who or d.get("name") or "Grupo frontal"), "group_name": d.get("name")})
+    out.sort(key=lambda g: g["name"].lower())
+    return out
 
 
 @router.post("/registrations/{registration_id}/assign", response_model=dict)
@@ -476,8 +496,9 @@ async def duty_assign(registration_id: str, payload: DutyAssign, current_user: d
         now = now_utc()
         await db.visitor_registrations.update_one({"registration_id": registration_id}, {"$set": {
             "front_duty.group_id": payload.group_id, "front_duty.how": "manual", "front_duty.moved_by_user_id": current_user["user_id"], "front_duty.moved_at": now,
+            "front_duty.moved_from_group_id": group_id,
             "followup.assigned_person_id": None, "followup.status": "pending"}})
-        await audit("front_duty_moved", current_user["user_id"], {"registration_id": registration_id, "front_group_id": payload.group_id})
+        await audit("front_duty_moved", current_user["user_id"], {"registration_id": registration_id, "front_group_id": payload.group_id, "from_group_id": group_id})
         try:
             from portal_notifications import notify_persons
             leads = await db.front_group_assignments.distinct("person_id", {"front_group_id": payload.group_id, "role": {"$in": ["leader", "co_leader"]}, "active": True})
