@@ -193,8 +193,33 @@ async def followup_health(group_id: Optional[str] = None, days: int = Query(60, 
 
 
 # ------------------------------------------------------------------ visitantes por día (pastora)
+# «Lo que pidieron» en la tableta, para filtrar.
+ASKED = {"oracion": "Oración", "consejeria": "Consejería", "visita": "Que lo visiten", "reunion_casa": "Reunión de oración en su casa",
+         "info": "Saber más de la iglesia", "pertenecer": "Pertenecer a la iglesia", "servir": "Servir", "ayuda": "Otra ayuda",
+         "aceptar_jesus": "Aceptar a Jesús", "no_seguimiento": "Dijo que no quiere seguimiento"}
+
+
+def asked_keys(doc: dict) -> list:
+    req = set(doc.get("requests") or [])
+    out = []
+    if req & {"prayer_me", "prayer_family", "call_prayer"}:
+        out.append("oracion")
+    if any(r.startswith("counseling") for r in req):
+        out.append("consejeria")
+    for key, flag in (("visita", "visit"), ("reunion_casa", "home_service"), ("info", "info"), ("pertenecer", "membership"), ("servir", "serve")):
+        if flag in req:
+            out.append(key)
+    if req & {"support_child", "other_help"}:
+        out.append("ayuda")
+    if ((doc.get("faith") or {}).get("accept_jesus")):
+        out.append("aceptar_jesus")
+    if "no_followup" in req or (doc.get("consents") or {}).get("followup") is False:
+        out.append("no_seguimiento")
+    return out
+
+
 STATE_LABELS = {"sin_asignar": "Sin asignar", "grupo": "En un grupo, sin mentor", "sin_contacto": "Con mentor, sin contacto",
-                "seguimiento": "En seguimiento", "pausa": "En pausa"}
+                "seguimiento": "En seguimiento", "pausa": "No quieren llamadas ni seguimiento"}
 NO_CONTACT_DAYS = 7
 
 
@@ -227,7 +252,12 @@ async def state_summary(pool_query: dict, now: datetime) -> dict:
     mids = sorted({(d.get("followup") or {}).get("assigned_person_id") for d in base_docs} - {None})
     cards = {gid: await group_card(gid) for gid in gids}
     mentor_names = await names_by_person(set(mids))
+    asked = {k: 0 for k in ASKED}
+    for doc in docs:
+        for k in asked_keys(doc):
+            asked[k] += 1
     return {"states": [{"key": k, "label": v, "count": counts[k]} for k, v in STATE_LABELS.items()],
+            "asked_options": [{"key": k, "label": v, "count": asked[k]} for k, v in ASKED.items() if asked[k]],
             "group_options": sorted([{"id": g, "name": (cards.get(g) or {}).get("name") or "Grupo frontal"} for g in gids], key=lambda x: x["name"].lower()),
             "mentor_options": sorted([{"id": m, "name": mentor_names.get(m) or "Mentor"} for m in mids], key=lambda x: x["name"].lower())}
 
@@ -237,6 +267,7 @@ async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4
                           without_mentor: bool = False, q: Optional[str] = Query(None, max_length=80),
                           estado: Optional[str] = Query(None, pattern=r"^(sin_asignar|grupo|sin_contacto|seguimiento|pausa)$"),
                           group_id: Optional[str] = Query(None, max_length=80), mentor_id: Optional[str] = Query(None, max_length=40),
+                          pidio: Optional[str] = Query(None, max_length=30),
                           current_user: dict = Depends(get_current_user)):
     """Visitantes nuevos por día de servicio, cada uno con su color y quién le da seguimiento.
 
@@ -259,12 +290,14 @@ async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4
         pool_query["front_duty.group_id"] = group_id
     if mentor_id:
         pool_query["followup.assigned_person_id"] = mentor_id
-    if estado or group_id or mentor_id:
+    if estado or group_id or mentor_id or pidio:
         docs = await db.visitor_registrations.find(pool_query, {"_id": 0}).sort("created_at", -1).to_list(1000)
         date_from = date_to = None
         without_mentor = False
         words = []
-    if estado or group_id or mentor_id:
+    if estado or group_id or mentor_id or pidio:
+        if pidio in ASKED:
+            docs = [d for d in docs if pidio in asked_keys(d)]
         pass  # ya se cargaron arriba
     elif words:
         # Buscar por nombre en todas las fechas (no hace falta saber el día en que vino).
@@ -311,6 +344,7 @@ async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4
                "prayer": bool(set(doc.get("requests") or []) & {"prayer_me", "prayer_family", "call_prayer"}) or bool(doc.get("has_restricted")),
                "paused": followup.get("status") in ("paused", "not_requested", "closed")}
         row["group_id"] = gid
+        row["asked"] = [ASKED[k] for k in asked_keys(doc)]
         row["state"] = visit_state(row, followup, last, now)
         if without_mentor and row["delivered"]:
             continue

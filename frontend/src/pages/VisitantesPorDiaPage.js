@@ -33,6 +33,7 @@ function VisitorTile({ v, onChanged }) {
       <div className="mt-1"><Badge color={v.color} /></div>
       <p className="mt-1 line-clamp-2 text-xs text-slate-600">{v.reason}</p>
       <p className="mt-1 truncate text-xs text-slate-700"><UserCheck className="mr-0.5 inline h-3.5 w-3.5" />{v.mentor_name || 'Sin mentor'}</p>
+      {v.asked?.length > 0 && <p className="mt-1 line-clamp-2 text-[11px] text-[#7A5F22]">Pidió: {v.asked.join(' · ')}</p>}
       <div className="mt-1.5 flex items-center gap-1" aria-label="Pasos del seguimiento">
         {STEPS.map(([k, label]) => <span key={k} title={label} className={`flex h-5 min-w-5 items-center justify-center rounded px-1 text-[10px] font-bold ${v.steps[k] ? 'bg-[#101D36] text-white' : 'bg-[#EEECE6] text-slate-500'}`}>{v.steps[k] ? <Check className="h-3 w-3" /> : label[0]}</span>)}
         {v.prayer && <HandHeart className="ml-auto h-4 w-4 text-[#9A7A2F]" aria-label="Pidió oración" />}
@@ -54,9 +55,10 @@ export default function VisitantesPorDiaPage() {
   const estado = params.get('estado') || '';
   const grupo = params.get('grupo') || '';
   const mentor = params.get('mentor') || '';
-  const filtering = Boolean(estado || grupo || mentor);
+  const pidio = params.get('pidio') || '';
+  const filtering = Boolean(estado || grupo || mentor || pidio);
   const setFilter = (patch) => {
-    const next = { ...(estado ? { estado } : {}), ...(grupo ? { grupo } : {}), ...(mentor ? { mentor } : {}), ...patch };
+    const next = { ...(estado ? { estado } : {}), ...(grupo ? { grupo } : {}), ...(mentor ? { mentor } : {}), ...(pidio ? { pidio } : {}), ...patch };
     Object.keys(next).forEach((k) => { if (!next[k]) delete next[k]; });
     setTyped(''); setParams(next);
   };
@@ -72,9 +74,9 @@ export default function VisitantesPorDiaPage() {
 
   const load = useCallback(async () => {
     setData(null);
-    try { setData((await axios.get(`${API}/api/front-group-health/by-day`, { ...getAuthHeaders(), params: filtering ? { ...(estado ? { estado } : {}), ...(grupo ? { group_id: grupo } : {}), ...(mentor ? { mentor_id: mentor } : {}) } : search ? { q: search } : noMentor ? { without_mentor: true } : from ? { date_from: from, date_to: to || from } : {} })).data); setError(''); }
+    try { setData((await axios.get(`${API}/api/front-group-health/by-day`, { ...getAuthHeaders(), params: filtering ? { ...(estado ? { estado } : {}), ...(grupo ? { group_id: grupo } : {}), ...(mentor ? { mentor_id: mentor } : {}), ...(pidio ? { pidio } : {}) } : search ? { q: search } : noMentor ? { without_mentor: true } : from ? { date_from: from, date_to: to || from } : {} })).data); setError(''); }
     catch (e) { setError(apiErrorMessage(e, 'No se pudieron cargar los visitantes')); }
-  }, [API, getAuthHeaders, from, to, noMentor, search, filtering, estado, grupo, mentor]);
+  }, [API, getAuthHeaders, from, to, noMentor, search, filtering, estado, grupo, mentor, pidio]);
   useEffect(() => { load(); }, [load]);
 
   const quick = useMemo(() => [
@@ -117,6 +119,11 @@ export default function VisitantesPorDiaPage() {
             <select value={mentor} onChange={(e) => setFilter({ mentor: e.target.value })} className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm" aria-label="Filtrar por mentor">
               <option value="">Todos los mentores</option>{(data.mentor_options || []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
           </div>
+          {(data.asked_options || []).length > 0 && <div>
+            <p className="mb-1 text-xs font-semibold text-slate-600">Lo que pidieron en la tableta</p>
+            <div className="flex flex-wrap gap-1.5">{data.asked_options.map((a) => <button type="button" key={a.key} onClick={() => setFilter({ pidio: pidio === a.key ? '' : a.key })}
+              className={`min-h-9 rounded-full px-3 text-xs font-semibold ${pidio === a.key ? 'bg-[#101D36] text-white' : a.key === 'no_seguimiento' ? 'bg-[#fdecec] text-[#7f1d1d]' : 'bg-[#F8F6F0] text-slate-700'}`}>{a.label} · {a.count}</button>)}</div>
+          </div>}
           {filtering && <button type="button" onClick={() => setParams({})} className="text-sm font-semibold text-[#9A7A2F] underline">Quitar filtros</button>}
           <p className="text-xs text-slate-500">Cuentan las visitas de los últimos 6 meses. «Sin contacto» es con mentor pero sin llamada en 7 días.</p>
         </div>}
