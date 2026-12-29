@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { AlertOctagon, ArrowLeft, CalendarDays, Check, CheckCircle2, HandHeart, Loader2, Phone, TriangleAlert, UserCheck, Users } from 'lucide-react';
+import { AlertOctagon, ArrowLeft, CalendarDays, Check, CheckCircle2, HandHeart, Loader2, Phone, Search, TriangleAlert, UserCheck, Users } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
 import { AssignVisitorPanel } from '../components/front-groups/AssignVisitorPanel';
@@ -50,12 +50,22 @@ export default function VisitantesPorDiaPage() {
   const from = params.get('desde') || '';
   const to = params.get('hasta') || '';
   const noMentor = params.get('sin_mentor') === '1';
+  const search = params.get('buscar') || '';
+  const [typed, setTyped] = useState(search);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const q = typed.trim();
+      if (q === search) return;
+      setParams(q.length >= 2 ? { buscar: q } : {});
+    }, 450);
+    return () => clearTimeout(t);
+  }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
     setData(null);
-    try { setData((await axios.get(`${API}/api/front-group-health/by-day`, { ...getAuthHeaders(), params: noMentor ? { without_mentor: true } : from ? { date_from: from, date_to: to || from } : {} })).data); setError(''); }
+    try { setData((await axios.get(`${API}/api/front-group-health/by-day`, { ...getAuthHeaders(), params: search ? { q: search } : noMentor ? { without_mentor: true } : from ? { date_from: from, date_to: to || from } : {} })).data); setError(''); }
     catch (e) { setError(apiErrorMessage(e, 'No se pudieron cargar los visitantes')); }
-  }, [API, getAuthHeaders, from, to, noMentor]);
+  }, [API, getAuthHeaders, from, to, noMentor, search]);
   useEffect(() => { load(); }, [load]);
 
   const quick = useMemo(() => [
@@ -66,7 +76,7 @@ export default function VisitantesPorDiaPage() {
     (data?.items || []).forEach((v) => { const k = v.service?.date || 'sin fecha'; if (!map.has(k)) map.set(k, []); map.get(k).push(v); });
     return [...map.entries()];
   }, [data]);
-  const pick = (d1, d2) => setParams(d1 ? { desde: d1, ...(d2 && d2 !== d1 ? { hasta: d2 } : {}) } : {});
+  const pick = (d1, d2) => setTyped('') || setParams(d1 ? { desde: d1, ...(d2 && d2 !== d1 ? { hasta: d2 } : {}) } : {});
   const c = data?.counts;
 
   return (
@@ -74,13 +84,19 @@ export default function VisitantesPorDiaPage() {
       <header className="bg-[#101D36] px-4 pb-5 pt-7 text-white lg:px-8">
         <div className="mx-auto max-w-2xl lg:max-w-6xl">
           <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><CalendarDays className="h-4 w-4" />Visitas</p>
-          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">{noMentor ? 'Visitas sin mentor' : 'Visitantes por día'}</h1>
+          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">{search ? 'Buscar visitante' : noMentor ? 'Visitas sin mentor' : 'Visitantes por día'}</h1>
           <p className="mt-1 text-sm text-white/70">Quién nos visitó, quién le da seguimiento y cómo va cada uno.</p>
         </div>
       </header>
       <main className="mx-auto max-w-2xl space-y-4 px-4 py-4 lg:max-w-6xl lg:px-8">
+        <div className="relative" data-testid="visitors-search">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+          <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Buscar por nombre, sin importar el día en que vino"
+            className="min-h-12 w-full rounded-2xl border border-slate-300 bg-white pl-10 pr-3 text-[16px] shadow-sm" aria-label="Buscar visitante por nombre" />
+        </div>
+        {search && data && <p className="text-sm text-slate-600">{data.items?.length ? `${data.items.length} ${data.items.length === 1 ? 'visita encontrada' : 'visitas encontradas'} con «${search}». Toca la persona para asignarla.` : `No encontré ninguna visita con «${search}».`}</p>}
         <div className="flex gap-1.5 overflow-x-auto pb-1">
-          <button type="button" onClick={() => setParams({ sin_mentor: '1' })} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${noMentor ? 'bg-[#b42324] text-white' : 'bg-white text-[#b42324] shadow-sm'}`} data-testid="visitors-no-mentor">Sin mentor</button>
+          <button type="button" onClick={() => { setTyped(''); setParams({ sin_mentor: '1' }); }} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${noMentor ? 'bg-[#b42324] text-white' : 'bg-white text-[#b42324] shadow-sm'}`} data-testid="visitors-no-mentor">Sin mentor</button>
           {quick.map(([label, d]) => <button type="button" key={label} onClick={() => pick(d)} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${!noMentor && from === d && !to ? 'bg-[#101D36] text-white' : 'bg-white text-slate-700 shadow-sm'}`}>{label}</button>)}
         </div>
         <div className="flex flex-wrap items-end gap-2 rounded-2xl bg-white p-3 shadow-sm">

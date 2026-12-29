@@ -19,6 +19,7 @@ Consolidación y quien administra el seguimiento de visitantes ven toda la igles
 pueden entrar a cualquier grupo; un líder o colíder ve su grupo y las ramas que salen de él.
 La lista de visitas muestra solo nombre, mentor, color y motivo (nunca teléfonos ni
 respuestas del formulario)."""
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -27,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from access_control import CONSOLIDATION_ASSIGN, has_capability
 from front_group_tree import descendant_group_ids
+from person_matching import normalize_text
 from front_group_visitor_duty import HIDDEN_STATUSES, as_utc, group_card, is_global, iso, names_by_person, scope_group_ids, stage_with_steps
 from server import db, get_current_user
 
@@ -193,7 +195,8 @@ async def followup_health(group_id: Optional[str] = None, days: int = Query(60, 
 # ------------------------------------------------------------------ visitantes por día (pastora)
 @router.get("/by-day", response_model=dict)
 async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"), date_to: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
-                          without_mentor: bool = False, current_user: dict = Depends(get_current_user)):
+                          without_mentor: bool = False, q: Optional[str] = Query(None, max_length=80),
+                          current_user: dict = Depends(get_current_user)):
     """Visitantes nuevos por día de servicio, cada uno con su color y quién le da seguimiento.
 
     Sin fechas: el último día de servicio con visitas. `services` trae los días recientes
@@ -207,7 +210,17 @@ async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4
         {"$sort": {"_id": -1}}, {"$limit": 16},
     ]).to_list(16)
     services = [{"date": r["_id"], "label": r.get("label"), "count": r["count"]} for r in recent if r.get("_id")]
-    if without_mentor:
+    words = [w for w in normalize_text(q or "").split() if w] if q else []
+    if words:
+        # Buscar por nombre en todas las fechas (no hace falta saber el día en que vino).
+        name_q = {"$and": [{"name_key": {"$regex": re.escape(w)}} for w in words]}
+        docs = await db.visitor_registrations.find({**base, **name_q}, {"_id": 0}).sort("created_at", -1).to_list(60)
+        if not docs:
+            # Registros viejos sin clave de búsqueda: comparar el nombre normalizado.
+            cands = await db.visitor_registrations.find(base, {"_id": 0}).sort("created_at", -1).to_list(3000)
+            docs = [d for d in cands if all(w in normalize_text(" ".join(str(d.get(k) or "") for k in ("first_name", "last_name", "preferred_name"))) for w in words)][:60]
+        date_from = date_to = None
+    elif without_mentor:
         # Todas las visitas de los últimos 60 días que todavía no tienen mentor (sin importar el día).
         since = (now_utc() - timedelta(days=60)).date().isoformat()
         docs = await db.visitor_registrations.find({**base, "service.date": {"$gte": since}, "followup.assigned_person_id": None,
