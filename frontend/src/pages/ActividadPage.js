@@ -194,10 +194,10 @@ function PersonRow({ p, open, onToggle }) {
   const chip = (key, label) => <button type="button" onClick={() => setRange(key)} className={`min-h-9 rounded-full px-3 text-xs font-semibold ${range === key ? 'bg-[#101D36] text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>{label}</button>;
   return <li className="border-b border-slate-100 last:border-0">
     <button type="button" onClick={onToggle} className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left active:bg-slate-50">
-      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${p.today ? 'bg-[#0aac23]' : 'bg-slate-300'}`} />
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${p.online ? 'bg-[#0aac23]' : 'bg-slate-300'}`} title={p.online ? 'En línea ahora' : 'No está en la aplicación ahora'} />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-semibold text-[#101D36]">{p.name}</span>
-        <span className="block truncate text-xs text-slate-500">{p.role} · {ago(p.last_seen)} · {p.top_sections.map((s) => s.name).slice(0, 2).join(', ')}</span>
+        <span className="block truncate text-xs text-slate-500">{p.role} · {p.online ? <b className="text-[#067a19]">en línea ahora</b> : `última vez ${ago(p.last_seen).toLowerCase()}`} · {p.top_sections.map((s) => s.name).slice(0, 2).join(', ')}</span>
       </span>
       <span className="shrink-0 text-right"><span className="block text-sm font-bold text-[#101D36]">{fmtMin(p.minutes)}</span><span className="block text-[11px] text-slate-500">{p.days} {p.days === 1 ? 'día' : 'días'} · {p.visits} {p.visits === 1 ? 'entrada' : 'entradas'}</span>{p.visits > 0 && <span className="block text-[11px] text-slate-500">≈ {fmtMin(Math.round(p.minutes / p.visits))} por entrada</span>}{p.idle_minutes > 0 && <span className="block text-[11px] font-semibold text-[#b42324]">{fmtMin(p.idle_minutes)} sin tocar nada</span>}</span>
       {open ? <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
@@ -234,6 +234,11 @@ export default function ActividadPage() {
     axios.get(`${API}/api/activity/summary`, { ...getAuthHeaders(), params: { days } }).then((r) => setData(r.data)).catch((e) => setError(apiErrorMessage(e, 'No se pudo cargar la actividad')));
   }, [API, getAuthHeaders, days]);
   useEffect(() => { load(); }, [load]);
+  // El punto verde es «en vivo»: se refresca solo cada minuto, sin parpadear.
+  useEffect(() => {
+    const t = setInterval(() => { axios.get(`${API}/api/activity/summary`, { ...getAuthHeaders(), params: { days } }).then((r) => setData(r.data)).catch(() => {}); }, 60000);
+    return () => clearInterval(t);
+  }, [API, getAuthHeaders, days]);
   const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const list = useMemo(() => (data ? (tab === 'active' ? data.active : data.inactive) : []).filter((p) => !q || norm(p.name).includes(norm(q))), [data, tab, q]);
 

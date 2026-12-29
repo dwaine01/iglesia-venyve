@@ -65,6 +65,12 @@ def device_of(ua: str) -> str:
     return "Computadora"
 
 
+def online_now(last_seen, closed: bool) -> bool:
+    """En vivo: dio señal en los últimos 2½ minutos (la app avisa cada minuto mientras está en pantalla) y no cerró."""
+    last = _aware(last_seen)
+    return bool(last and not closed and (datetime.now(timezone.utc) - last).total_seconds() <= PING_SECONDS * 2.5)
+
+
 @router.post("/ping")
 async def ping(payload: Ping, request: Request, current_user: dict = Depends(get_current_user)):
     """open: abrió (o volvió a) la aplicación · ping: sigue con ella en pantalla (cada minuto) ·
@@ -93,7 +99,9 @@ async def ping(payload: Ping, request: Request, current_user: dict = Depends(get
     section = section_key(payload.title)
     update: dict = {
         "$setOnInsert": {"user_id": user_id, "day": day, "first_seen": now},
-        "$set": {"last_seen": now, "person_id": current_user.get("person_id"), "last_path": payload.path[:200]},
+        "$set": {"last_seen": now, "person_id": current_user.get("person_id"), "last_path": payload.path[:200],
+                 # En línea: tiene la aplicación abierta en pantalla (pings cada minuto); al cerrar se apaga.
+                 "closed": payload.event == "close"},
         "$inc": {},
     }
     if idx is None:
@@ -220,7 +228,7 @@ async def summary(days: int = 7, current_user: dict = Depends(get_current_user))
     start = (today - timedelta(days=days - 1)).isoformat()
     rows: dict[str, dict] = {}
     async for d in db.activity_daily.find({"day": {"$gte": start}}):
-        r = rows.setdefault(d["user_id"], {"minutes": 0, "visits": 0, "days": 0, "sections": {}, "last_seen": None, "today": False, "idle": 0, "acts": 0})
+        r = rows.setdefault(d["user_id"], {"minutes": 0, "visits": 0, "days": 0, "sections": {}, "last_seen": None, "today": False, "idle": 0, "acts": 0, "closed": False})
         r["minutes"] += d.get("minutes", 0)
         r["idle"] += d.get("idle_minutes", 0)
         r["acts"] += d.get("actions", 0)
@@ -232,6 +240,7 @@ async def summary(days: int = 7, current_user: dict = Depends(get_current_user))
         ls = d.get("last_seen")
         if ls and (r["last_seen"] is None or ls > r["last_seen"]):
             r["last_seen"] = ls
+            r["closed"] = bool(d.get("closed"))
     from bson import ObjectId
     users = await db.users.find({"is_active": {"$ne": False}}, {"_id": 1, "nombre": 1, "name": 1, "apellido": 1, "email": 1, "rol": 1, "person_id": 1,
                                                                  "must_change_password": 1, "onboarding_completed_at": 1, "last_login_at": 1, "login_count": 1}).to_list(5000)
@@ -247,6 +256,7 @@ async def summary(days: int = 7, current_user: dict = Depends(get_current_user))
         if r:
             top = sorted(r["sections"].items(), key=lambda kv: -kv[1])[:4]
             active.append({**base, "minutes": r["minutes"], "idle_minutes": r["idle"], "actions": r["acts"], "visits": r["visits"], "days": r["days"], "today": r["today"],
+                           "online": online_now(r["last_seen"], r["closed"]),
                            "last_seen": _local(r["last_seen"]), "top_sections": [{"name": k, "minutes": v} for k, v in top]})
         else:
             inactive.append({**base, "last_seen": _local(ever.get(u_id))})
