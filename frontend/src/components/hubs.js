@@ -1,6 +1,6 @@
 import { FileText, Headphones,
   Activity, Award, Baby, BarChart3, BookHeart, BookMarked, BookOpen, Bus, Calendar, Church, CircleHelp,
-  ClipboardCheck, ClipboardList, Compass, Crown, DatabaseBackup, DatabaseZap, DoorOpen, Droplets, FlaskConical, Footprints, Gauge, Gavel, GitMerge,
+  ClipboardCheck, ClipboardList, Compass, Crown, DatabaseZap, DoorOpen, Droplets, Footprints, Gauge, Gavel, GitMerge,
   GraduationCap, Heart, HeartHandshake, IdCard, Landmark, MapPinned, Network, Presentation, RadioTower, Search, ShieldCheck, Home, Trash2, UserPlus, Users,
 } from 'lucide-react';
 
@@ -13,10 +13,7 @@ export const HUBS = {
       ['/como-van-mis-lideres', Network, '¿Cómo van mis líderes?', 'Salud de cada equipo frontal, sus ramas, células e integrantes'],
       ['/cumplimiento', ClipboardCheck, '¿Quién está al día?', 'Por persona: formularios, seguimiento, Consolidación, exámenes y trabajos'],
       ['/visitantes-por-dia', Users, 'Visitantes por día', 'Quién vino el domingo o el miércoles, quién lo atiende y cómo va', 'visits'],
-      ['/seguimiento-visitas', Gauge, 'Semáforo por mentor y grupo', 'El seguimiento agrupado por mentor, grupo e iglesia'],
-      ['/dashboard-general', Crown, 'Panel General', 'Los números grandes de toda la iglesia'],
-      ['/procesos/dashboard', Activity, 'Panel de Procesos', 'Consolidación, discipulado y mentoría en conjunto'],
-      ['/estadisticas', BarChart3, 'Estadísticas globales', 'Tendencias y comparaciones'],
+      ['/como-va-la-iglesia', Crown, 'Cómo va la iglesia', 'Los números de toda la iglesia, los procesos y las tendencias, en un solo lugar'],
       ['/actividad', Activity, '¿Quién usa la plataforma?', 'Quién entra, cuánto tiempo y qué hace'],
       ['/resumen-semanal', BarChart3, 'Resumen de la semana', 'Cómo fue la semana; te llega cada lunes'],
     ],
@@ -44,7 +41,7 @@ export const HUBS = {
       ['/procesos/consolidacion', Activity, 'Consolidación', 'Personas nuevas en acompañamiento'],
       ['/procesos/discipulado', BookHeart, 'Educación / Discipulado', 'Clases y avance'],
       ['/procesos/mentoria', HeartHandshake, 'Mentoría', 'Mentores y sus discípulos'],
-      ['/mentores', HeartHandshake, 'Mentores de la iglesia', 'Nombrar mentores para ayudar a los grupos con las visitas'],
+      ['/puerta-5', GraduationCap, 'Puerta 5 · Formación de mentores', 'Gradúa a los mentores del seminario y los pasa a la Puerta 2'],
       ['/procesos/cap', Compass, 'Encuentra tu lugar para servir', 'Ubicación en el servicio'],
       ['/formacion', GraduationCap, 'Formación', 'Cursos y programas'],
       ['/examenes?tab=resultados', GraduationCap, 'Resultados de exámenes', 'Quién lo hizo, promedios y lo que más se falla', 'exams'],
@@ -90,8 +87,6 @@ export const HUBS = {
       ['/nucleo', DatabaseZap, 'Gestión de accesos', 'Cuentas, privilegios y contraseñas', 'passwords'],
       ['/admin/duplicados', GitMerge, 'Personas duplicadas', 'Unir fichas repetidas'],
       ['/admin/historial-borrados', Trash2, 'Historial de borrados', 'Qué se borró y quién'],
-      ['/admin/datos-de-prueba', FlaskConical, 'Datos de prueba', 'Limpiar datos de prueba'],
-      ['/admin/migracion-c11', DatabaseBackup, 'Migración de datos', 'Herramienta técnica'],
     ],
   },
 };

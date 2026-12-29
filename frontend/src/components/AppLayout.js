@@ -8,7 +8,7 @@ import { Button } from './ui/button';
 import { activeSection, groupNav, matchesQuery } from './navSections';
 import { HUBS, inHub } from './hubs';
 import {
-  FlaskConical, GitMerge, LayoutDashboard, BookOpen, Map, Calendar, Users, BarChart3, LogOut, Menu, ChevronRight,
+  GitMerge, LayoutDashboard, BookOpen, Map, Calendar, Users, BarChart3, LogOut, Menu, ChevronRight,
   ArrowLeft, Crown, Star, Trophy, Presentation, NotebookPen, KeyRound, IdCard, Church, Search, DatabaseZap,
   Activity, Award, BookHeart, CalendarDays, Heart, Compass, GraduationCap, HeartHandshake, Network, RadioTower, DoorOpen, Gavel, Landmark, MapPinned,
   PanelLeftClose, PanelLeftOpen, ShieldCheck, Droplets, Baby, Bus, Footprints, ClipboardCheck, Trash2, DatabaseBackup, UserCircle, UserPlus,
@@ -57,7 +57,7 @@ export function navAllowed(user, to, boardAllowed = false, isActiveMentor = fals
   if (item.to === '/mentores' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/parejas' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/activar-lideres' && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasAnyCapability(user, ['core.access.manage']))) return false;
-  if (['/dashboard-general', '/mi-iglesia', '/cumplimiento', '/seguimiento-visitas', '/visitantes-por-dia'].includes(item.to) && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign'))) return false;
+  if (['/dashboard-general', '/como-va-la-iglesia', '/mi-iglesia', '/cumplimiento', '/seguimiento-visitas', '/visitantes-por-dia'].includes(item.to) && !(isPastoralAuthority(user) || isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign'))) return false;
   if (item.to === '/invasiones/reporte-pastora' && !(isPastoralAuthority(user) || isGeneralCoordinator(user))) return false;
   if (item.to === '/visitantes' && !(isPastoralAuthority(user) || ['visitors.devices.manage', 'visitors.read', 'visitors.followup.manage', 'visitors.welcome.operate', 'visitors.texts.manage'].some((c) => hasCapability(user, c)))) return false;
   return (
@@ -273,8 +273,8 @@ const legacyNavItems = (user, boardAllowed = false, isActiveMentor = false, hasV
     { to: '/codigos', icon: KeyRound, label: 'Códigos de Invitación' },
     { to: '/bitacora', icon: NotebookPen, label: 'Bitácora Evangelística' },
     { to: '/presentacion', icon: Presentation, label: 'Manual de 7 Semanas' },
-    ...(isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign') ? [{ to: '/estadisticas', icon: BarChart3, label: 'Estadísticas Globales' }] : []),
-    ...(isGeneralCoordinator(user) ? [{ to: '/admin/datos-de-prueba', icon: FlaskConical, label: 'Datos de prueba', testId: 'nav-test-data' }, { to: '/admin/duplicados', icon: GitMerge, label: 'Personas duplicadas', testId: 'nav-person-merge' }] : []),
+    ...(isGeneralCoordinator(user) || hasCapability(user, 'consolidation.assign') ? [{ to: '/como-va-la-iglesia', icon: BarChart3, label: 'Cómo va la iglesia' }] : []),
+    ...(isGeneralCoordinator(user) ? [{ to: '/admin/duplicados', icon: GitMerge, label: 'Personas duplicadas', testId: 'nav-person-merge' }] : []),
     ...visitors,
   ];
   if (isGeneralCoordinator(user)) {
@@ -362,6 +362,8 @@ const breadcrumbMap = {
   '/listados': 'Listados de la iglesia',
   '/traduccion': 'Traducción en vivo',
   '/puerta-2': 'Puerta 2 · Bienvenida',
+  '/puerta-5': 'Puerta 5 · Formación de mentores',
+  '/como-va-la-iglesia': 'Cómo va la iglesia',
   '/camino': 'Camino del nuevo creyente',
   '/resumen-semanal': 'Resumen de la semana',
   '/parejas': 'Ministerio de Parejas',

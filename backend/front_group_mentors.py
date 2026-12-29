@@ -113,6 +113,65 @@ async def distribute_evenly(current_user: dict = Depends(get_current_user)):
     return await distribution_view()
 
 
+# ------------------------------------------------------------------ Puerta 5 → Puerta 2: mentores graduados
+async def can_graduate(user: dict) -> bool:
+    """La Puerta 5 (discipulado y mentoría) gradúa a los mentores; también la pastora y la coordinación general."""
+    if is_global_pastoral_authority(user) or is_general_coordinator(user):
+        return True
+    me = user.get("person_id")
+    return bool(me and await db.door_assignments.find_one({"person_id": me, "door_key": "door_5", "active": True,
+                                                            "role": {"$in": ["supervisor", "door_leader"]}}, {"_id": 1}))
+
+
+async def graduates_view() -> dict:
+    from front_group_visitor_duty import names_by_person
+    docs = await db.mentor_graduations.find({}, {"_id": 0}).sort("at", -1).to_list(100)
+    names = await names_by_person([d["person_id"] for d in docs])
+    placed = {a["person_id"]: a["front_group_id"] async for a in db.mentor_group_assignments.find({"active": True}, {"_id": 0, "person_id": 1, "front_group_id": 1})}
+    view = await distribution_view()
+    gname = {g["id"]: g["name"] for g in view["groups"]}
+    in_group = {m["person_id"]: g["name"] for g in view["groups"] for m in g["mentors"]}
+    return {"items": [{"person_id": d["person_id"], "name": names.get(d["person_id"]) or "Persona", "at": d["at"].isoformat() if d.get("at") else None,
+                       "by": d.get("by_name"), "group_name": in_group.get(d["person_id"]) or gname.get(placed.get(d["person_id"]))} for d in docs]}
+
+
+@router.get("/graduates", response_model=dict)
+async def graduates(current_user: dict = Depends(get_current_user)):
+    if not (await can_graduate(current_user) or await can_distribute(current_user)):
+        raise HTTPException(status_code=403, detail="Lo ven la Puerta 5, la Puerta 2 y la pastora")
+    return await graduates_view()
+
+
+class GraduateInput(BaseModel):
+    person_id: str = Field(..., max_length=80)
+
+
+@router.post("/graduates", response_model=dict)
+async def graduate_mentor(payload: GraduateInput, current_user: dict = Depends(get_current_user)):
+    """Terminó el seminario de mentoría en la Puerta 5: queda como mentor y pasa a la Puerta 2 «por repartir»."""
+    if not await can_graduate(current_user):
+        raise HTTPException(status_code=403, detail="El mentor lo gradúa la Puerta 5 o la pastora")
+    await mark_mentor_graduate(payload.person_id, current_user)
+    return await graduates_view()
+
+
+async def mark_mentor_graduate(person_id: str, current_user: dict) -> None:
+    from front_group_visitor_duty import names_by_person, now_utc
+    from mentorship import MentorBadgeInput, set_mentor_badge
+    if not await db.mentor_badges.find_one({"person_id": person_id, "active": True}, {"_id": 1}):
+        await set_mentor_badge(person_id, MentorBadgeInput(active=True, note="Graduado del seminario de mentoría (Puerta 5)"), current_user)
+    await db.mentor_graduations.update_one({"person_id": person_id}, {"$setOnInsert": {
+        "person_id": person_id, "at": now_utc(), "by_user_id": current_user.get("user_id"), "by_name": current_user.get("nombre")}}, upsert=True)
+    try:
+        from portal_notifications import notify_persons
+        coords = await db.door_assignments.distinct("person_id", {"door_key": "door_2", "active": True, "role": {"$in": ["supervisor", "door_leader"]}})
+        name = (await names_by_person([person_id])).get(person_id) or "Un mentor nuevo"
+        await notify_persons(coords, "mentor_graduated", "Mentor nuevo para repartir",
+                             f"{name} se graduó del seminario de mentoría en la Puerta 5. Asígnalo a un grupo frontal.", link="/puerta-2?tab=mentores")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 @router.get("/{group_id}", response_model=dict)
 async def group_mentors(group_id: str, current_user: dict = Depends(get_current_user)):
     if not await can_manage(group_id, current_user):

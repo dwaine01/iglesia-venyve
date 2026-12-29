@@ -77,6 +77,8 @@ const ReportesPage = lazyPage(() => import('./pages/ReportesPage'));
 const ListadosPage = lazyPage(() => import('./pages/ListadosPage'));
 const TraduccionPage = lazyPage(() => import('./pages/TraduccionPage'));
 const PuertaDosPage = lazyPage(() => import('./pages/PuertaDosPage'));
+const PuertaCincoPage = lazyPage(() => import('./pages/PuertaCincoPage'));
+const ComoVaLaIglesiaPage = lazyPage(() => import('./pages/ComoVaLaIglesiaPage'));
 const InglesPage = lazyPage(() => import('./pages/InglesPage'));
 const CaminoPage = lazyPage(() => import('./pages/CaminoPage'));
 const ResumenSemanalPage = lazyPage(() => import('./pages/ResumenSemanalPage'));
@@ -332,6 +334,7 @@ function App() {
             
             {/* Pastor routes */}
             <Route path="dashboard-general" element={<DashboardGeneralPage />} />
+            <Route path="como-va-la-iglesia" element={<ComoVaLaIglesiaPage />} />
             <Route path="nucleo" element={<AccessManagerRoute><CoreGovernancePage /></AccessManagerRoute>} />
             <Route path="procesos/dashboard" element={<CapabilityRoute allowed={canViewProcesses}><ProcessesDashboardPage /></CapabilityRoute>} />
             <Route path="procesos/7-semanas" element={<SevenWeeksPage />} />
@@ -465,6 +468,7 @@ function App() {
             <Route path="listados" element={<ListadosPage />} />
             <Route path="traduccion" element={<TraduccionPage />} />
             <Route path="puerta-2" element={<PuertaDosPage />} />
+            <Route path="puerta-5" element={<PuertaCincoPage />} />
             <Route path="camino" element={<CaminoPage />} />
             <Route path="resumen-semanal" element={<ResumenSemanalPage />} />
             <Route path="pedir-a-la-pastora" element={<SolicitudesPage key="pastora" fixedTarget="pastora" />} />
