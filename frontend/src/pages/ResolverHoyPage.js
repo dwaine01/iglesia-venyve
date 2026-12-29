@@ -228,7 +228,7 @@ export default function ResolverHoyPage() {
             <Tile n={h.actions_7d} label="cosas hechas en 7 días" sub={`trabajó ${h.days_active_7d} de los últimos 7 días`} />
             <Tile n={h.incomplete} label="fichas incompletas" sub={h.incomplete_week_ago != null ? `hace una semana: ${h.incomplete_week_ago}` : 'todavía no hay dato de hace una semana'} />
           </div>
-          {!data.profiles_for_coordination && <p className="mt-2 text-xs text-slate-600">Las fichas todavía no están activadas para Pamela, así que no cuentan en su calificación.</p>}
+          {!data.profiles_for_coordination && <p className="mt-2 text-xs text-slate-600">Las fichas todavía no están activadas para la coordinación general, así que no cuentan en su calificación.</p>}
         </div>;
       })()}
       {listMode && <>

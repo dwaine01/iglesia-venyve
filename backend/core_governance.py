@@ -585,6 +585,20 @@ async def _reactivate_user_access(existing_user: dict, payload: UserAccessCreate
     return response
 
 
+@router.get("/users/{user_id}/access-history", response_model=dict)
+async def user_access_history(user_id: str, current_user: dict = Depends(require_access_manager)):
+    """Los cambios de permisos de una cuenta, del más nuevo al más viejo (qué tenía antes y qué quedó)."""
+    docs = await db.access_history.find({"user_id": user_id}, {"_id": 0}).sort("at", -1).to_list(50)
+    out = []
+    for d in docs:
+        before, after = d.get("before") or {}, d.get("after") or {}
+        b, a = set(before.get("capabilities") or []), set(after.get("capabilities") or [])
+        out.append({"at": d["at"].isoformat() if d.get("at") else None, "by": d.get("by_name"),
+                    "level_before": before.get("access_level"), "level_after": after.get("access_level"),
+                    "removed": sorted(b - a), "added": sorted(a - b), "before_count": len(b), "after_count": len(a)})
+    return {"items": out}
+
+
 @router.put("/users/{user_id}/access", response_model=UserAccessItem)
 async def update_user_access(
     user_id: str,
@@ -686,6 +700,11 @@ async def update_user_access(
         update["permissions_mode"] = "manual"
     if changed:
         update["token_version"] = target.get("token_version", 1) + 1
+    # Historial: lo que tenía antes y lo que quedó, para poder ver o devolver permisos quitados.
+    await db.access_history.insert_one({
+        "user_id": user_id, "at": datetime.now(timezone.utc), "by_user_id": current_user["user_id"], "by_name": current_user.get("nombre"),
+        "before": {k: target.get(k) for k in ("access_level", "rol", "is_active", "capabilities", "privilege_groups", "permissions_mode")},
+        "after": {k: update.get(k, target.get(k)) for k in ("access_level", "rol", "is_active", "capabilities", "privilege_groups", "permissions_mode")}})
     await db.users.update_one({"_id": target["_id"]}, {"$set": update})
     if target.get("person_id"):
         # Si es líder o colíder de un grupo frontal, guardar permisos a mano no le quita ver su grupo.

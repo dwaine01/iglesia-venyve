@@ -36,7 +36,7 @@ function MentorPicker({ item, members, onAssign, saving }) {
         <span className="min-w-0"><span className="block text-[15px] font-semibold text-[#101D36]">{m.name}</span><span className="block text-xs text-slate-500">{m.role === 'other_group' ? `Grupo frontal · ${m.group_name}` : m.role === 'mentor_outside' || m.is_mentor ? 'Mentor' : ''}</span></span>
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${!m.open_visits ? 'bg-emerald-100 text-emerald-800' : m.open_visits >= 3 ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-900'}`}>{!m.has_account ? 'sin cuenta' : m.open_visits ? `acompañando ${m.open_visits} ${m.open_visits === 1 ? 'persona' : 'personas'}` : 'libre'}</span>
       </button></li>)}
-      {!shown.length && <li className="p-3 text-sm text-slate-500">{mentors.length ? 'Ningún mentor con ese nombre.' : 'Todavía no hay mentores nombrados (la pastora o Pamela los califican).'}</li>}
+      {!shown.length && <li className="p-3 text-sm text-slate-500">{mentors.length ? 'Ningún mentor con ese nombre.' : 'Todavía no hay mentores nombrados (la pastora o la coordinación general los califican).'}</li>}
     </ul>
     <button type="button" onClick={() => setOpen(false)} className="min-h-10 w-full rounded-lg border border-slate-300 bg-white text-sm font-semibold">Cerrar</button>
   </div>;
