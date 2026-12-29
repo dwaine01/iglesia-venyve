@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarDays, ClipboardCheck, ClipboardList, Loader2, PartyPopper, Printer, Trophy } from 'lucide-react';
+import { Award, CalendarDays, ClipboardCheck, ClipboardList, Loader2, PartyPopper, Printer, Trophy } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useAuth } from '../context/AuthContext';
@@ -276,6 +276,48 @@ function Evaluations({ api, headers }) {
   </div>;
 }
 
+/* ------------------------------------------------------------------ Repartir mentores entre los grupos frontales */
+function MentorDistribution({ api, headers }) {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState('');
+  const load = useCallback(() => axios.get(`${api}/api/front-group-mentors/distribution`, headers).then((r) => setData(r.data)).catch(() => setData(false)), [api, headers]);
+  useEffect(() => { load(); }, [load]);
+  const place = async (personId, groupId) => {
+    setBusy(personId);
+    try { const { data: d } = await axios.put(`${api}/api/front-group-mentors/distribution/${personId}`, { group_id: groupId || null }, headers); setData(d); toast.success(groupId ? 'Mentor asignado al grupo' : 'Mentor quitado del grupo'); }
+    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo guardar')); } finally { setBusy(''); }
+  };
+  const even = async () => {
+    setBusy('even');
+    try { const { data: d } = await axios.post(`${api}/api/front-group-mentors/distribution/even`, {}, headers); setData(d); toast.success('Mentores repartidos parejo'); }
+    catch (e) { toast.error(apiErrorMessage(e, 'No se pudo repartir')); } finally { setBusy(''); }
+  };
+  if (data === null) return <Loader2 className="h-6 w-6 animate-spin text-slate-400" />;
+  if (data === false) return <p className="text-sm text-slate-500">Los mentores los reparte la pastora, la coordinación general o la coordinadora de la Puerta 2.</p>;
+  const Picker = ({ m, current }) => <select disabled={busy === m.person_id} value={current || ''} onChange={(e) => place(m.person_id, e.target.value)} className="min-h-10 rounded-lg border border-slate-300 px-2 text-sm" aria-label={`Grupo de ${m.name}`}>
+    <option value="">Por repartir</option>{data.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>;
+  return <div className="space-y-3">
+    <div className={card}>
+      <p className="font-semibold text-[#101D36]">{data.total_mentors} mentores · {data.groups.length} grupos frontales</p>
+      <p className="text-sm text-slate-600">Los mentores que ya son de un grupo cuentan para ese grupo. Los demás se reparten aquí, y el líder del grupo los ve primero cuando asigna una visita.</p>
+      {data.pending.length > 0 && <button type="button" disabled={busy === 'even'} onClick={even} className={`${btn} w-full bg-[#101D36] text-white`}>Repartir parejo los {data.pending.length} que faltan</button>}
+    </div>
+    {data.pending.length > 0 && <div className={card}>
+      <p className="font-semibold text-[#b42324]">Por repartir · {data.pending.length}</p>
+      <ul className="divide-y">{data.pending.map((m) => <li key={m.person_id} className="flex items-center justify-between gap-2 py-2">
+        <span><span className="block text-[15px] font-semibold text-[#101D36]">{m.name}</span><span className="text-xs text-slate-500">{m.open_visits ? `acompañando ${m.open_visits}` : 'libre'}</span></span>
+        <Picker m={m} /></li>)}</ul>
+    </div>}
+    {data.groups.map((g) => <div key={g.id} className={card}>
+      <p className="flex items-center justify-between font-semibold text-[#101D36]"><span>{g.name}</span><span className={`text-sm ${g.count ? 'text-[#067a19]' : 'text-[#b42324]'}`}>{g.count} {g.count === 1 ? 'mentor' : 'mentores'}</span></p>
+      <ul className="divide-y">{g.mentors.map((m) => <li key={m.person_id} className="flex items-center justify-between gap-2 py-2">
+        <span><span className="block text-[15px] text-[#101D36]">{m.name}</span><span className="text-xs text-slate-500">{m.source === 'member' ? 'Es de este grupo' : 'Asignado'} · {m.open_visits ? `acompañando ${m.open_visits}` : 'libre'}</span></span>
+        {m.source === 'assigned' ? <Picker m={m} current={g.id} /> : null}</li>)}
+        {!g.mentors.length && <li className="py-2 text-sm text-slate-500">Este grupo todavía no tiene mentores.</li>}</ul>
+    </div>)}
+  </div>;
+}
+
 /* ------------------------------------------------------------------ Calificación */
 function Summary({ api, headers }) {
   const [data, setData] = useState(null);
@@ -290,7 +332,7 @@ function Summary({ api, headers }) {
   </div>;
 }
 
-const TABS = [['guardias', 'Guardias', CalendarDays], ['hoja', 'Hoja de guardia', ClipboardCheck], ['fiestas', 'Fiestas', PartyPopper], ['evaluacion', 'Evaluación', ClipboardList], ['nota', 'Calificación', Trophy]];
+const TABS = [['guardias', 'Guardias', CalendarDays], ['hoja', 'Hoja de guardia', ClipboardCheck], ['fiestas', 'Fiestas', PartyPopper], ['evaluacion', 'Evaluación', ClipboardList], ['mentores', 'Mentores', Award], ['nota', 'Calificación', Trophy]];
 
 export default function PuertaDosPage() {
   const { API, getAuthHeaders } = useAuth();
@@ -303,11 +345,12 @@ export default function PuertaDosPage() {
   return <div className="mx-auto max-w-3xl space-y-4 p-4">
     <div className="print:hidden"><p className="text-xs font-semibold uppercase tracking-wide text-[#C8A951]">Puerta 2 · CAP</p>
       <h1 className="text-2xl font-bold text-[#101D36]">Bienvenida y Fiesta de Bienvenida al Reino</h1></div>
-    <div className="grid grid-cols-5 gap-1 rounded-xl bg-[#F1EEE6] p-1 print:hidden">{TABS.map(([k, label, Icon]) => <button key={k} type="button" onClick={() => go(k)} className={`inline-flex min-h-12 items-center justify-center gap-1 rounded-lg text-sm font-semibold ${tab === k ? 'bg-white text-[#101D36] shadow' : 'text-slate-600'}`}><Icon className="h-4 w-4 max-[439px]:hidden" />{label}</button>)}</div>
+    <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#F1EEE6] p-1 sm:grid-cols-6 print:hidden">{TABS.map(([k, label, Icon]) => <button key={k} type="button" onClick={() => go(k)} className={`inline-flex min-h-12 items-center justify-center gap-1 rounded-lg text-sm font-semibold ${tab === k ? 'bg-white text-[#101D36] shadow' : 'text-slate-600'}`}><Icon className="h-4 w-4 max-[439px]:hidden" />{label}</button>)}</div>
     {tab === 'guardias' && <Calendar api={API} headers={headers} onOpenSheet={(w) => { setWednesday(w); go('hoja'); }} />}
     {tab === 'hoja' && <GuardSheet api={API} headers={headers} wednesday={wednesday} setWednesday={setWednesday} />}
     {tab === 'fiestas' && <Parties api={API} headers={headers} />}
     {tab === 'evaluacion' && <Evaluations api={API} headers={headers} />}
+    {tab === 'mentores' && <MentorDistribution api={API} headers={headers} />}
     {tab === 'nota' && <Summary api={API} headers={headers} />}
   </div>;
 }

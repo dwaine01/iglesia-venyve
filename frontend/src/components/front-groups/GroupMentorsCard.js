@@ -27,7 +27,7 @@ export function GroupMentorsCard({ groupId }) {
   return (
     <div className="space-y-3 rounded-xl border border-[#E8E5DE] bg-white p-4" data-testid="group-mentors-card">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-base font-semibold text-[#101D36]"><Award className="h-5 w-5 text-[#C8A951]" />Mentores de mi grupo</h3>
+        <h3 className="flex items-center gap-2 text-base font-semibold text-[#101D36]"><Award className="h-5 w-5 text-[#C8A951]" />Mentores de mi grupo{data && data !== false && data.mentors ? ` · ${data.mentors}` : ''}</h3>
         {data && <span className="text-sm font-semibold text-[#7A5F22]">{data.mentors} {data.mentors === 1 ? 'mentor' : 'mentores'}</span>}
       </div>
       <p className="text-sm text-slate-600">Los mentores reciben visitas para darles seguimiento hasta la Fiesta de Bienvenida. Activa como mentor a quien de tu grupo esté listo y haya aceptado.</p>
@@ -38,6 +38,9 @@ export function GroupMentorsCard({ groupId }) {
               <span className="block text-xs text-slate-500">{p.is_mentor ? (p.open_visits ? `Mentor · acompañando ${p.open_visits}` : 'Mentor · libre') : 'Integrante'}{p.has_account ? '' : ' · sin cuenta en la plataforma'}</span></span>
             <button type="button" disabled={busy === p.person_id} onClick={() => toggle(p)} className={`min-h-10 shrink-0 rounded-lg px-3 text-sm font-semibold disabled:opacity-50 ${p.is_mentor ? 'border border-slate-300 bg-white text-slate-700' : 'bg-[#101D36] text-white'}`}>{busy === p.person_id ? '…' : p.is_mentor ? 'Quitar' : 'Hacerlo mentor'}</button>
           </li>)}
+          {!open && (data.assigned || []).map((p) => <li key={p.person_id} className="px-3 py-2">
+            <span className="block text-[15px] font-semibold text-[#101D36]">{p.name}</span>
+            <span className="block text-xs text-slate-500">Mentor asignado a tu grupo · {p.open_visits ? `acompañando ${p.open_visits}` : 'libre'}</span></li>)}
           {!open && !data.mentors && <li className="px-3 py-3 text-sm text-slate-500">Todavía nadie de tu grupo es mentor.</li>}
         </ul>
         <button type="button" onClick={() => setOpen(!open)} className="min-h-11 w-full rounded-lg border border-[#C8A951] text-sm font-semibold text-[#7A5F22]">{open ? 'Ver solo los mentores' : 'Activar un mentor nuevo'}</button>

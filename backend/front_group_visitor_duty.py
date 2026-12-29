@@ -462,8 +462,11 @@ async def duty_members(group_id: str, current_user: dict = Depends(get_current_u
         async for x in db.visitor_registrations.aggregate([{"$match": {"followup.assigned_person_id": {"$in": others}, "followup.status": {"$in": ["assigned", "in_progress"]}}},
                                                            {"$group": {"_id": "$followup.assigned_person_id", "n": {"$sum": 1}}}]):
             load[x["_id"]] = x["n"]
-        extra = [{"person_id": pid, "name": other_names.get(pid) or "Persona", "role": "mentor_outside", "has_account": pid in other_accounts, "is_mentor": True, "open_visits": load.get(pid, 0)} for pid in others]
-        items += sorted(extra, key=lambda item: (item["open_visits"], item["name"].lower()))  # primero los más libres
+        # Primero los mentores que la pastora o la Puerta 2 le asignaron a este grupo; después los demás de la iglesia.
+        mine = set(await db.mentor_group_assignments.distinct("person_id", {"front_group_id": group_id, "active": True}))
+        extra = [{"person_id": pid, "name": other_names.get(pid) or "Persona", "role": "mentor_group" if pid in mine else "mentor_outside",
+                  "has_account": pid in other_accounts, "is_mentor": True, "open_visits": load.get(pid, 0)} for pid in others]
+        items += sorted(extra, key=lambda item: (item["role"] != "mentor_group", item["open_visits"], item["name"].lower()))  # primero los del grupo y los más libres
     # Pamela, la pastora y quien reparte todas las visitas pueden entregarla a alguien de CUALQUIER grupo frontal.
     if await can_distribute_all(current_user):
         taken = {item["person_id"] for item in items}
