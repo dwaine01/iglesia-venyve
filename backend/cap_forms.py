@@ -631,14 +631,7 @@ async def submit(submission_id: str, current_user: dict = Depends(get_current_us
     if doc.get("request_id"):
         await db.cap_form_requests.update_one({"request_id": doc["request_id"]}, {"$set": {"status": "submitted", "submitted_at": now, "submission_id": submission_id}})
     await audit("submitted", current_user, {"submission_id": submission_id, "form_code": form["code"]})
-    summary = await summary_label(form, answers)
-    try:
-        from portal_notifications import notify_users
-        await notify_users(await manager_user_ids(), "cap_form_submitted", f"{'Corregido' if resent else 'Nuevo'} formulario {form['code']}",
-                 f"{current_user.get('nombre') or 'Alguien'} envió «{form['title']}»" + (f" · {summary}" if summary else ""),
-                           f"/formularios/ver/{submission_id}", {"submission_id": submission_id})
-    except Exception:  # noqa: BLE001 — el formulario ya quedó guardado
-        pass
+    # La campanita es personal: «X envió un formulario» ya no se le manda a la coordinación (lo ven en Formularios).
     final = await db.cap_form_submissions.find_one({"submission_id": submission_id}, {"_id": 0})
     if form["code"] == "B-002":
         from precell_work import notify_overseers

@@ -75,3 +75,22 @@ async def mark_all_read(current_user: dict = Depends(get_current_user)):
 
 async def ensure_indexes() -> None:
     await db.portal_notifications.create_index([("recipient_user_id", 1), ("read_at", 1), ("created_at", -1)])
+
+
+async def keep_bell_personal() -> int:
+    """Arreglo único: la campanita solo trae lo que le toca a cada uno. Quita los avisos de lo que hacen otros
+    (formularios y exámenes entregados) y los «llamar hoy» de visitas que no son de quien los recibió."""
+    removed = (await db.portal_notifications.delete_many({"type": {"$in": ["cap_form_submitted", "exam_submitted"]}})).deleted_count
+    users = {str(u["_id"]): u.get("person_id") async for u in db.users.find({}, {"_id": 1, "person_id": 1})}
+    async for n in db.portal_notifications.find({"type": "visitor_urgent"}, {"_id": 1, "recipient_user_id": 1, "ref": 1}):
+        rid = (n.get("ref") or {}).get("registration_id")
+        doc = await db.visitor_registrations.find_one({"registration_id": rid}, {"_id": 0, "followup.assigned_person_id": 1, "front_duty.group_id": 1}) if rid else None
+        me = users.get(n.get("recipient_user_id"))
+        mentor = ((doc or {}).get("followup") or {}).get("assigned_person_id")
+        gid = ((doc or {}).get("front_duty") or {}).get("group_id")
+        mine = bool(me and (me == mentor or (not mentor and gid and await db.front_group_assignments.find_one(
+            {"front_group_id": gid, "person_id": me, "active": True, "role": {"$in": ["leader", "co_leader"]}}, {"_id": 1}))))
+        if not mine:
+            await db.portal_notifications.delete_one({"_id": n["_id"]})
+            removed += 1
+    return removed

@@ -174,13 +174,7 @@ async def submit_exam(exam_id: str, payload: SubmitInput, current_user: dict = D
            "person_name": current_user.get("nombre"), "source": "online", "per_question": per_question, "points": points, "max_points": len(per_question),
            "pct": pct, "band": band(pct), "created_at": now_utc(), "superseded": False}
     await db.exam_results.insert_one(dict(doc))
-    try:
-        from portal_notifications import notify_users
-        from password_recovery import access_admin_user_ids
-        await notify_users(await access_admin_user_ids(), "exam_submitted", f"Examen {exam['code']} entregado",
-                           f"{current_user.get('nombre') or 'Alguien'} sacó {pct:g}% ({doc['band']['label']}).", "/examenes?tab=resultados", {"exam_id": exam_id})
-    except Exception:  # noqa: BLE001
-        logger.exception("No se pudo avisar del examen")
+    # La campanita es personal: «X entregó un examen» ya no se le manda a los administradores (lo ven en Exámenes).
     return public_result(exam, doc)
 
 

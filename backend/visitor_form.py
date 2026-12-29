@@ -152,10 +152,24 @@ async def alert_urgent(db, doc: dict) -> int:
                                                         {"$set": {"followup.alert_sent": True, "followup.alert_sent_at": datetime.now(timezone.utc)}})
     if not claimed.modified_count:
         return 0
-    from access_control import CONSOLIDATION_ASSIGN, VISITORS_FOLLOWUP_MANAGE, has_capability, is_global_pastoral_authority
-    from portal_notifications import notify_users
-    recipients = [str(user["_id"]) async for user in db.users.find({"is_active": {"$ne": False}}, {"password": 0})
-                  if is_global_pastoral_authority(user) or has_capability(user, CONSOLIDATION_ASSIGN) or has_capability(user, VISITORS_FOLLOWUP_MANAGE)]
+    from portal_notifications import notify_persons, notify_users
+    # La campanita es personal: el aviso va solo a quien le toca esta visita. Su mentor; si no tiene, los
+    # líderes del grupo de turno; si tampoco, la coordinadora de la Puerta 2 (y si no hay, la pastora).
+    fresh = await db.visitor_registrations.find_one({"registration_id": doc["registration_id"]}, {"_id": 0, "followup": 1, "front_duty": 1}) or doc
+    mentor = (fresh.get("followup") or {}).get("assigned_person_id")
+    gid = (fresh.get("front_duty") or {}).get("group_id")
+    people = [mentor] if mentor else []
+    if not people and gid:
+        people = await db.front_group_assignments.distinct("person_id", {"front_group_id": gid, "active": True, "role": {"$in": ["leader", "co_leader"]}})
+    if not people:
+        people = await db.door_assignments.distinct("person_id", {"door_key": "door_2", "active": True, "role": {"$in": ["supervisor", "door_leader"]}})
+    recipients = []
+    if not people:
+        from access_control import is_global_pastoral_authority
+        recipients = [str(user["_id"]) async for user in db.users.find({"is_active": {"$ne": False}}, {"password": 0}) if is_global_pastoral_authority(user)]
     name = f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip()
+    if people:
+        return await notify_persons([p for p in people if p], "visitor_urgent", f"Visitante: llamar hoy · {name}", f"{doc.get('visitor_number')}: {urgent[0]['label'].replace('Llamar hoy: ', '')}.",
+                                    "/visitantes?tab=seguimiento", {"registration_id": doc["registration_id"]})
     return await notify_users(recipients, "visitor_urgent", f"Visitante: llamar hoy · {name}", f"{doc.get('visitor_number')}: {urgent[0]['label'].replace('Llamar hoy: ', '')}.",
                               "/visitantes?tab=seguimiento", {"registration_id": doc["registration_id"]})

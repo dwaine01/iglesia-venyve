@@ -904,7 +904,7 @@ async def startup():
     async def _one_time_fixes() -> None:
         log = logging.getLogger(__name__)
         for module, name in (("church_calendar", "seed_draft_2027"), ("cell_deletion", "purge_soft_deleted"), ("person_merge", "fix_double_principal_contacts"),
-                             ("person_domains", "backfill_phone_normalized"), ("cap_forms", "hide_submitted_from_non_managers"), ("activity_log", "ensure_indexes")):
+                             ("person_domains", "backfill_phone_normalized"), ("cap_forms", "hide_submitted_from_non_managers"), ("activity_log", "ensure_indexes"), ("portal_notifications", "keep_bell_personal")):
             try:
                 await getattr(__import__(module), name)()
             except Exception:  # noqa: BLE001

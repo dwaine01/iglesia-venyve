@@ -9,6 +9,7 @@ import { captureInstallPrompt } from "@/lib/installPrompt";
 import { installSafeToast } from "@/lib/safeToast";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { startUpdateWatcher } from "@/lib/appUpdate";
+import { installUtcDates } from "@/lib/utcDates";
 
 // Teclado del celular: diálogos y hojas se ajustan al área visible real.
 installViewportVars();
@@ -16,6 +17,8 @@ installViewportVars();
 captureInstallPrompt();
 // Un error del servidor en forma de lista ya no puede dejar la app en blanco al mostrarse en un aviso.
 installSafeToast();
+// Horas del servidor (UTC) mostradas en la hora local correcta, en todas las pantallas.
+installUtcDates();
 
 const isResizeObserverNotice = (message) => typeof message === 'string' && message.includes('ResizeObserver loop');
 
