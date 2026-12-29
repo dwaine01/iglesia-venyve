@@ -193,9 +193,50 @@ async def followup_health(group_id: Optional[str] = None, days: int = Query(60, 
 
 
 # ------------------------------------------------------------------ visitantes por día (pastora)
+STATE_LABELS = {"sin_asignar": "Sin asignar", "grupo": "En un grupo, sin mentor", "sin_contacto": "Con mentor, sin contacto",
+                "seguimiento": "En seguimiento", "pausa": "En pausa"}
+NO_CONTACT_DAYS = 7
+
+
+def visit_state(row: dict, followup: dict, last, now: datetime) -> str:
+    """En qué está la visita: sin asignar → en un grupo → con mentor (con o sin contacto en 7 días) · en pausa."""
+    if row.get("paused"):
+        return "pausa"
+    if row.get("delivered") or followup.get("status") == "done":
+        return "seguimiento"
+    if not followup.get("assigned_person_id"):
+        return "grupo" if row.get("group_id") else "sin_asignar"
+    if last and (now - last).days < NO_CONTACT_DAYS:
+        return "seguimiento"
+    return "sin_contacto"
+
+
+async def state_summary(pool_query: dict, now: datetime) -> dict:
+    """El número de cada botón, y las opciones de grupo frontal y mentor para filtrar."""
+    docs = await db.visitor_registrations.find(pool_query, {"_id": 0}).to_list(2000)
+    base_docs = await db.visitor_registrations.find({k: v for k, v in pool_query.items() if k not in ("front_duty.group_id", "followup.assigned_person_id")},
+                                                    {"_id": 0, "front_duty.group_id": 1, "followup.assigned_person_id": 1}).to_list(2000)
+    counts = {k: 0 for k in STATE_LABELS}
+    for doc in docs:
+        followup = doc.get("followup") or {}
+        stage = await stage_with_steps(doc)
+        row = {"paused": followup.get("status") in ("paused", "not_requested", "closed"), "group_id": (doc.get("front_duty") or {}).get("group_id"),
+               "delivered": bool(stage.get("delivered"))}
+        counts[visit_state(row, followup, last_contact(doc), now)] += 1
+    gids = sorted({(d.get("front_duty") or {}).get("group_id") for d in base_docs} - {None})
+    mids = sorted({(d.get("followup") or {}).get("assigned_person_id") for d in base_docs} - {None})
+    cards = {gid: await group_card(gid) for gid in gids}
+    mentor_names = await names_by_person(set(mids))
+    return {"states": [{"key": k, "label": v, "count": counts[k]} for k, v in STATE_LABELS.items()],
+            "group_options": sorted([{"id": g, "name": (cards.get(g) or {}).get("name") or "Grupo frontal"} for g in gids], key=lambda x: x["name"].lower()),
+            "mentor_options": sorted([{"id": m, "name": mentor_names.get(m) or "Mentor"} for m in mids], key=lambda x: x["name"].lower())}
+
+
 @router.get("/by-day", response_model=dict)
 async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"), date_to: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
                           without_mentor: bool = False, q: Optional[str] = Query(None, max_length=80),
+                          estado: Optional[str] = Query(None, pattern=r"^(sin_asignar|grupo|sin_contacto|seguimiento|pausa)$"),
+                          group_id: Optional[str] = Query(None, max_length=80), mentor_id: Optional[str] = Query(None, max_length=40),
                           current_user: dict = Depends(get_current_user)):
     """Visitantes nuevos por día de servicio, cada uno con su color y quién le da seguimiento.
 
@@ -211,7 +252,21 @@ async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4
     ]).to_list(16)
     services = [{"date": r["_id"], "label": r.get("label"), "count": r["count"]} for r in recent if r.get("_id")]
     words = [w for w in normalize_text(q or "").split() if w] if q else []
-    if words:
+    # Botones por estado (con su número) y filtros por grupo frontal y mentor: miran las visitas de los últimos 6 meses.
+    pool_since = (now_utc() - timedelta(days=180)).date().isoformat()
+    pool_query = {**base, "service.date": {"$gte": pool_since}}
+    if group_id:
+        pool_query["front_duty.group_id"] = group_id
+    if mentor_id:
+        pool_query["followup.assigned_person_id"] = mentor_id
+    if estado or group_id or mentor_id:
+        docs = await db.visitor_registrations.find(pool_query, {"_id": 0}).sort("created_at", -1).to_list(1000)
+        date_from = date_to = None
+        without_mentor = False
+        words = []
+    if estado or group_id or mentor_id:
+        pass  # ya se cargaron arriba
+    elif words:
         # Buscar por nombre en todas las fechas (no hace falta saber el día en que vino).
         name_q = {"$and": [{"name_key": {"$regex": re.escape(w)}} for w in words]}
         docs = await db.visitor_registrations.find({**base, **name_q}, {"_id": 0}).sort("created_at", -1).to_list(60)
@@ -246,6 +301,7 @@ async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4
         if gid and gid not in groups:
             groups[gid] = await group_card(gid)
         steps = (doc.get("front_duty") or {}).get("steps") or {}
+        last = last_contact(doc)
         row = {"registration_id": doc["registration_id"], "name": f"{doc.get('first_name', '')} {doc.get('last_name', '')}".strip(),
                "service": doc.get("service"), "phone": (doc.get("contact") or {}).get("phone"), "first_visit": (doc.get("visit") or {}).get("first_visit"),
                "color": color, "reason": reason, "contacted": was_contacted(doc), "delivered": bool(stage.get("delivered")),
@@ -254,13 +310,18 @@ async def visitors_by_day(date_from: Optional[str] = Query(None, pattern=r"^\d{4
                "steps": {k: bool((steps.get(k) or {}).get("done")) for k in ("called", "mcd", "npt", "welcome_party")},
                "prayer": bool(set(doc.get("requests") or []) & {"prayer_me", "prayer_family", "call_prayer"}) or bool(doc.get("has_restricted")),
                "paused": followup.get("status") in ("paused", "not_requested", "closed")}
+        row["group_id"] = gid
+        row["state"] = visit_state(row, followup, last, now)
         if without_mentor and row["delivered"]:
+            continue
+        if estado and row["state"] != estado:
             continue
         add(counts, row)
         items.append(row)
     order = {"red": 0, "yellow": 1, "green": 2}
     items.sort(key=lambda r: (r["service"].get("date") if r.get("service") else "", order[r["color"]]))
-    return {"services": services, "date_from": date_from, "date_to": date_to, "without_mentor": without_mentor, "items": items, "counts": finish(counts)}
+    return {"services": services, "date_from": date_from, "date_to": date_to, "without_mentor": without_mentor, "items": items, "counts": finish(counts),
+            **(await state_summary(pool_query, now))}
 
 
 @router.get("/visitor/{registration_id}", response_model=dict)

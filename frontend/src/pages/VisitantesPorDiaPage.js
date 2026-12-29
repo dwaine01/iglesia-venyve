@@ -51,6 +51,15 @@ export default function VisitantesPorDiaPage() {
   const to = params.get('hasta') || '';
   const noMentor = params.get('sin_mentor') === '1';
   const search = params.get('buscar') || '';
+  const estado = params.get('estado') || '';
+  const grupo = params.get('grupo') || '';
+  const mentor = params.get('mentor') || '';
+  const filtering = Boolean(estado || grupo || mentor);
+  const setFilter = (patch) => {
+    const next = { ...(estado ? { estado } : {}), ...(grupo ? { grupo } : {}), ...(mentor ? { mentor } : {}), ...patch };
+    Object.keys(next).forEach((k) => { if (!next[k]) delete next[k]; });
+    setTyped(''); setParams(next);
+  };
   const [typed, setTyped] = useState(search);
   useEffect(() => {
     const t = setTimeout(() => {
@@ -63,9 +72,9 @@ export default function VisitantesPorDiaPage() {
 
   const load = useCallback(async () => {
     setData(null);
-    try { setData((await axios.get(`${API}/api/front-group-health/by-day`, { ...getAuthHeaders(), params: search ? { q: search } : noMentor ? { without_mentor: true } : from ? { date_from: from, date_to: to || from } : {} })).data); setError(''); }
+    try { setData((await axios.get(`${API}/api/front-group-health/by-day`, { ...getAuthHeaders(), params: filtering ? { ...(estado ? { estado } : {}), ...(grupo ? { group_id: grupo } : {}), ...(mentor ? { mentor_id: mentor } : {}) } : search ? { q: search } : noMentor ? { without_mentor: true } : from ? { date_from: from, date_to: to || from } : {} })).data); setError(''); }
     catch (e) { setError(apiErrorMessage(e, 'No se pudieron cargar los visitantes')); }
-  }, [API, getAuthHeaders, from, to, noMentor, search]);
+  }, [API, getAuthHeaders, from, to, noMentor, search, filtering, estado, grupo, mentor]);
   useEffect(() => { load(); }, [load]);
 
   const quick = useMemo(() => [
@@ -84,7 +93,7 @@ export default function VisitantesPorDiaPage() {
       <header className="bg-[#101D36] px-4 pb-5 pt-7 text-white lg:px-8">
         <div className="mx-auto max-w-2xl lg:max-w-6xl">
           <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#D4B871]"><CalendarDays className="h-4 w-4" />Visitas</p>
-          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">{search ? 'Buscar visitante' : noMentor ? 'Visitas sin mentor' : 'Visitantes por día'}</h1>
+          <h1 className="mt-1 font-['Spectral'] text-3xl font-bold">{filtering ? 'Visitas por estado' : search ? 'Buscar visitante' : noMentor ? 'Visitas sin mentor' : 'Visitantes por día'}</h1>
           <p className="mt-1 text-sm text-white/70">Quién nos visitó, quién le da seguimiento y cómo va cada uno.</p>
         </div>
       </header>
@@ -94,6 +103,23 @@ export default function VisitantesPorDiaPage() {
           <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Buscar por nombre, sin importar el día en que vino"
             className="min-h-12 w-full rounded-2xl border border-slate-300 bg-white pl-10 pr-3 text-[16px] shadow-sm" aria-label="Buscar visitante por nombre" />
         </div>
+        {data?.states && <div className="space-y-2 rounded-2xl bg-white p-3 shadow-sm" data-testid="visitors-states">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">{data.states.map((st) => {
+            const tone = { sin_asignar: 'text-[#b42324]', grupo: 'text-[#8a5a00]', sin_contacto: 'text-[#b42324]', seguimiento: 'text-[#067a19]', pausa: 'text-slate-500' }[st.key];
+            const on = estado === st.key;
+            return <button type="button" key={st.key} onClick={() => setFilter({ estado: on ? '' : st.key })} data-testid={`visitors-state-${st.key}`}
+              className={`min-h-14 rounded-xl border px-2 text-left ${on ? 'border-[#101D36] bg-[#101D36] text-white' : 'border-slate-200 bg-[#F8F6F0]'}`}>
+              <b className={`block text-xl ${on ? 'text-white' : tone}`}>{st.count}</b><span className="text-xs font-semibold leading-tight">{st.label}</span></button>;
+          })}</div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <select value={grupo} onChange={(e) => setFilter({ grupo: e.target.value })} className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm" aria-label="Filtrar por grupo frontal">
+              <option value="">Todos los grupos frontales</option>{(data.group_options || []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>
+            <select value={mentor} onChange={(e) => setFilter({ mentor: e.target.value })} className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm" aria-label="Filtrar por mentor">
+              <option value="">Todos los mentores</option>{(data.mentor_options || []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+          </div>
+          {filtering && <button type="button" onClick={() => setParams({})} className="text-sm font-semibold text-[#9A7A2F] underline">Quitar filtros</button>}
+          <p className="text-xs text-slate-500">Cuentan las visitas de los últimos 6 meses. «Sin contacto» es con mentor pero sin llamada en 7 días.</p>
+        </div>}
         {search && data && <p className="text-sm text-slate-600">{data.items?.length ? `${data.items.length} ${data.items.length === 1 ? 'visita encontrada' : 'visitas encontradas'} con «${search}». Toca la persona para asignarla.` : `No encontré ninguna visita con «${search}».`}</p>}
         <div className="flex gap-1.5 overflow-x-auto pb-1">
           <button type="button" onClick={() => { setTyped(''); setParams({ sin_mentor: '1' }); }} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${noMentor ? 'bg-[#b42324] text-white' : 'bg-white text-[#b42324] shadow-sm'}`} data-testid="visitors-no-mentor">Sin mentor</button>
